@@ -13,14 +13,16 @@
 
 | 你的 Android 版本 | 安装哪个 | 下载 |
 |:---|:---|:---|
-| **Android 13 及以上** | 最新版本（Liquid Glass 液态玻璃界面） | [⬇ 前往最新 Release](https://github.com/amelia4angela/orbit-easytier-android/releases) |
-| **Android 6.0 ~ 12** | **v0.1.8 ·「老设备最终版」**（0.1.x 系列收尾） | **➡️ [直接下载 Orbit-v0.1.8.apk](https://github.com/amelia4angela/orbit-easytier-android/releases/download/v0.1.8/Orbit-v0.1.8.apk)** |
+| **Android 13 及以上** | **1.0.x 液态玻璃分支**（视觉重构主线） | [⬇ 前往 Releases](https://github.com/amelia4angela/orbit-easytier-android/releases) |
+| **Android 6.0 ~ 12** | **0.1.x 老设备分支**（当前最新 v0.1.8，长期维护） | **➡️ [直接下载 Orbit-v0.1.8.apk](https://github.com/amelia4angela/orbit-easytier-android/releases/download/v0.1.8/Orbit-v0.1.8.apk)** |
 
-> ⚠️ **安卓 6 ~ 12 的用户请勿下载最新版**
-> 从 v0.2.0 起项目改用 iOS 26 Liquid Glass 渲染引擎，`minSdk` 提升到 **33**，安卓 6~12 安装时会直接失败（提示「应用未安装」）。老设备请锁定 **v0.1.8**。
+> ⚠️ **安卓 6 ~ 12 请留在 0.1.x 分支**
+> 从 **v1.0.0** 起项目专注 iOS 26 Liquid Glass 渲染（`minSdk` 提升到 **33**），安卓 6~12 安装会直接失败（提示「应用未安装」）。**0.1.x 是老设备的长期支持分支**，会继续维护修 bug，请跟随这一支更新。
 >
-> ✅ **网络体验完全一致，只为视觉升级**
-> v0.2.0+ 只是把界面重做成液态玻璃质感（玻璃折射、弹性动效、可拖拽胶囊导航），**不会让网络更快或更慢**。EasyTier 组网、P2P 打洞、节点管理、DNS 下发、配置导入导出、通知栏快捷开关——与 v0.1.8 一模一样。老设备停在 v0.1.8，功能上零损失。
+> ✅ **网络体验完全一致，两条分支只差视觉**
+> **1.0.x** 只是把界面重做成液态玻璃质感（玻璃折射、色散、弹性动效、可拖拽胶囊导航），**不会让网络更快，也不会更慢**。EasyTier 组网、P2P 打洞、节点管理、DNS 下发、配置导入导出、通知栏快捷开关——与 0.1.x 一模一样。
+>
+> 📌 **一句话**：老设备锁定 **0.1.x（当前 v0.1.8）**，功能上零损失。
 
 ---
 

@@ -6,6 +6,22 @@
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/amelia4angela/orbit-easytier-android/total?color=success)](https://github.com/amelia4angela/orbit-easytier-android/releases)
 
+
+---
+
+## 📱 按你的系统选版本（先看这里）
+
+| 你的 Android 版本 | 安装哪个 | 下载 |
+|:---|:---|:---|
+| **Android 13 及以上** | 最新版本（Liquid Glass 液态玻璃界面） | [⬇ 前往最新 Release](https://github.com/amelia4angela/orbit-easytier-android/releases) |
+| **Android 6.0 ~ 12** | **v0.1.8 ·「老设备最终版」**（0.1.x 系列收尾） | **➡️ [直接下载 Orbit-v0.1.8.apk](https://github.com/amelia4angela/orbit-easytier-android/releases/download/v0.1.8/Orbit-v0.1.8.apk)** |
+
+> ⚠️ **安卓 6 ~ 12 的用户请勿下载最新版**
+> 从 v0.2.0 起项目改用 iOS 26 Liquid Glass 渲染引擎，`minSdk` 提升到 **33**，安卓 6~12 安装时会直接失败（提示「应用未安装」）。老设备请锁定 **v0.1.8**。
+>
+> ✅ **网络体验完全一致，只为视觉升级**
+> v0.2.0+ 只是把界面重做成液态玻璃质感（玻璃折射、弹性动效、可拖拽胶囊导航），**不会让网络更快或更慢**。EasyTier 组网、P2P 打洞、节点管理、DNS 下发、配置导入导出、通知栏快捷开关——与 v0.1.8 一模一样。老设备停在 v0.1.8，功能上零损失。
+
 ---
 
 A polished Android client for [EasyTier](https://github.com/EasyTier/EasyTier) — secure, P2P mesh VPN, rebuilt from the ground up with a modern UI.

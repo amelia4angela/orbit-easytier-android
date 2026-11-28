@@ -1,6 +1,8 @@
 plugins {
-    id("com.android.application") version "8.2.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.21" apply false
-    // Kotlin 2.0+ ships the Compose compiler as a first-class Gradle plugin (version == Kotlin).
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.21" apply false
+    id("com.android.application") version "9.3.2" apply false
+    // AGP 9 has built-in Kotlin support (android.builtInKotlin defaults to true); the
+    // org.jetbrains.kotlin.android plugin is incompatible with AGP 9's new DSL and is gone.
+    // The Compose compiler plugin keeps the Kotlin compiler version pinned: a Kotlin plugin
+    // loaded anywhere in the build (this one, at 2.4.10) overrides AGP's bundled KGP.
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.10" apply false
 }

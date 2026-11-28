@@ -2,20 +2,24 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // Kotlin compilation is built into AGP 9 (no org.jetbrains.kotlin.android here).
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Single source of truth for the APK file name / release pipeline artifact name.
+val appVersionName = "0.1.7"
+
 android {
     namespace = "com.easytier"
-    compileSdk = 34
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.easytier.easytiervpn"
-        minSdk = 23
+        minSdk = 33
         targetSdk = 34
         versionCode = 9
-        versionName = "0.1.7"
+        versionName = appVersionName
     }
 
     signingConfigs {
@@ -40,24 +44,27 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        // AGP 9 defaults to Java 11 (was 8); AndroidX/Compose 1.12 artifacts are compiled to
+        // JVM target 11, so Kotlin cannot inline their bytecode while targeting 1.8.
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
     }
 
     buildFeatures {
         compose = true
     }
 
-    applicationVariants.configureEach {
-        outputs.configureEach {
-            (this as com.android.build.gradle.internal.api.ApkVariantOutputImpl).outputFileName =
-                "Orbit-v${versionName}.apk"
-        }
-    }
+    // jniLibs keeps its default location (src/main/jniLibs); the old sourceSets.jniLibs.srcDirs()
+    // call is deprecated in AGP 9's DSL and was a no-op, so it's gone.
+}
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
+// AGP 9 removed the `applicationVariants` / ApkVariantOutputImpl internal API that used to
+// rename the APK. The variant API replacement is onVariants { outputs.forEach { outputFileName } }.
+// The APK must stay `Orbit-v<versionName>.apk` — the release pipeline depends on that name.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("Orbit-v$appVersionName.apk")
         }
     }
 }
@@ -65,24 +72,24 @@ android {
 // KGP 2.x: `android.kotlinOptions.jvmTarget` (String) is a hard error, use the compilerOptions DSL.
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_1_8)
+        jvmTarget.set(JvmTarget.JVM_11)
     }
 }
 
 dependencies {
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.3.21")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.10")
 
-    // Compose BOM
-    val composeBom = platform("androidx.compose:compose-bom:2024.02.00")
+    // Compose BOM — single source of truth for all androidx.compose.* versions.
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 
     // Compose UI
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3:1.3.1")
+    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.8.2")
+    implementation("androidx.activity:activity-compose:1.13.0")
     // Liquid Glass rendering (blur / refraction / dispersion) — skydoves/Cloudy
     //
     // DISABLED: cloudy 1.0.0-alpha01 is compiled against Kotlin 2.4.0 + Compose 1.11.x and
@@ -97,8 +104,8 @@ dependencies {
     // implementation("com.github.skydoves:cloudy:1.0.0-alpha01")
 
     // Lifecycle for Compose
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
 
     // Existing deps
     implementation("androidx.appcompat:appcompat:1.6.1")

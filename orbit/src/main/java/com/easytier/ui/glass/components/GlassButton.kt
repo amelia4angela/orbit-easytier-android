@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easytier.ui.animation.GlassMorph
 import com.easytier.ui.glass.GlassLevel
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassPaddings
@@ -42,6 +43,9 @@ import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.GlassTypography
 import com.easytier.ui.glass.LocalGlassLevel
+import com.easytier.ui.glass.backdrop.GlassMaterial
+import com.easytier.ui.glass.backdrop.rememberGlassMaterialPaint
+import com.easytier.ui.glass.effects.drawGlassMaterial
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.glassColors
@@ -131,11 +135,29 @@ fun GlassButton(
         else -> 0.dp
     }
 
-    Box(
-        modifier = modifier
-            .scale(scale)
-            .graphicsLayer { this.alpha = alpha }
-            .defaultMinSize(minHeight = minHeight)
+    // ── 次按钮 = 真玻璃（Phase 2）────────────────────────────────────────────────
+    // SECONDARY 以前是自己铺一层 fillTop→fillBottom 渐变 + 发丝描边。现在换成
+    // GlassMaterial.Interactive：采样背景 + 8dp 模糊 + 24dp 透镜，按压时透镜推到 40dp
+    // （GlassMorph.pressed），读起来像「玻璃被压厚了一层」。
+    // PRIMARY / DANGER 是品牌语义色（实心蓝 / 实心红），不是玻璃，保持原样。
+    val pressProgress = GlassMorph.rememberPressProgress(
+        pressed = pressed && enabled,
+        reducedMotion = perf.reducedMotion
+    )
+    val interactivePaint = rememberGlassMaterialPaint(
+        material = GlassMaterial.Interactive,
+        intensity = 1f
+    )
+    val secondaryPaint = GlassMorph.rememberMorphedPaint(interactivePaint, pressProgress)
+
+    val surface: Modifier = if (tone == GlassButtonTone.SECONDARY && !universal) {
+        Modifier.drawGlassMaterial(
+            paint = secondaryPaint,
+            shape = shape,
+            shadowElevation = shadowDp
+        )
+    } else {
+        Modifier
             .shadow(
                 elevation = shadowDp,
                 shape = shape,
@@ -154,6 +176,14 @@ fun GlassButton(
                     else -> Modifier.border(GlassSize.hairline, colors.rimGradient, shape)
                 }
             )
+    }
+
+    Box(
+        modifier = modifier
+            .scale(scale)
+            .graphicsLayer { this.alpha = alpha }
+            .defaultMinSize(minHeight = minHeight)
+            .then(surface)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

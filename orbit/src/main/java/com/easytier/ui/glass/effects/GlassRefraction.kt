@@ -18,21 +18,29 @@ import com.easytier.ui.glass.GlassRadius
 /*
  * Liquid-glass optics: rim refraction + chromatic dispersion, done with an AGSL RuntimeShader.
  *
- * ── Why AGSL and not a library ────────────────────────────────────────────────────────────────
- * Every published liquid-glass library (cloudy / haze / liquid-glass) needs AGP 9 +
- * compileSdk 36/37 + Kotlin 2.4, which would force minSdk up. `android.graphics.RuntimeShader`
- * is a platform class available since API 33, so the same optics cost zero dependencies and stay
- * behind a runtime gate — Android 12 and below never load this file's API-33 classes at all.
+ * ── Phase 2 status: NOT MOUNTED ──────────────────────────────────────────────────────────────
+ * Backdrop 2.0.1 provides the same optics (`BackdropEffectScope.lens(height, amount,
+ * chromaticAberration = true)`) on top of a *real* backdrop sample, so the renderer no longer
+ * attaches this pass. This file is kept on purpose:
+ *   - [GlassShaderSpec] / [LocalGlassRefraction] are part of the public `glassSurface(...)` and
+ *     `GlassSurface(...)` signatures (88 call sites pass nothing but the default), and the
+ *     refraction strength is still read as the lens-strength multiplier;
+ *   - [GlassRefractionSupport] is the single "can this device run glass at all" probe used by
+ *     the Showcase;
+ *   - if a future Android release ships better AGSL than Backdrop's lens (or we want a custom
+ *     look), the pass is one `then()` away.
+ * Nothing here runs at draw time any more: `Modifier.glassRefractionLens` has no caller, and
+ * the class holding the RuntimeShader is only ever loaded if someone calls it.
  *
- * ── How the backdrop is sampled ───────────────────────────────────────────────────────────────
- * A `Modifier` has no children, so the shader cannot be attached to `glassSurface()` itself: the
- * only node that has glass content underneath is the blurred backdrop slice
- * (`GlassBackdropSlice`), whose layer already holds a blurred copy of the [GlassSky] backdrop.
- * We give *that* layer a `RenderEffect.createRuntimeShaderEffect(shader, "content")`, so the
- * shader's `uniform shader content` is bound to the layer's own pixels — a real refraction of the
- * blurred backdrop, not a painted-on highlight. Compose exposes the bridge as
- * `android.graphics.RenderEffect.asComposeRenderEffect()` (androidx.compose.ui.graphics), which
- * is what makes `Modifier.graphicsLayer { renderEffect = … }` usable from 1.6.x up.
+ * ── Why AGSL and not a library (historical) ──────────────────────────────────────────────────
+ * `android.graphics.RuntimeShader` is a platform class available since API 33, so the original
+ * implementation cost zero dependencies and stayed behind a runtime gate.
+ *
+ * ── How the backdrop was sampled (historical) ────────────────────────────────────────────────
+ * A `Modifier` has no children, so the shader was attached to the blurred backdrop slice
+ * (`GlassBackdropSlice`, removed in Phase 2), whose layer held a blurred copy of the sky.
+ * `RenderEffect.createRuntimeShaderEffect(shader, "content")` binds the layer's own pixels as
+ * `uniform shader content` — a real refraction of the blurred backdrop, not a painted highlight.
  *
  * ── What the shader does ─────────────────────────────────────────────────────────────────────
  *   rim band   signed distance to the rounded-rect edge; refraction only inside [rimWidth]
@@ -41,13 +49,6 @@ import com.easytier.ui.glass.GlassRadius
  *   dispersion R sampled further out than B by [dispersion] px → 1–1.5px warm/cool split
  *   specular   edge-weighted white lift, biased toward the light (top-left) corner
  *   lift       +3% brightness inside the rim so the pane reads as glass, not as a cut-out
- *
- * ── Cost ────────────────────────────────────────────────────────────────────────────────────
- * One extra GPU pass over the pane's own pixels, HIGH level only, and only where a backdrop
- * slice exists (nav bar, floating cards, dialog/sheet panels). The RuntimeShader is compiled
- * once per pane (remembered) and its uniforms are updated in place; nothing is allocated per
- * frame. If the AGSL fails to compile on some OEM driver the cache returns null and the pane
- * renders exactly as before — the feature can never crash the app.
  */
 
 /**

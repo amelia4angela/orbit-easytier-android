@@ -50,10 +50,15 @@ fun GlassSwitch(
     val trackShape = RoundedCornerShape(percent = 50)
     // UNIVERSAL：关闭态轨道用不透明中性底 + 0.8dp 描边（玻璃模式下白系填充在白卡上看不见）。
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
+    // 玻璃模式：轨道底色取 GlassMaterial.Clear 预设 token（和面板同一套色温）。
+    val glassTrack = com.easytier.ui.glass.backdrop.glassMaterialTint(
+        com.easytier.ui.glass.backdrop.GlassMaterial.Clear,
+        colors
+    )
     val trackColor by animateColorAsState(
         targetValue = if (checked) colors.accent
         else if (universal) colors.universalFill
-        else colors.fillTop,
+        else glassTrack,
         animationSpec = GlassMotion.quickEase(),
         label = "glassSwitchTrack"
     )

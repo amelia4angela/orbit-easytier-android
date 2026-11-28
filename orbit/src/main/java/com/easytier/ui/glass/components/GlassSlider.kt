@@ -91,9 +91,11 @@ fun GlassSlider(
             val cy = size.height / 2f
             val r = CornerRadius(trackH / 2f, trackH / 2f)
 
-            // Inactive track：UNIVERSAL 用不透明中性底 + 清晰描边（无玻璃薄雾）
+            // Inactive track：UNIVERSAL 用不透明中性底 + 清晰描边（无玻璃薄雾）；
+            // 玻璃模式下底色取 GlassMaterial.Clear token，跟面板同一套色温。
             drawRoundRect(
-                color = if (universal) colors.universalFill else colors.fillTop,
+                color = if (universal) colors.universalFill else com.easytier.ui.glass.backdrop
+                    .glassMaterialTint(com.easytier.ui.glass.backdrop.GlassMaterial.Clear, colors),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size(size.width, trackH),
                 cornerRadius = r

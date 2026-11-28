@@ -49,8 +49,14 @@ fun GlassChip(
     val colors = glassColors()
     val shape = RoundedCornerShape(percent = 50)
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
+    // 材质底色走 GlassMaterial 预设（Interactive = 可点击元素），不再直接拿 colors.fillTop：
+    // chip 与面板同一套色温，换成 Backdrop 之后不会出现「面板是新的、chip 还是旧的」。
+    val glassFill = com.easytier.ui.glass.backdrop.glassMaterialTint(
+        com.easytier.ui.glass.backdrop.GlassMaterial.Interactive,
+        colors
+    )
     val fill by animateColorAsState(
-        targetValue = if (selected) colors.accent else if (universal) colors.universalFill else colors.fillTop,
+        targetValue = if (selected) colors.accent else if (universal) colors.universalFill else glassFill,
         animationSpec = GlassMotion.quickEase(),
         label = "glassChipFill"
     )

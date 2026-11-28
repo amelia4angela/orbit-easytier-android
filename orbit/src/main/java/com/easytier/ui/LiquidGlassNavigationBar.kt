@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easytier.ui.animation.GlassDrag
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassShapes
 import com.easytier.ui.glass.components.GlassSurface
@@ -122,18 +123,9 @@ private val GRAB_TOLERANCE = 2.dp
 /** tab 中心的轻微吸附半径：±9dp 内拖动量打折（阻尼，不是硬吸附）。 */
 private val DETENT_RADIUS = 9.dp
 
-/** 阻尼最深处：拖动量只剩 45%（手指要多走一点才能离开 tab 中心）。 */
-private const val DETENT_MIN_SCALE = 0.45f
-
-/** 满形变对应的水平速度（px/s）。约 900px/s ≈ 中速一划。 */
-private const val JELLY_FULL_SPEED_PX_PER_SEC = 900f
-
-/** 满速时 scaleX = 1.12（上限），scaleY = 1 - 0.06 = 0.94（下限）。 */
-private const val JELLY_SCALE_X = 0.12f
-private const val JELLY_SCALE_Y = 0.06f
-
-/** 每帧朝目标形变追赶的比例（0.45 ≈ 2~3 帧跟上，手指停住后同样速度回收）。 */
-private const val JELLY_CHASE = 0.45f
+// 速度→形变的换算、逐帧追赶比例、最近槽位计算全部搬到了
+// com.easytier.ui.animation.GlassDrag（阶段 2 抽出的通用拖拽物理），本文件只保留
+// 「这条底栏自己的」弹簧与几何参数。
 
 /** 位置吸附弹簧：轻微过冲但不抖。 */
 private const val PILL_DAMPING = 0.68f
@@ -142,10 +134,6 @@ private const val PILL_STIFFNESS = 380f
 /** 形状（果冻）回收弹簧：比位置更弹一点，过冲即「Q 弹」。 */
 private const val JELLY_DAMPING = 0.62f
 private const val JELLY_STIFFNESS = 360f
-
-/** 帧间隔夹取范围，避免掉帧瞬间算出爆炸速度。 */
-private const val MIN_FRAME_SEC = 0.008f
-private const val MAX_FRAME_SEC = 0.05f
 
 /** 选中胶囊的淡蓝玻璃主色（#DCEEFF）。 */
 private val PillBlue = Color(0xFFDCEEFF)
@@ -272,17 +260,12 @@ fun LiquidGlassNavigationBar(
                     var lastFrameNanos = 0L
                     while (true) {
                         withFrameNanos { now ->
-                            val dtSec = if (lastFrameNanos == 0L) {
-                                1f / 60f
-                            } else {
-                                ((now - lastFrameNanos) / 1_000_000_000f)
-                                    .coerceIn(MIN_FRAME_SEC, MAX_FRAME_SEC)
-                            }
+                            val dtSec = GlassDrag.frameSeconds(now, lastFrameNanos)
                             lastFrameNanos = now
-                            val pxPerSec = frameDrag[0] / dtSec
+                            val framePx = frameDrag[0]
                             frameDrag[0] = 0f
-                            val target = (pxPerSec / JELLY_FULL_SPEED_PX_PER_SEC).coerceIn(-1f, 1f)
-                            jelly += (target - jelly) * JELLY_CHASE
+                            val target = GlassDrag.normalizedVelocity(framePx, dtSec)
+                            jelly = GlassDrag.chase(jelly, target)
                         }
                     }
                 }
@@ -312,9 +295,7 @@ fun LiquidGlassNavigationBar(
                             if (grabbed) {
                                 // 松手才提交导航：最近 tab = 胶囊中心所在格（中心已夹在
                                 // [0.5w, (n-0.5)w] 内，所以 floor 就是最近中心）。
-                                val nearest = ((pillLeft + itemWidthPx / 2f) / itemWidthPx)
-                                    .toInt()
-                                    .coerceIn(0, items.lastIndex)
+                                val nearest = GlassDrag.nearestSlot(pillLeft, itemWidthPx, items.size)
                                 dragging = false // 交给上面的 effect 做 spring 吸附
                                 frameDrag[0] = 0f
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -338,12 +319,7 @@ fun LiquidGlassNavigationBar(
                             val slotCenter =
                                 (center / itemWidthPx).toInt() * itemWidthPx + itemWidthPx / 2f
                             val distance = abs(center - slotCenter)
-                            val factor = if (distance < detentRadiusPx && detentRadiusPx > 0f) {
-                                val near = 1f - distance / detentRadiusPx
-                                1f - (1f - DETENT_MIN_SCALE) * near
-                            } else {
-                                1f
-                            }
+                            val factor = GlassDrag.dampingFactor(distance, detentRadiusPx)
                             // 跟手：直接写状态、夹在 0..maxOffset 内，绝不越界。
                             pillLeft = (pillLeft + dragAmount * factor).coerceIn(0f, maxOffsetPx)
                         }
@@ -361,8 +337,8 @@ fun LiquidGlassNavigationBar(
                             .graphicsLayer {
                                 // 真实 scale 形变：scaleX ∈ [0.88, 1.12]，scaleY ∈ [0.94, 1.0]。
                                 // 形变不吃 Path / 不改胶囊宽度，绘制缓存（brush）完全不用重建。
-                                scaleX = 1f + JELLY_SCALE_X * jelly
-                                scaleY = 1f - JELLY_SCALE_Y * abs(jelly)
+                                scaleX = GlassDrag.stretchScaleX(jelly)
+                                scaleY = GlassDrag.squashScaleY(jelly)
                                 transformOrigin = TransformOrigin(0.5f, 0.5f)
                             }
                     ) {

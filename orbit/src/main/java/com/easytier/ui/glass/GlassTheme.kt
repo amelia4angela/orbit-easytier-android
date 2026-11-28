@@ -119,6 +119,10 @@ fun GlassTheme(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalGlassColors provides colors,
         LocalGlassLevel provides effectiveLevel,
-        content = content
-    )
+    ) {
+        // ── Backdrop 采样源宿主（Phase 2）──
+        // 每个 Activity 的玻璃子树恰好一个 LayerBackdrop，往下发 LocalGlassBackdrop；
+        // 所有玻璃面只读它，不再各自 rememberLayerBackdrop()。
+        com.easytier.ui.glass.backdrop.GlassBackdropHost(content = content)
+    }
 }

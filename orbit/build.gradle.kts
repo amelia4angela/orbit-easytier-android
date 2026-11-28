@@ -90,6 +90,18 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Liquid Glass rendering — Kyant0 Backdrop 2.0.1.
+    //
+    // The only third-party glass dependency. It is read from exactly one place
+    // (ui/glass/backdrop/GlassMaterial.kt + ui/glass/effects/GlassRenderer.kt): the public
+    // `glassSurface` / `glassCard` / `milkyGlass` / `GlassSurface` APIs of ui/glass are kept
+    // unchanged and now render with `Modifier.drawBackdrop` (real backdrop sampling, blur, lens
+    // refraction with chromatic dispersion, vibrancy, highlight) instead of the ad-hoc
+    // blur + painted rim pipeline. Transitive: io.github.kyant0:shapes (shape SDF for the lens)
+    // and org.jetbrains.compose.* 1.12 (Compose Multiplatform android artifacts, which resolve
+    // onto the androidx.compose BOM above).
+    implementation("io.github.kyant0:backdrop-android:2.0.1")
+    // (The old cloudify note below is kept for history only — Backdrop supersedes it.)
     // Liquid Glass rendering (blur / refraction / dispersion) — skydoves/Cloudy
     //
     // DISABLED: cloudy 1.0.0-alpha01 is compiled against Kotlin 2.4.0 + Compose 1.11.x and

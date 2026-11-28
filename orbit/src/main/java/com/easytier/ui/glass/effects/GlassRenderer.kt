@@ -1,16 +1,12 @@
 package com.easytier.ui.glass.effects
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -20,45 +16,44 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.GlassLevel
-import com.easytier.ui.glass.GlassRadius
-import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.LocalGlassLevel
+import com.easytier.ui.glass.backdrop.GlassMaterial
+import com.easytier.ui.glass.backdrop.GlassMaterialPaint
+import com.easytier.ui.glass.backdrop.LocalGlassBackdrop
+import com.easytier.ui.glass.backdrop.currentGlassBackdrop
+import com.easytier.ui.glass.backdrop.glassSampleSource
+import com.easytier.ui.glass.backdrop.rememberGlassMaterialPaint
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
+import com.kyant.backdrop.drawBackdrop
 
 /*
- * Glass rendering.
+ * Glass rendering —— Phase 2：真背景采样（Kyant0 Backdrop 2.0.1）。
  *
- * ── Why there is no skydoves/Cloudy here ──────────────────────────────────────────────
- * The project is pinned to Kotlin 1.9.22 / Compose BOM 2024.02.00 / AGP 8.2.2 / compileSdk 34.
- * Every published `cloudy` release (0.1.x … 1.0.0-alpha01) is built with a Kotlin 2.x toolchain;
- * 1.0.0-alpha01 additionally pulls Compose 1.11 (needs compileSdk 35 + AGP 8.6) and fails
- * `checkDebugAarMetadata`. See the note in orbit/build.gradle.kts.
+ * ── 与旧实现的区别 ──────────────────────────────────────────────────────────────────────────
+ * 旧：每个玻璃面自己重画一遍 `GlassSky` 的背景 → `Modifier.blur`（RenderEffect）→ 手工描边
+ *     + 手绘色散。代价是 N 个 pane 就重画 N 次背景、N 个 RenderEffect，滚动的设置页就是
+ *     N 次全屏绘制。
+ * 新：背景只录进**一个** `GraphicsLayer`（`GlassBackdropHost` + `GlassSky`），每个玻璃面
+ *     只做一次 `Modifier.drawBackdrop`：采样那块 layer → vibrancy → blur → lens（含色散）
+ *     → 底色 → 内容。同一份采样源，GPU 侧只读一张纹理。
  *
- * The same three-tier contract is implemented with Compose-native primitives instead:
- *   HIGH      backdrop blur (radius 26) + specular sheen + rim gradient
- *   BALANCED  backdrop blur (radius 14) + rim gradient
- *   LITE      no blur — translucent gradient fill + hairline rim + soft shadow
+ * ── 对外契约不变 ────────────────────────────────────────────────────────────────────────────
+ * `Modifier.glassSurface(level, radius, intensity, shape, shadowElevation, specular,
+ * refraction, paintFill)`、`GlassSurface(...)`、`glassCard`、`milkyGlass`、`glassStable`
+ * 的签名与语义全部保留；参数映射到 [GlassMaterial] 预设（见 ui/glass/backdrop/GlassMaterial.kt）。
  *
- * Backdrop sampling works like Haze: a [GlassSky] container draws the pattern once and publishes
- * its root position/size; every glass pane re-draws the *same* pattern translated by its own
- * offset, blurs it (`Modifier.blur` → RenderEffect on API 31+), clips it to its shape and lays
- * the translucent pane + rim on top. When the toolchain is upgraded the blur call is the only
- * line that needs to become `Modifier.cloudy(sky = …, radius = …)`.
+ * ── 两条仍然存在的降级路径 ──────────────────────────────────────────────────────────────────
+ *   UNIVERSAL（设置里关掉玻璃 / 设备不支持）→ `universalSurface`：实色底 + 0.8dp 描边 +
+ *     ≤6dp 轻阴影，**零** RenderEffect、零采样；
+ *   LITE（减动效 / 省电）→ 同 `universalSurface`。
+ * 二者都不经过 Backdrop，所以「关掉玻璃＝真的不花钱」这条承诺没变。
  */
 
 /** Draws the demo/generated backdrop the glass pans sample. Coordinates are in *canvas* space. */
@@ -121,26 +116,14 @@ fun DrawScope.drawGlassBackdrop(colors: GlassColors, canvasSize: Size) {
 }
 
 /**
- * Backdrop source shared with every descendant glass pane.
+ * 背景层 —— 玻璃采样源（Backdrop `LayerBackdrop` 的录制点）。
  *
- * Positions are read lazily so the pane's `onGloballyPositioned` sees the latest values without
- * the sky itself recomposing.
- */
-@Immutable
-class GlassSky internal constructor(
-    internal val originProvider: () -> Offset,
-    internal val sizeProvider: () -> Size,
-    /** Paints the sky's own backdrop into a draw scope of the given size (in sky-local space). */
-    internal val drawBackdrop: DrawScope.(Size) -> Unit
-)
-
-val LocalGlassSky = staticCompositionLocalOf<GlassSky?> { null }
-
-/**
- * Container that paints the backdrop and exposes it to descendants via [LocalGlassSky].
+ * 只在**背景 Canvas** 上挂 [glassSampleSource]，页面内容留在 layer 之外：
+ * 玻璃采样的是「屏幕上真实看到的背景」，而不是另一块玻璃（否则玻璃叠玻璃会自反馈糊成一片）。
  *
- * Drop this around a screen (or a Showcase section) so floating glass has something to sample.
- * Without it, glass still renders — just without backdrop sampling (fill + rim only).
+ * 采样源来自 [LocalGlassBackdrop]（由 `GlassTheme` 里的 `GlassBackdropHost` 提供一次）。
+ * 宿主缺失时（极端情况：GlassSky 被单独放进一个没有 GlassTheme 的窗口）这一层不录制，
+ * 玻璃自动退化成「只有材质」—— 与旧版没有 GlassSky 时的行为一致，不会崩。
  */
 @Composable
 fun GlassSky(
@@ -149,36 +132,21 @@ fun GlassSky(
     backdrop: DrawScope.(Size) -> Unit = { size -> drawGlassBackdrop(colors, size) },
     content: @Composable BoxScope.() -> Unit
 ) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var sizePx by remember { mutableStateOf(Size.Zero) }
-    // Keep the sky publishing the *current* backdrop lambda: a theme switch swaps the palette,
-    // and a pane that still blurred the previous colours would show a visible seam.
-    val backdropState = androidx.compose.runtime.rememberUpdatedState(backdrop)
-    val sky = remember {
-        GlassSky(
-            originProvider = { origin },
-            sizeProvider = { sizePx },
-            drawBackdrop = { canvasSize -> backdropState.value.invoke(this, canvasSize) }
-        )
-    }
-
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassSky provides sky) {
-        Box(
-            modifier = modifier
-                .onGloballyPositioned {
-                    origin = it.positionInRoot()
-                    sizePx = it.size.toSize()
-                }
+    val source = LocalGlassBackdrop.current
+    // 主题切换 / 换壁纸时 backdrop lambda 会变；rememberUpdatedState 让 Canvas 用最新的那个
+    // 重绘（并重新录制 layer），而不用重组整棵子树。
+    val currentBackdrop = rememberUpdatedState(backdrop)
+    Box(modifier = modifier) {
+        Canvas(
+            Modifier
+                .matchParentSize()
+                .glassSampleSource(source)
         ) {
-            Canvas(Modifier.matchParentSize()) { backdrop(size) }
-            content()
+            currentBackdrop.value(this, size)
         }
+        content()
     }
 }
-
-/** Alpha-scaled copy used by the level-dependent fills. */
-private fun Color.scaleAlphaBy(factor: Float): Color =
-    copy(alpha = (alpha * factor).coerceIn(0f, 1f))
 
 /** Universal UI 材质常量：0.8dp 清晰描边、2–6dp 轻阴影。 */
 private val UniversalBorder = 0.8.dp
@@ -189,8 +157,8 @@ private val UniversalMaxShadow = 6.dp
  * Universal UI（玻璃关闭）的**唯一**材质：极浅竖向渐变底 + 0.8dp 清晰描边 + ≤6dp 轻阴影。
  *
  * 整条链路只有 `background` / `border` / `shadow` 三样：
- * **不含 blur、不含 RenderEffect、不含 RuntimeShader** —— 这就是 UNIVERSAL 模式下
- * 「零高成本渲染」的落点。
+ * **不含 blur、不含 RenderEffect、不含 RuntimeShader**，也不碰 Backdrop ——
+ * 这就是 UNIVERSAL 模式下「零高成本渲染」的落点。
  *
  * @param paintFill false = 调用方已经在下面铺了品牌色（CTA / 危险按钮 / 状态胶囊），
  *   这里只补描边和阴影，不能把语义色盖成白底。
@@ -220,26 +188,132 @@ fun Modifier.universalSurface(
     return layers.border(UniversalBorder, colors.universalBorder, shape)
 }
 
+/** 默认折射强度（`GlassShaderSpec.refractionStrength` 的默认值），用于把旋钮归一化成 1.0×。 */
+private const val DefaultRefractionStrength = 0.55f
+
 /**
- * The glass *material* — fills, rim, sheen and shadow for the requested [level].
+ * 玻璃材质（Backdrop 版）的**唯一实现**。
  *
- * Backdrop blur needs a child to blur, so it lives in
- * [com.easytier.ui.glass.components.GlassSurface], which layers this modifier on top of a blurred
- * copy of the [GlassSky] backdrop. Use this modifier directly when the pane sits on an opaque
- * surface and only the material matters (buttons, chips, nav bar, sheet panels).
+ * 分层（自下而上）：
+ *  1. 采样背景：`drawBackdrop` 读 [LocalGlassBackdrop] 录制的背景纹理；
+ *  2. 光学：vibrancy → blur → lens（[GlassMaterial] 预设给数值）；
+ *  3. 底色：`onDrawSurface` 画 tint（α 由 intensity / boost 缩放）；
+ *  4. 高光 / 内阴影：Backdrop 的 Highlight / InnerShadow；
+ *  5. 调用方内容。
  *
- * @param level requested quality tier (mapped through [rememberGlassPerformance])
- * @param radius corner radius; builds a continuous-corner approximation unless [shape] is given
- * @param intensity 0..1 dial for fill alpha and rim strength
- * @param shape overrides the shape (e.g. capsule)
- * @param shadowElevation soft drop shadow; 0 for inline panes
- * @param specular paint the extra diagonal specular sheen (HIGH only, ignored otherwise)
- * @param refraction AGSL refraction spec; when the shader pass is active on this device the
- *   painted-on chromatic fringe is dropped, because the real dispersion comes from the shader.
- *   The shader itself is attached where the backdrop lives (GlassBackdropSlice) — a Modifier has
- *   no children to sample, so `glassSurface` alone can only carry the spec, not refract.
- * @param paintFill 仅对 UNIVERSAL 生效：false 表示调用方已经在下面铺了品牌色/状态色，
- *   只补描边 + 阴影（见 [universalSurface]）。玻璃模式下该参数无效果。
+ * 投影仍然用 Compose 的 `Modifier.shadow(elevation)`：Backdrop 的 `Shadow` 是画在 pane
+ * 自己的绘制域里的，与 `Modifier.clip(shape)` 一起用会被裁掉；而 `shadowElevation` 这个
+ * 参数在所有调用点已经被当作「浮起来多高」在用（14–24dp），换实现会改变现有观感。
+ *
+ * @param blurOverride 覆盖预设模糊半径（`GlassSurface(blurRadius=)` 用）
+ */
+@Composable
+internal fun Modifier.glassPane(
+    level: GlassLevel,
+    intensity: Float,
+    shape: Shape,
+    shadowElevation: Dp,
+    specular: Boolean,
+    refraction: GlassShaderSpec,
+    paintFill: Boolean,
+    blurOverride: Dp?
+): Modifier {
+    // ── Universal UI 分叉（最先返回：后面一行 Backdrop 代码都不会被走到）──
+    if (LocalThemeMode.current == ThemeMode.UNIVERSAL) {
+        return universalSurface(
+            shape = shape,
+            shadowElevation = shadowElevation,
+            paintFill = paintFill
+        )
+    }
+    val colors = glassColors()
+    val perf = rememberGlassPerformance(level)
+
+    // Android 13 以下 / 手动 LITE / 省电模式：不开启玻璃质感，直接落到 Universal 材质。
+    // minSdk 33 之后第一条基本不会出现，但保留分支 = 只有一套「无模糊外观」。
+    if (perf.effective == GlassLevel.LITE) {
+        return universalSurface(
+            shape = shape,
+            shadowElevation = shadowElevation,
+            paintFill = paintFill
+        )
+    }
+
+    // 折射旋钮（Showcase 的滑块）映射到 lens 强度倍数：默认 0.55 → 1.0×，关掉 → 无透镜。
+    val lensScale = if (refraction.enabled) {
+        (refraction.refractionStrength / DefaultRefractionStrength).coerceIn(0.5f, 1.6f)
+    } else {
+        0f
+    }
+    val paint = rememberGlassMaterialPaint(
+        material = GlassMaterial.fromLevel(perf.effective),
+        intensity = intensity,
+        blurOverride = blurOverride,
+        lensScale = lensScale,
+        colors = colors,
+        specular = specular
+    )
+
+    // 投影 + clip + drawBackdrop 的挂载统一在 drawGlassMaterial 里（见该函数注释）。
+    return this.drawGlassMaterial(
+        paint = paint,
+        shape = shape,
+        shadowElevation = shadowElevation
+    )
+}
+
+/**
+ * 把一份编译好的材质挂到一个 Modifier 上（clip → 采样 → 光学 → 底色 → 高光）。
+ *
+ * `glassPane` / `glassCard` / `milkyGlass` / `GlassButton` 共用这一处挂载逻辑：
+ * 材质怎么来的（预设 / 内容卡专用底色 / 按压插值）由调用方决定，**怎么画只有一份实现**。
+ */
+@Composable
+internal fun Modifier.drawGlassMaterial(
+    paint: GlassMaterialPaint,
+    shape: Shape,
+    shadowElevation: Dp = 0.dp
+): Modifier {
+    val colors = glassColors()
+    var result = this
+    if (shadowElevation > 0.dp) {
+        result = result.shadow(
+            elevation = shadowElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = colors.shadow,
+            spotColor = colors.shadow
+        )
+    }
+    return result
+        .clip(shape)
+        .drawBackdrop(
+            // 跨窗口（Dialog / Popup）时 currentGlassBackdrop() 返回 stable 的空实现，
+            // 于是这里只剩「材质」——不会把主窗口的 layer 错位画到弹窗里。
+            backdrop = currentGlassBackdrop(),
+            shape = { shape },
+            effects = paint.effects,
+            highlight = paint.highlight,
+            shadow = null,
+            innerShadow = if (paint.spec.innerShadow != null) paint.innerShadow else null,
+            onDrawSurface = paint.drawSurface
+        )
+}
+
+/**
+ * The glass *material* — 采样背景 + 光学 + 底色 + 高光/内阴影。
+ *
+ * 签名与语义保持不变（88 处调用点零改动）：任意 pane 直接挂这个 Modifier 就有真玻璃；
+ * 需要 padding/内容槽的用 [com.easytier.ui.glass.components.GlassSurface]。
+ *
+ * @param level 质量档：HIGH → [GlassMaterial.Regular]，BALANCED → [GlassMaterial.Clear]
+ * @param radius 圆角；未给 [shape] 时用连续圆角近似
+ * @param intensity 0..1 旋钮：只缩放底色 α 与高光强度（不改模糊/折射）
+ * @param shape 覆盖形状（Capsule / 自定义圆角）
+ * @param shadowElevation 柔和外投影；0 = 不投影
+ * @param specular false = 不画高光层（旧 API 语义）
+ * @param refraction 折射强度旋钮（Backdrop 的 lens 参数由它缩放；`enabled = false` 关透镜）
+ * @param paintFill 仅对 UNIVERSAL 生效（见 [universalSurface]）；玻璃模式无效果
  */
 @Composable
 fun Modifier.glassSurface(
@@ -251,171 +325,16 @@ fun Modifier.glassSurface(
     specular: Boolean = true,
     refraction: GlassShaderSpec = LocalGlassRefraction.current,
     paintFill: Boolean = true
-): Modifier {
-    // ── Universal UI 分叉（最先返回，保证后面一行 blur/渲染代码都不会被走到）──
-    if (LocalThemeMode.current == ThemeMode.UNIVERSAL) {
-        return universalSurface(
-            shape = shape,
-            shadowElevation = shadowElevation,
-            paintFill = paintFill
-        )
-    }
-    val colors = glassColors()
-    val perf = rememberGlassPerformance(level)
-    val effective = perf.effective
-    // 图片背景（LocalGlassBoost > 1）时填充更实，否则浅色玻璃压在花色照片上会掉字。
-    val boost = com.easytier.ui.glass.LocalGlassBoost.current
-    val fillScale = (effective.fillAlpha * intensity.coerceIn(0.15f, 1.5f) * boost)
-        .coerceIn(0.15f, 3f)
-    // Real, shader-driven optics: only on HIGH, only where RuntimeShader exists. Otherwise the
-    // static gradients below are the whole story (and nothing extra is allocated).
-    val lensActive = effective == GlassLevel.HIGH &&
-        refraction.enabled &&
-        refraction.refractionStrength > 0.001f &&
-        GlassRefractionSupport.isAvailable
-
-    var result = this
-    if (shadowElevation > 0.dp) {
-        result = result.shadow(
-            elevation = shadowElevation,
-            shape = shape,
-            clip = false,
-            ambientColor = colors.shadow,
-            spotColor = colors.shadow
-        )
-    }
-    // Android 13 以下 / 手动 LITE / 省电模式：不开启玻璃质感，直接落到同一套 Universal 材质
-    // （不透明底 + 0.8dp 描边 + 轻阴影）。留一条路径就不存在「两套无模糊外观」。
-    if (effective == GlassLevel.LITE) {
-        return universalSurface(
-            shape = shape,
-            shadowElevation = shadowElevation,
-            paintFill = paintFill
-        )
-    }
-    return result
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    colors.fillTop.scaleAlphaBy(fillScale),
-                    colors.fillBottom.scaleAlphaBy(fillScale)
-                )
-            ),
-            shape
-        )
-        .background(colors.sheenGradient, shape)
-        .then(
-            if (effective == GlassLevel.HIGH && specular) {
-                Modifier
-                    .background(
-                        Brush.linearGradient(
-                            0f to Color.White.copy(alpha = 0.16f * intensity),
-                            0.42f to Color.Transparent,
-                            1f to Color.Transparent
-                        ),
-                        shape
-                    )
-                    .then(
-                        // Chromatic fringe: warm on one diagonal, cool on the other. With the
-                        // AGSL pass running, real per-channel dispersion exists, so the painted
-                        // one would double up and read as a dirty outline.
-                        if (lensActive) {
-                            Modifier
-                        } else {
-                            Modifier.border(
-                                width = 1.5.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(
-                                        Color(0x2EFF6B6B),
-                                        Color.Transparent,
-                                        Color.Transparent,
-                                        Color(0x2E5AC8FA)
-                                    )
-                                ),
-                                shape = shape
-                            )
-                        }
-                    )
-            } else {
-                Modifier
-            }
-        )
-        .border(
-            width = if (effective == GlassLevel.LITE) GlassSize.hairline else GlassSize.rim,
-            brush = colors.rimGradient,
-            shape = shape
-        )
-}
-
-/**
- * Blurred backdrop slice for one pane.
- *
- * Re-draws the sky pattern shifted so pane-local (0,0) maps back onto the sky origin, behind a
- * blur layer clipped to [shape]. No-op when the level cannot blur or there is no [GlassSky].
- *
- * On HIGH + API 33+ the composed slice (scaled → blurred → clipped) gets the AGSL refraction
- * pass as its outer layer, so the shader bends the *blurred* backdrop instead of blurring the
- * bended one. Everything below HIGH, or below API 33, never constructs a RuntimeShader.
- *
- * @param radius corner radius of [shape], used by the shader to follow the rim
- * @param refraction refraction tunables; `enabled = false` or strength 0 removes the pass
- */
-@Composable
-internal fun GlassBackdropSlice(
-    modifier: Modifier,
-    shape: Shape,
-    blurRadius: Dp,
-    level: GlassLevel,
-    radius: Dp = GlassRadius.lg,
-    refraction: GlassShaderSpec = LocalGlassRefraction.current
-) {
-    val sky = LocalGlassSky.current ?: return
-    val perf = rememberGlassPerformance(level)
-    if (!perf.canBlur || blurRadius <= 0.dp) return
-
-    // Lens only for the real HIGH tier on hardware that has RuntimeShader.
-    val lensActive = perf.effective == GlassLevel.HIGH &&
-        refraction.enabled &&
-        refraction.refractionStrength > 0.001f &&
-        GlassRefractionSupport.isAvailable
-
-    var panePos by remember { mutableStateOf(Offset.Zero) }
-    // Remember the sky origin/size so the pane redraws when they change.
-    val skyOrigin = sky.originProvider()
-    val skySize = sky.sizeProvider()
-
-    Box(
-        modifier = modifier
-            .onGloballyPositioned { panePos = it.positionInRoot() }
-            .then(
-                if (lensActive) Modifier.glassRefractionLens(refraction, radius) else Modifier
-            )
-            // HIGH adds a mild lens magnification: the sampled backdrop is scaled about the pane
-            // centre, which reads as refraction through a curved surface (no shader, no crash
-            // risk on devices we cannot test). BALANCED/LITE sample 1:1. When the AGSL pass runs
-            // the scaling is dropped — the shader does the optics, and doubling both would
-            // magnify twice and push the samples outside the pane content.
-            .graphicsLayer {
-                val lens = if (level == GlassLevel.HIGH && !lensActive) 1.05f else 1f
-                scaleX = lens
-                scaleY = lens
-            }
-            .blur(blurRadius, BlurredEdgeTreatment.Unbounded)
-            .clip(shape)
-    ) {
-        Canvas(Modifier.matchParentSize()) {
-            translate(
-                left = skyOrigin.x - panePos.x,
-                top = skyOrigin.y - panePos.y
-            ) {
-                // Sample the sky's *own* backdrop (the screen's real background), not the demo
-                // pattern — otherwise a pane over the app blurs stripes that are not there.
-                sky.drawBackdrop.invoke(this, skySize)
-            }
-        }
-    }
-}
+): Modifier = glassPane(
+    level = level,
+    intensity = intensity,
+    shape = shape,
+    shadowElevation = shadowElevation,
+    specular = specular,
+    refraction = refraction,
+    paintFill = paintFill,
+    blurOverride = null
+)
 
 /** Soft radial glow used behind floating elements (dialog/sheet scrims). */
 internal fun Modifier.glassGlow(color: Color, alpha: Float = 0.25f): Modifier = drawBehind {

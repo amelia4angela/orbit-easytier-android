@@ -31,10 +31,14 @@ import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.LocalGlassLevel
-import com.easytier.ui.glass.effects.GlassBackdropSlice
+import com.easytier.ui.glass.backdrop.GlassMaterial
+import com.easytier.ui.glass.backdrop.GlassMaterialPaint
+import com.easytier.ui.glass.backdrop.glassCardTint
+import com.easytier.ui.glass.backdrop.glassMaterialSpec
 import com.easytier.ui.glass.effects.GlassShaderSpec
 import com.easytier.ui.glass.effects.LocalGlassRefraction
-import com.easytier.ui.glass.effects.glassSurface
+import com.easytier.ui.glass.effects.drawGlassMaterial
+import com.easytier.ui.glass.effects.glassPane
 import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.effects.universalSurface
 import com.easytier.ui.glass.glassColors
@@ -88,17 +92,19 @@ fun Modifier.glassPress(
 /**
  * Core glass pane.
  *
- * Layers, bottom → top:
- *  1. blurred copy of the [com.easytier.ui.glass.effects.GlassSky] backdrop (HIGH/BALANCED only)
- *  2. translucent fill + sheen + rim, via [Modifier.glassSurface]
- *  3. caller content
+ * 自下而上只有两件事（Phase 2 / Backdrop）：
+ *  1. `glassSurface` 一次画完「采样背景 → vibrancy → blur → lens → 底色 → 高光」；
+ *  2. 调用方内容。
  *
- * Without a [com.easytier.ui.glass.effects.GlassSky] ancestor (or on API < 31) it degrades to
- * the LITE look automatically — the level is mapped through [rememberGlassPerformance].
+ * 旧的「先自绘一层模糊背景切片、再叠 fill+sheen+rim」已经删掉 —— 采样源由
+ * `GlassBackdropHost` + `GlassSky` 统一录制（见 ui/glass/backdrop/GlassBackdropHost.kt）。
  *
- * @param blurRadius override for the backdrop blur; defaults to the level's value
- * @param intensity 0..1 dial for fill alpha / rim strength
- * @param refraction AGSL refraction tunables (HIGH + API 33+ only, see GlassRefraction.kt)
+ * 没有采样源（Dialog / Popup 窗口）时自动退化成「只有材质」的乳白面板，
+ * 不会崩、也不会画出黑底。
+ *
+ * @param blurRadius 覆盖材质的模糊半径；null = 用 [GlassMaterial] 预设值
+ * @param intensity 0..1 dial for fill alpha / highlight strength
+ * @param refraction 折射旋钮（Backdrop 的 lens 参数按它缩放，见 [glassPane]）
  * @param contentPadding padding applied between the rim and [content]
  */
 @Composable
@@ -114,36 +120,18 @@ fun GlassSurface(
     refraction: GlassShaderSpec = LocalGlassRefraction.current,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val blurDp = blurRadius ?: (
-        level.backdropBlur * if (LocalGlassBoost.current > 1.01f) 1.25f else 1f
-        ).dp
-
-    // UNIVERSAL：连背景采样层都不组装 —— blur / RenderEffect / RuntimeShader 一次都不会被调用。
-    val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
-
-    Box(modifier = modifier) {
-        if (!universal) {
-            GlassBackdropSlice(
-                modifier = Modifier.matchParentSize(),
-                shape = shape,
-                blurRadius = blurDp,
-                level = level,
-                radius = radius,
-                refraction = refraction
-            )
-        }
-        Box(
-            Modifier
-                .matchParentSize()
-                .glassSurface(
-                    level = level,
-                    radius = radius,
-                    intensity = intensity,
-                    shape = shape,
-                    shadowElevation = shadowElevation,
-                    refraction = refraction
-                )
+    Box(
+        modifier = modifier.glassPane(
+            level = level,
+            intensity = intensity,
+            shape = shape,
+            shadowElevation = shadowElevation,
+            specular = true,
+            refraction = refraction,
+            paintFill = true,
+            blurOverride = blurRadius
         )
+    ) {
         Box(modifier = Modifier.padding(contentPadding), content = content)
     }
 }
@@ -152,8 +140,9 @@ fun GlassSurface(
  * Opaque-ish "stable" material for plain content cards.
  *
  * The design rule for this layer: only navigation, floating controls, buttons and dialogs get
- * real (blurred) glass; ordinary content stays legible, so it uses a higher-alpha fill and a
- * hairline rim with no blur at all.
+ * real glass; ordinary content stays legible, so it uses a higher-alpha fill and a hairline rim
+ * with no sampling at all. **This one deliberately does not use Backdrop** — a settings list with
+ * 20 cards must not allocate 20 backdrop samples.
  */
 @Composable
 fun Modifier.glassStable(
@@ -190,13 +179,17 @@ fun Modifier.glassStable(
 fun capsuleShape(): RoundedCornerShape = RoundedCornerShape(percent = 50)
 
 /**
- * Content-card material: the same high-alpha [GlassColors.stableFill] that [glassStable] uses,
- * topped by a low-intensity [glassSurface] sheen + rim.
+ * Content-card material：真玻璃，但**底色保证可读**。
  *
- * This is the one modifier for "glass on ordinary content" — settings rows, form group cards,
- * log panels, list cards, about/privacy blocks. Intensity stays low on purpose: full-strength
- * glass on every card of a scrolling screen is what drops frames, so navigation / dialogs /
- * floating controls keep intensity >= 0.9 while content cards stay in the 0.15–0.25 band.
+ * 与 [glassStable] 的区别：
+ *  - STABLE 完全不采样（20 张卡的设置页不能开 20 个采样）；
+ *  - `glassCard` 走 [GlassMaterial.Clear]（2dp 模糊 + 10dp 透镜），且底色换成
+ *    [glassCardTint]（stableFill 的 0.78–0.88 α）—— 背景能透出一成，文字对比度不掉。
+ *
+ * 保留「内容卡强度故意偏低」的原则：导航 / 弹窗 / 悬浮控件 >= 0.9，内容卡 0.15–0.55。
+ *
+ * @param intensity 0..1 的玻璃强度旋钮（同时影响底色 α 与高光）
+ * @param shadowElevation 柔和外阴影，0 = 不投影
  */
 @Composable
 fun Modifier.glassCard(
@@ -213,20 +206,15 @@ fun Modifier.glassCard(
         )
     }
     val colors = glassColors()
-    var result = this
-    if (shadowElevation > 0.dp) {
-        result = result.shadow(
-            elevation = shadowElevation,
-            shape = shape,
-            clip = false,
-            ambientColor = colors.shadow,
-            spotColor = colors.shadow
+    val boost = LocalGlassBoost.current
+    val paint: GlassMaterialPaint = remember(colors, intensity, boost) {
+        val spec = glassMaterialSpec(
+            material = GlassMaterial.Clear,
+            colors = colors,
+            intensity = intensity,
+            boost = boost
         )
+        GlassMaterialPaint(spec.copy(tint = glassCardTint(colors, intensity)))
     }
-    // One fill + one rim: the stable opaque-ish fill keeps text readable, and
-    // glassSurface paints the sheen/rim on top so a card never gets a double outline.
-    return result
-        .clip(shape)
-        .background(colors.stableFill, shape)
-        .glassSurface(radius = radius, shape = shape, intensity = intensity)
+    return drawGlassMaterial(paint = paint, shape = shape, shadowElevation = shadowElevation)
 }

@@ -49,6 +49,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassShapes
@@ -178,7 +182,17 @@ fun LiquidGlassNavigationBar(
     items: List<LiquidGlassNavItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * Haze 背景采样状态（可选）。
+     *
+     * 传进来时，玻璃分支会用 [hazeBlur] 把**后方真实内容**模糊后铺在胶囊里 —— 这是 iOS 26
+     * 液态玻璃的核心观感。传 null（或 UNIVERSAL 模式）时保持原来的纯 Canvas 模拟。
+     *
+     * 页面侧需要在导航栏**后方的那个容器**上挂 `Modifier.hazeSource(hazeState)`，
+     * 否则 Haze 采样不到东西（会退化成透明，看起来像没有底色）。
+     */
+    hazeState: HazeState? = null
 ) {
     if (items.isEmpty()) return
 
@@ -525,6 +539,17 @@ private fun SelectedLiquidPill(
                 spotColor = accent.copy(alpha = 0.24f)
             )
             .clip(shape)
+            // 真·背景模糊：把页面内容（hazeSource 标记的那层）模糊后铺在胶囊里。
+            // 放在 clip 之后 → 只模糊胶囊轮廓内的区域。
+            // UNIVERSAL 分支在上面已经 return，所以这里只服务玻璃模式。
+            .then(
+                if (hazeState != null) {
+                    Modifier.hazeBlur(
+                        input = HazeInput.Sources(hazeState),
+                        style = remember { HazeBlurStyle { blurRadius(24.dp) } }
+                    )
+                } else Modifier
+            )
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width

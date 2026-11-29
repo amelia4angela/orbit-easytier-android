@@ -78,6 +78,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.core.content.FileProvider
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
 
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
@@ -215,6 +217,8 @@ fun MainScreen(
     }
 
     var currentTab by remember { mutableStateOf(Tab.STATUS) }
+    // Haze 背景采样状态：页面内容作为源，悬浮导航栏采样后模糊 —— iOS 26 液态玻璃的核心观感。
+    val hazeState = rememberHazeState()
     // Sub-page stack: Settings → General → Permissions, About → Privacy Policy.
     val pageStack = remember { mutableStateListOf<SettingsPage>() }
     val subPage = pageStack.lastOrNull()
@@ -310,6 +314,9 @@ fun MainScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        // Haze 采样源：导航栏的 hazeBlur 会把这一层（页面内容）模糊后铺在胶囊里。
+                        // 只有玻璃模式下的导航栏会读它；UNIVERSAL 模式完全不碰。
+                        .hazeSource(hazeState)
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
@@ -485,7 +492,8 @@ fun MainScreen(
                         items = navItems,
                         selectedIndex = navTabs.indexOf(currentTab).coerceAtLeast(0),
                         onSelect = { index -> navTabs.getOrNull(index)?.let { currentTab = it } },
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        hazeState = hazeState
                     )
                 }
 

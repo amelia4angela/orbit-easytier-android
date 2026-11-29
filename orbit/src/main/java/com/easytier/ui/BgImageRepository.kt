@@ -56,13 +56,15 @@ private const val MAX_CACHE_FILES = 5
  * 实测 loliapi 的直出 webp 单张约 10.7MB（4096px 宽），所以上限留 12MB；
  * 超过就直接跳过这个端点（降级链继续往下走）。
  */
-private const val MAX_BYTES = 12L * 1024 * 1024
+// 4K 原图常见 8~25MB，12MB 会把真·高清挡在门外
+private const val MAX_BYTES = 40L * 1024 * 1024
 
-private const val TIMEOUT_MS = 8_000
+// 原图比随机图端点的缩略图大一个量级，8s 基本下不完
+private const val TIMEOUT_MS = 25_000
 private const val MAX_REDIRECTS = 4
 
 /** 解码目标宽度上限：超过 1080px 宽的图在手机屏上没有意义，只会吃内存。 */
-private const val MAX_TARGET_WIDTH_PX = 1080
+private const val MAX_TARGET_WIDTH_PX = 1440
 private const val MIN_TARGET_WIDTH_PX = 720
 
 /**
@@ -111,11 +113,55 @@ object BgImageRepository {
             .orEmpty()
 
     /**
+     * 文件名里的宽度（`bg_<ts>_<hash>_<W>x<H>.img`）。
+     * 旧格式（没有 _WxH 段）返回 0 —— 视为「尺寸未知」，排在有尺寸的后面。
+     */
+    private fun cachedWidth(f: File): Int {
+        // 不用 \z 锚点：Kotlin 字符串字面量不支持该转义（会报 Unsupported escape sequence）。
+        // 调用方 cachedFiles 只传 .img 结尾的文件，所以无锚点也安全。
+        val m = Regex("_(\\d+)x\\d+\\.img").find(f.name) ?: return 0
+        return m.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    /**
+     * 挑缓存：**先保证宽度够**（>= target 的优先，其次才是最新的），再按新旧排。
+     *
+     * 不这样做的话，一张 800 宽的旧图只要 mtime 更新就会顶掉 2560 宽的高清图，
+     * 表现出来就是「明明下过高清，重启又变糊了」。
+     */
+    private fun cachedFilesFor(ctx: Context, targetWidthPx: Int): List<File> =
+        cachedFiles(ctx).sortedWith(
+            compareByDescending<File> { cachedWidth(it) >= targetWidthPx }
+                .thenByDescending { cachedWidth(it) }
+                .thenByDescending { it.lastModified() }
+        )
+
+    /** 把 Wallhaven 的元数据落盘，便于排查「这张是哪来的 / 多原始」。 */
+    private fun writeMeta(ctx: Context, img: File, wp: WallhavenSource.Wallpaper) {
+        runCatching {
+            val json = org.json.JSONObject()
+                .put("id", wp.id)
+                .put("imageUrl", wp.imageUrl)
+                .put("pageUrl", wp.pageUrl)
+                .put("width", wp.width)
+                .put("height", wp.height)
+                .put("fileSizeBytes", wp.fileSizeBytes)
+                .put("fileType", wp.fileType)
+                .put("category", wp.category)
+                .put("uploader", wp.uploader ?: "")
+                .put("source", wp.source)
+                .put("colors", org.json.JSONArray(wp.colors))
+                .put("downloadedAt", System.currentTimeMillis())
+            File(img.parentFile, img.name + ".meta").writeText(json.toString())
+        }
+    }
+
+    /**
      * 启动时先用缓存里最新的一张立即上屏（断网也有图）。
      * @return 解码后的 Bitmap；没有缓存 / 缓存损坏 → null（调用方回退渐变）
      */
     fun loadNewestCached(ctx: Context, targetWidthPx: Int): Bitmap? {
-        val newest = cachedFiles(ctx).firstOrNull() ?: return null
+        val newest = cachedFilesFor(ctx, targetWidthPx).firstOrNull() ?: return null
         val bmp = decode(newest, targetWidthPx)
         if (bmp == null) {
             // 缓存文件坏了（半截下载 / 不是图片）：删掉，别每次都白解一遍
@@ -131,6 +177,21 @@ object BgImageRepository {
      * 全部失败 / 无网络 → 返回 null，调用方保留当前图或回退渐变，绝不黑屏。
      */
     fun downloadAndDecode(ctx: Context, targetWidthPx: Int): Bitmap? {
+        // ① 首选：Wallhaven 高清原图（分辨率/比例由 API 元数据保证，不用赌运气）
+        WallhavenSource.search()?.let { wp ->
+            val bytes = fetch(wp.imageUrl)
+            if (bytes != null && looksLikeImage(bytes)) {
+                val file = store(ctx, bytes, wp)
+                if (file != null) {
+                    val bmp = decode(file, targetWidthPx)
+                    if (bmp != null) return bmp
+                    runCatching { file.delete() }
+                }
+            }
+            // Wallhaven 不通（被墙 / 429 限流）时不 return，继续往下走旧端点
+        }
+
+        // ② 保底：原有随机图端点（分辨率不可控，但至少不会没背景）
         val bytes = downloadBytes() ?: return null
         // 端点偶尔会用 200 返回一个 HTML 错误页：先看文件头，别把垃圾写进缓存
         if (!looksLikeImage(bytes)) return null
@@ -219,7 +280,11 @@ object BgImageRepository {
      * 同一个内容只会有一份文件（端点偶发返回同一张图时直接复用，不写第二份），
      * 写完按 lastModified 淘汰到只剩 [MAX_CACHE_FILES] 张。
      */
-    private fun store(ctx: Context, bytes: ByteArray): File? {
+    private fun store(
+        ctx: Context,
+        bytes: ByteArray,
+        meta: WallhavenSource.Wallpaper? = null
+    ): File? {
         val dir = cacheDir(ctx)
         if (!dir.exists() && !dir.mkdirs()) return null
         val hash = sha1(bytes).take(10)
@@ -228,7 +293,9 @@ object BgImageRepository {
             existing.setLastModified(System.currentTimeMillis())
             return existing
         }
-        val target = File(dir, "bg_${System.currentTimeMillis()}_$hash.img")
+        // 文件名里带上分辨率：loadNewestCached 靠它优先挑高清，避免低清把高清顶掉
+        val dims = meta?.let { "_${it.width}x${it.height}" }.orEmpty()
+        val target = File(dir, "bg_${System.currentTimeMillis()}_$hash$dims.img")
         val tmp = File(dir, target.name + ".tmp")
         return try {
             tmp.writeBytes(bytes)
@@ -236,6 +303,7 @@ object BgImageRepository {
                 tmp.delete()
                 null
             } else {
+                meta?.let { wp -> writeMeta(ctx, target, wp) }
                 trim(ctx)
                 target
             }

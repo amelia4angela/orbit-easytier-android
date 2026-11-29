@@ -69,6 +69,8 @@ object ThemePreferencesRepository {
     private const val KEY_GLASS = "glass_intensity"
     private const val KEY_ANIM = "anim_enabled"
     private const val KEY_PERF = "performance_mode"
+    /** 壁纸延伸至状态栏（Edge-to-Edge 沉浸式）。与玻璃开关**完全独立**。 */
+    private const val KEY_WALLPAPER_STATUS_BAR = "wallpaper_status_bar"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -122,6 +124,22 @@ object ThemePreferencesRepository {
     /** 实际生效的动画开关：性能模式为 POWER_SAVE 时强制关闭。 */
     fun effectiveAnimationEnabled(ctx: Context): Boolean =
         performanceMode(ctx) != PerformanceMode.POWER_SAVE && isAnimationEnabled(ctx)
+
+    // ── 6. 壁纸延伸至状态栏（Edge-to-Edge 沉浸式）────────────────────────
+
+    /**
+     * 壁纸是否延伸到状态栏区域。
+     *
+     * **默认 false**：保持项目既有的「状态栏涂主题背景色」行为，
+     * 用户主动开启才切到 edge-to-edge —— 不改变老用户升级后看到的外观。
+     * 与主题模式（玻璃）/ 深浅色 / 玻璃强度**完全独立**，互不影响。
+     */
+    fun isWallpaperToStatusBar(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_WALLPAPER_STATUS_BAR, false)
+
+    fun setWallpaperToStatusBar(ctx: Context, enabled: Boolean) {
+        edit(ctx).putBoolean(KEY_WALLPAPER_STATUS_BAR, enabled).apply()
+    }
 
     // ── 5. 性能模式 ──────────────────────────────────────────────────────
 

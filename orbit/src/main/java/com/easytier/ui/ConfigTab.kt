@@ -31,6 +31,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -115,6 +116,8 @@ internal fun ConfigTab(
     var lastConfig by remember { mutableStateOf(config) }
     // 阶段 C：次要操作（管理/编辑器/删除）收进「更多」菜单后的展开状态
     var showMoreMenu by remember { mutableStateOf(false) }
+    // 删除配置的二次确认（危险操作不当场执行）
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     // 运行中 / 启动中：配置字段全部锁定。NO_TUN 也是「内核在跑、只是没建 TUN」，
     // 同样属于运行态，一起锁。
@@ -244,42 +247,55 @@ internal fun ConfigTab(
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    DropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false }
+                    // 轻量玻璃下拉菜单：
+                    // M3 的 DropdownMenu 内部自带一个 Surface 会盖住玻璃材质，这里把
+                    // colorScheme.surface 覆写为 Transparent，让 orbitGlassCard 的玻璃透上来。
+                    // 动画沿用 M3 自带的 fade + scale-in（即要求的「淡入 + 缩放」）；
+                    // 外部点击 / 返回键 / 边界不超屏 全部由 DropdownMenu 自身保证。
+                    MaterialTheme(
+                        colorScheme = MaterialTheme.colorScheme.copy(
+                            surface = Color.Transparent
+                        )
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    T("📋 管理配置", "📋 Manage configs", langZh),
-                                    fontSize = 13.sp
-                                )
-                            },
-                            onClick = { showMoreMenu = false; onManageConfigs() },
-                            enabled = !locked
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    T("✏️ 配置编辑器", "✏️ Config editor", langZh),
-                                    fontSize = 13.sp
-                                )
-                            },
-                            onClick = { showMoreMenu = false; onLaunchConfigEditor() },
-                            enabled = !locked
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    T("🗑 删除配置", "🗑 Delete config", langZh),
-                                    fontSize = 13.sp,
-                                    color = colors.statusBad
-                                )
-                            },
-                            onClick = { showMoreMenu = false; onDeleteConfig() },
-                            enabled = !locked
-                        )
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            modifier = Modifier.orbitGlassCard(radius = GlassRadius.md)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        T("📋 管理配置", "📋 Manage configs", langZh),
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = { showMoreMenu = false; onManageConfigs() },
+                                enabled = !locked
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        T("✏️ 配置编辑器", "✏️ Config editor", langZh),
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = { showMoreMenu = false; onLaunchConfigEditor() },
+                                enabled = !locked
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        T("🗑 删除配置", "🗑 Delete config", langZh),
+                                        fontSize = 13.sp,
+                                        color = colors.statusBad
+                                    )
+                                },
+                                // 危险操作：不直接删，先弹二次确认
+                                onClick = { showMoreMenu = false; showDeleteConfirm = true },
+                                enabled = !locked
+                            )
+                        }
                     }
                 }
             }
@@ -332,6 +348,40 @@ internal fun ConfigTab(
         }
 
         Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    // ── 删除配置：二次确认（危险操作不当场执行）──
+    HmDialog(
+        visible = showDeleteConfirm,
+        onDismiss = { showDeleteConfirm = false },
+        title = T("删除配置", "Delete config", langZh)
+    ) {
+        Text(
+            T(
+                "确定要删除当前配置吗？此操作不可撤销。",
+                "Delete the current config? This cannot be undone.",
+                langZh
+            ),
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(14.dp))
+        HmDialogActionRow {
+            HmDialogSecondaryButton(
+                text = T("取消", "Cancel", langZh),
+                onClick = { showDeleteConfirm = false }
+            )
+            Spacer(Modifier.width(10.dp))
+            HmDialogPrimaryButton(
+                text = T("删除", "Delete", langZh),
+                danger = true,
+                onClick = {
+                    showDeleteConfirm = false
+                    onDeleteConfig()
+                }
+            )
         }
     }
 }

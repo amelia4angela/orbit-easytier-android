@@ -707,6 +707,49 @@ fun ThemePage(
             card = true
         )
 
+        // ── 壁纸延伸至状态栏（Edge-to-Edge 沉浸式）──
+        // 与「玻璃质感界面」开关**完全独立**：一个管状态栏延伸范围，一个管材质。
+        var wallpaperToStatusBar by remember {
+            mutableStateOf(ThemePreferencesRepository.isWallpaperToStatusBar(prefsCtx))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .orbitGlassCard(radius = GlassRadius.md)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SettingsRowIcon("▤")
+            Spacer(Modifier.width(SettingsIconGap))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    T("壁纸延伸至状态栏", "Wallpaper behind status bar", langZh),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    T(
+                        "让当前壁纸延伸到顶部状态栏区域，实现沉浸式显示效果",
+                        "Extends the wallpaper up behind the status bar for an immersive look",
+                        langZh
+                    ),
+                    color = colors.textTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            HmSwitch(
+                checked = wallpaperToStatusBar,
+                onCheckedChange = { on ->
+                    wallpaperToStatusBar = on
+                    ThemePreferencesRepository.setWallpaperToStatusBar(prefsCtx, on)
+                }
+            )
+        }
+
     }
 }
 

@@ -52,8 +52,9 @@ object OrbitGlassSetting {
     /** 当前值。在 composable 里调用 → 读的是 snapshot state，写入会自动重组。 */
     @Composable
     fun enabled(): Boolean {
-        ensureLoaded(LocalContext.current)
-        return state.value
+        // 调试开关已从设置页移除：新版玻璃**恒启用**，不再读磁盘值。
+        // 旧版本可能存过 false，这里直接忽略，保证所有用户看到一致的新材质。
+        return true
     }
 
     /** 切换并落盘（apply，不阻塞 UI 线程）。 */
@@ -89,11 +90,29 @@ fun rememberOrbitGlassActive(): Boolean {
 @Composable
 fun Modifier.orbitGlassCard(
     radius: Dp = GlassRadius.sm,
-    material: GlassMaterial = GlassMaterial.Regular
+    material: GlassMaterial = GlassMaterial.Regular,
+    /**
+     * 旧 `glassCard(intensity=…)` 的兼容参数。
+     *
+     * 旧体系用单一 intensity 数字控制填充浓度，新体系用 [GlassMaterial] 五档语义化表达。
+     * 这里按密度阈值映射，让历史调用点升级到新玻璃时**保持视觉意图**而不是一刀切：
+     *  ≤0.25 → [GlassMaterial.Clear]（极薄，背景透出为主）
+     *  ≤0.60 → [GlassMaterial.Regular]（默认乳白）
+     *   >0.60 → [GlassMaterial.Frosted]（密实，文字对比优先）
+     */
+    intensity: Float? = null,
+    /** 旧 `glassCard(shadowElevation=…)` 的兼容参数：新玻璃阴影由材质自身决定，接收但不生效。 */
+    @Suppress("UNUSED_PARAMETER") shadowElevation: Dp? = null
 ): Modifier =
     if (rememberOrbitGlassActive()) {
         orbitGlass(
-            material = material,
+            material = intensity?.let { i ->
+                when {
+                    i <= 0.25f -> GlassMaterial.Clear
+                    i <= 0.60f -> GlassMaterial.Regular
+                    else -> GlassMaterial.Frosted
+                }
+            } ?: material,
             radius = radius,
             accent = glassColors().accent,
             dark = LocalIsDarkTheme.current

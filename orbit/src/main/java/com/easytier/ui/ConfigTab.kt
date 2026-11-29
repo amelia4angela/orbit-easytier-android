@@ -61,7 +61,7 @@ import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.GlassTheme
 import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.effects.GlassSky

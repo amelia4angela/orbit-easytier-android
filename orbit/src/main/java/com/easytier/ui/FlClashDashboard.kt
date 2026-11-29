@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassShapes
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
@@ -83,7 +83,7 @@ val HarmonyEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 fun Modifier.flGlassCard(
     colors: com.easytier.ui.theme.AppColors,
     radius: androidx.compose.ui.unit.Dp = 18.dp
-): Modifier = this.glassCard(radius = radius, intensity = 0.18f, shadowElevation = 8.dp)
+): Modifier = this.orbitGlassCard(radius = radius, intensity = 0.18f, shadowElevation = 8.dp)
 
 /**
  * FlClash-style elastic press: springy scale-down while pressed,

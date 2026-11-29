@@ -49,7 +49,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
@@ -142,7 +142,7 @@ fun HmDropdownField(
                 .then(
                     if (card) {
                         // 设置页下拉行：与 SettingsNavRow 同一套内容卡玻璃材质
-                        Modifier.glassCard(radius = GlassRadius.sm)
+                        Modifier.orbitGlassCard(radius = GlassRadius.sm)
                     } else {
                         // 表单内的下拉：与 HmTextField 同一形态 —— 透明底 + 0.5dp 描边 + 同一圆角
                         Modifier

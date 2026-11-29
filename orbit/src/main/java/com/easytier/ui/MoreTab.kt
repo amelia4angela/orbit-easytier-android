@@ -58,7 +58,7 @@ import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.GlassTheme
 import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.effects.GlassSky
@@ -205,7 +205,7 @@ internal fun MoreTab(
             modifier = Modifier
                 .fillMaxWidth()
                 // 关于入口：与 SettingsNavRow 同一套内容卡玻璃材质
-                .glassCard(radius = 12.dp)
+                .orbitGlassCard(radius = 12.dp)
                 .clickable { onNavigateToAbout() }
                 .padding(16.dp)
         ) {

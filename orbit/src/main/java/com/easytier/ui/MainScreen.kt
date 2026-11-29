@@ -50,7 +50,7 @@ import com.easytier.AppLogger
 import com.easytier.ui.glass.GlassTheme
 import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.GlassSize
@@ -717,7 +717,7 @@ fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             // 设置行卡：内容卡玻璃材质（高不透明填充 + 低强度薄雾/描边，无背景模糊）
-            .glassCard(radius = 12.dp)
+            .orbitGlassCard(radius = 12.dp)
             .clickable { onClick() }
             .padding(16.dp)
     ) {
@@ -817,7 +817,7 @@ fun AboutPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     // 关于页主卡片：内容卡玻璃材质（大圆角，低强度薄雾，无可读性损失）
-                    .glassCard(radius = 20.dp, intensity = 0.2f)
+                    .orbitGlassCard(radius = 20.dp, intensity = 0.2f)
                     .padding(20.dp)
             ) {
                 Column(
@@ -894,7 +894,7 @@ fun AboutPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             // 可点链接块：内容卡玻璃材质（与上面品牌链接块同一圆角/强度档）
-                            .glassCard(radius = GlassRadius.sm, intensity = 0.22f)
+                            .orbitGlassCard(radius = GlassRadius.sm, intensity = 0.22f)
                             .clickable {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
@@ -929,7 +929,7 @@ fun AboutPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             // 检查更新行：内容卡玻璃材质（内嵌 HmSwitch，交互不变）
-                            .glassCard(radius = 12.dp, intensity = 0.2f)
+                            .orbitGlassCard(radius = 12.dp, intensity = 0.2f)
                             .clickable(enabled = !checking) {
                                 checking = true
                                 updateStatus = null

@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.theme.currentColors
 
 /**
@@ -202,7 +202,7 @@ private fun LicenseSection(
     content: @Composable () -> Unit
 ) {
     val colors = currentColors()
-    Box(modifier = Modifier.fillMaxWidth().glassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 title,

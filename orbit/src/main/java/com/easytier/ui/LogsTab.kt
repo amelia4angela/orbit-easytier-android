@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.easytier.AppLogger
 import com.easytier.RuntimeTuning
 import com.easytier.net.DiagCategory
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.logs.LogEntry
 import com.easytier.ui.logs.LogLevel
 import com.easytier.ui.logs.isProblemCategory
@@ -164,7 +164,7 @@ internal fun LogsTab(langZh: Boolean) {
 
         if (!collectionOn) {
             Box(
-                Modifier.fillMaxWidth().glassCard(radius = 12.dp).padding(16.dp)
+                Modifier.fillMaxWidth().orbitGlassCard(radius = 12.dp).padding(16.dp)
             ) {
                 Text(
                     T(
@@ -181,7 +181,7 @@ internal fun LogsTab(langZh: Boolean) {
 
         // 诊断摘要：仅在真的有诊断事件时出现
         if (diagCounts.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().glassCard(radius = 12.dp).padding(14.dp)) {
+            Box(Modifier.fillMaxWidth().orbitGlassCard(radius = 12.dp).padding(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -306,7 +306,7 @@ internal fun LogsTab(langZh: Boolean) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = 12.dp)
+                .orbitGlassCard(radius = 12.dp)
                 .padding(12.dp)
         ) {
             when {

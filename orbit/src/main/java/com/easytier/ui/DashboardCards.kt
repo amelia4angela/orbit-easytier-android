@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.logs.LogEntry
 import com.easytier.ui.logs.LogLevel
 import com.easytier.ui.logs.isProblemCategory
@@ -54,7 +54,7 @@ internal fun QuickDiagnosticsCard(
         .filter { it.isProblemCategory() }
         .lastOrNull()
 
-    Box(modifier = Modifier.fillMaxWidth().glassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -159,7 +159,7 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
 
     if (recent.isEmpty()) return
 
-    Box(modifier = Modifier.fillMaxWidth().glassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 T("最近事件", "Recent Events", langZh),

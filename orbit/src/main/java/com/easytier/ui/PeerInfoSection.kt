@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
@@ -237,7 +237,7 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
                     .padding(horizontal = 12.dp, vertical = 0.dp)
                     .padding(bottom = 10.dp)
                     // 节点详情面板：展开区用内嵌 stableFill 玻璃块（低强度，压在乳白行卡之上）
-                    .glassCard(radius = GlassRadius.sm, intensity = 0.22f)
+                    .orbitGlassCard(radius = GlassRadius.sm, intensity = 0.22f)
                     .padding(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

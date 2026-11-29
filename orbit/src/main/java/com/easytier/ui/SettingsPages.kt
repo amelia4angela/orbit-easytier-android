@@ -513,7 +513,7 @@ fun ThemePage(
             Spacer(Modifier.width(SettingsIconGap))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    T("Liquid Glass 效果", "Liquid Glass effects", langZh),
+                    T("玻璃质感界面", "Glass material UI", langZh),
                     color = colors.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
@@ -521,14 +521,14 @@ fun ThemePage(
                 Text(
                     if (glassCapable) {
                         T(
-                            "开启后使用 iOS 26 风格的液态玻璃视觉效果，可能增加图形渲染负载",
-                            "Enables iOS 26-style liquid glass; may increase GPU load",
+                            "开启后界面使用半透明玻璃质感，可能增加图形渲染负载",
+                            "Enables translucent glass materials; may increase GPU load",
                             langZh
                         )
                     } else {
                         T(
-                            "当前系统版本自动使用通用界面（Universal UI）",
-                            "This Android version always uses Universal UI",
+                            "当前系统版本自动使用简洁实色界面",
+                            "This Android version always uses the solid-color UI",
                             langZh
                         )
                     },
@@ -644,7 +644,6 @@ fun ThemePage(
         // 避免波及 MainScreen 的调用点。三个键与旧代码同一 prefs 文件，可并存可回滚。
         val prefsCtx = LocalContext.current
         var glassLevel by remember { mutableStateOf(ThemePreferencesRepository.glassIntensity(prefsCtx)) }
-        var perfMode by remember { mutableStateOf(ThemePreferencesRepository.performanceMode(prefsCtx)) }
         var animOn by remember { mutableStateOf(ThemePreferencesRepository.isAnimationEnabled(prefsCtx)) }
 
         HmDropdownField(
@@ -683,41 +682,6 @@ fun ThemePage(
         )
 
         HmDropdownField(
-            label = T("性能模式", "Performance mode", langZh),
-            icon = "⚡",
-            options = listOf(
-                HmDropdownOption(
-                    label = T("省电", "Power save", langZh),
-                    value = PerformanceMode.POWER_SAVE.name,
-                    hint = T("强制关动画，玻璃降为克制档", "Forces animations off, glass to Subtle", langZh)
-                ),
-                HmDropdownOption(
-                    label = T("均衡（默认）", "Balanced", langZh),
-                    value = PerformanceMode.BALANCED.name,
-                    hint = T("正常体验", "Normal experience", langZh)
-                ),
-                HmDropdownOption(
-                    label = T("性能", "Performance", langZh),
-                    value = PerformanceMode.PERFORMANCE.name,
-                    hint = T("动画全开，刷新更快", "All animations on, faster refresh", langZh)
-                )
-            ),
-            selectedIndex = PerformanceMode.entries.indexOf(perfMode),
-            onSelect = { idx ->
-                val next = PerformanceMode.entries[idx]
-                perfMode = next
-                ThemePreferencesRepository.setPerformanceMode(prefsCtx, next)
-            },
-            colors = colors,
-            hint = T(
-                "省电档会同时约束下方的动画开关与玻璃强度（走 effective 生效值）。",
-                "Power save also constrains the animation switch and glass intensity below (via effective values).",
-                langZh
-            ),
-            card = true
-        )
-
-        HmDropdownField(
             label = T("交互动画", "Animations", langZh),
             icon = "🎞",
             options = listOf(
@@ -739,57 +703,10 @@ fun ThemePage(
                 ThemePreferencesRepository.setAnimationEnabled(prefsCtx, next)
             },
             colors = colors,
-            hint = if (perfMode == PerformanceMode.POWER_SAVE) {
-                T(
-                    "当前为「省电」性能模式，动画已被强制关闭；切回均衡后此项设置恢复生效。",
-                    "Performance mode is Power save — animations are forced off; this setting applies again after switching back.",
-                    langZh
-                )
-            } else null,
+            hint = null,
             card = true
         )
 
-        // ── 调试开关：新版玻璃（Orbit Glass）──
-        // 阶段四的临时开关，默认开启：关掉后二级页卡片 / 顶栏 / 首页启动卡片立刻回退旧的
-        // glassCard / GlassSurface 材质，用来一键对比新旧效果（出问题也能自救）。
-        // 持久化复用 easytier_theme SharedPreferences，key = orbit_glass_enabled。
-        val orbitCtx = LocalContext.current
-        val orbitOn = OrbitGlassSetting.enabled()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.md)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SettingsRowIcon("◐")
-            Spacer(Modifier.width(SettingsIconGap))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    T("使用新版玻璃（Orbit Glass）", "Use new Orbit Glass", langZh),
-                    color = colors.textPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    T(
-                        "调试开关：关闭后二级页卡片与首页启动卡片回退到旧玻璃材质，便于对比新旧效果",
-                        "Debug switch: turning this off falls back to the legacy glass material on settings cards and the launch card, so the two can be compared",
-                        langZh
-                    ),
-                    color = colors.textTertiary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            GlassSwitch(
-                checked = orbitOn,
-                onCheckedChange = { OrbitGlassSetting.set(orbitCtx, it) },
-                accent = glassColors().accent
-            )
-        }
     }
 }
 

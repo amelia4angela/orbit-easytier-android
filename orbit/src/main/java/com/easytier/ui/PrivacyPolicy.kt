@@ -36,7 +36,7 @@ import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassShapes
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.components.GlassSurface
-import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.currentColors
@@ -249,7 +249,7 @@ fun PrivacyDocPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     // 正文面板：内容卡玻璃材质（16dp，长文可读性优先）
-                    .glassCard(radius = GlassRadius.md, intensity = 0.5f)
+                    .orbitGlassCard(radius = GlassRadius.md, intensity = 0.5f)
                     .padding(14.dp)
             ) {
                 MarkdownBody(md = body, colors = colors)

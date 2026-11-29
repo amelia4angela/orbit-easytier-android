@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import com.easytier.glass.GlassMaterial
 import com.easytier.glass.orbitGlass
@@ -91,6 +92,8 @@ fun rememberOrbitGlassActive(): Boolean {
 fun Modifier.orbitGlassCard(
     radius: Dp = GlassRadius.sm,
     material: GlassMaterial = GlassMaterial.Regular,
+    /** 显式形状（旧 milkyGlass 的 shape 参数）：不传则由 radius 推导连续圆角。 */
+    shape: Shape? = null,
     /**
      * 旧 `glassCard(intensity=…)` 的兼容参数。
      *
@@ -113,6 +116,7 @@ fun Modifier.orbitGlassCard(
                     else -> GlassMaterial.Frosted
                 }
             } ?: material,
+            shape = shape,
             radius = radius,
             accent = glassColors().accent,
             dark = LocalIsDarkTheme.current

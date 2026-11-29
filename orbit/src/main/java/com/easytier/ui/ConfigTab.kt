@@ -64,7 +64,6 @@ import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
-import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.effects.GlassSky
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
@@ -157,7 +156,7 @@ internal fun ConfigTab(
                 .fillMaxWidth()
                 // 配置管理条：乳白玻璃卡（与启动卡片同一套填充/描边/阴影），
                 // 内含的输入块与按钮再各自上低一层的材质。
-                .milkyGlass(
+                .orbitGlassCard(
                     radius = GlassRadius.md,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp

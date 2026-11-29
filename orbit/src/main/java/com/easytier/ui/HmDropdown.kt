@@ -51,7 +51,6 @@ import androidx.compose.ui.window.PopupProperties
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.orbitGlassCard
-import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
@@ -238,7 +237,7 @@ fun HmDropdownField(
                                 // 面板材质 = 乳白玻璃 + 0.5dp 描边 + 弹窗档 24dp 阴影
                                 // （Popup 是独立窗口，采样不到 GlassSky，只上材质不模糊）。
                                 .widthIn(min = 160.dp, max = 220.dp)
-                                .milkyGlass(
+                                .orbitGlassCard(
                                     radius = GlassRadius.md,
                                     intensity = if (glass.isDark) 1.15f else 1.0f,
                                     shadowElevation = 24.dp

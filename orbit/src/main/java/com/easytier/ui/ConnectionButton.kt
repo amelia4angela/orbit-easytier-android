@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassShapes
 import com.easytier.ui.glass.components.glassPress
-import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.*
@@ -103,7 +103,7 @@ fun ConnectionBanner(
             .fillMaxWidth()
             // 乳白玻璃横幅（卡片档 18dp 柔和阴影）。状态语义不再靠整块底色渐变，
             // 而是由左侧状态圆点 + 标题字色承载（与原实现同一套状态色）。
-            .milkyGlass(
+            .orbitGlassCard(
                 radius = GlassRadius.lg,
                 intensity = if (glass.isDark) 1.15f else 1.0f,
                 shadowElevation = 18.dp

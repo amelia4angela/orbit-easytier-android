@@ -50,7 +50,7 @@ import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.components.GlassBottomSheet
 import com.easytier.ui.glass.components.glassPress
-import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.LocalIsDarkTheme
@@ -468,7 +468,7 @@ private fun IpSheetCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .milkyGlass(
+            .orbitGlassCard(
                 radius = GlassRadius.lg,
                 intensity = if (isDark) 1.15f else 1.0f,
                 shadowElevation = 18.dp

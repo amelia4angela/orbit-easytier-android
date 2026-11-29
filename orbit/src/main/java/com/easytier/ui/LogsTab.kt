@@ -387,11 +387,13 @@ internal fun LogsTab(langZh: Boolean) {
             Spacer(Modifier.height(8.dp))
 
             // ── 日志列表（LazyColumn，实色背景，不加玻璃）──
+            // 日志容器也走统一玻璃（此前为了滚动性能改成 surfaceDim 实色，
+            // 但和其余卡片不一致；LazyColumn 只渲染可见项，玻璃卡是固定高度，
+            // 不会随内容增长，性能影响可接受）。
             val listModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceDim)
+                .orbitGlassCard(radius = 12.dp)
 
             if (!collectionOn || filtered.isEmpty()) {
                 Box(modifier = listModifier, contentAlignment = Alignment.Center) {

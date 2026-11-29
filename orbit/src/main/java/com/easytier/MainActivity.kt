@@ -59,7 +59,7 @@ import com.easytier.ui.glass.GlassTheme
 import com.easytier.ui.glass.components.GlassButton
 import com.easytier.ui.glass.components.GlassButtonTone
 import com.easytier.ui.glass.components.GlassDialog
-import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.rememberGlassLevel
@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxWidth(0.92f)
                                 // 乳白玻璃面板（与 ProxyLaunchCard 同一套填充）：Dialog 没有可采样的
                                 // GlassSky，所以只上材质不模糊 —— milkyGlass = 阴影 + 乳白底 + 高光/描边。
-                                .milkyGlass(
+                                .orbitGlassCard(
                                     radius = GlassRadius.lg,
                                     intensity = if (glass.isDark) 1.15f else 1.0f,
                                     shadowElevation = 24.dp

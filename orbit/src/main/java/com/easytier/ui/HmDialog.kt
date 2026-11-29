@@ -42,7 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
-import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
@@ -107,7 +107,7 @@ fun HmDialog(
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPadding)
                     // 乳白玻璃面板：乳白填充 + 顶部 specular + 0.5dp 描边 + 24dp 阴影。
-                    .milkyGlass(
+                    .orbitGlassCard(
                         radius = GlassRadius.lg,
                         shape = panelShape,
                         intensity = glassTint,

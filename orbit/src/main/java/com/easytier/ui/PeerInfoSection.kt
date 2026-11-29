@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.orbitGlassCard
-import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
@@ -64,7 +63,7 @@ fun PeerInfoSection(
             .fillMaxWidth()
             // 节点列表卡：乳白玻璃（与启动卡片同一套填充），卡片档 18dp 柔和阴影。
             // 行级文字仍是原来的层级（title 次级 / 数值三级），不改字号与颜色。
-            .milkyGlass(
+            .orbitGlassCard(
                 radius = GlassRadius.md,
                 intensity = if (glass.isDark) 1.15f else 1.0f,
                 shadowElevation = 18.dp

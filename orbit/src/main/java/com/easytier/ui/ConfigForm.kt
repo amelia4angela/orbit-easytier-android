@@ -41,7 +41,7 @@ import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassShapes
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.components.glassPress
-import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
@@ -80,7 +80,7 @@ fun ConfigForm(
             modifier = Modifier
                 .fillMaxWidth()
                 // 配置分组卡：乳白玻璃（卡片档 = 18dp 柔和阴影）
-                .milkyGlass(
+                .orbitGlassCard(
                     radius = GlassRadius.lg,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
@@ -155,7 +155,7 @@ fun ConfigForm(
                     modifier = Modifier
                         .fillMaxWidth()
                         // 内嵌块档：乳白玻璃 + 12dp 阴影（比外层配置卡低一档）
-                        .milkyGlass(
+                        .orbitGlassCard(
                             radius = GlassRadius.md,
                             intensity = if (glass.isDark) 1.1f else 1.0f,
                             shadowElevation = 12.dp
@@ -342,7 +342,7 @@ fun ConfigForm(
             modifier = Modifier
                 .fillMaxWidth()
                 // DNS 卡：乳白玻璃 + accent 描边（强调这是一块可以整体开关的功能卡）
-                .milkyGlass(
+                .orbitGlassCard(
                     radius = GlassRadius.lg,
                     shape = dnsShape,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
@@ -394,7 +394,7 @@ fun ConfigForm(
             modifier = Modifier
                 .fillMaxWidth()
                 // 高级选项卡：与上面两张配置卡同一材质
-                .milkyGlass(
+                .orbitGlassCard(
                     radius = GlassRadius.lg,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp

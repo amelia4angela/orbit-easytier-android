@@ -48,6 +48,9 @@ import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.AppThemeManager
+import com.easytier.ui.theme.GlassIntensity
+import com.easytier.ui.theme.PerformanceMode
+import com.easytier.ui.theme.ThemePreferencesRepository
 import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.LocalSetThemeMode
 import com.easytier.ui.theme.LocalThemeMode
@@ -635,6 +638,116 @@ fun ThemePage(
                 )
             }
         }
+
+        // ── 玻璃强度 / 性能模式 / 动画（EasyTier Next 阶段 E）──
+        // 数据层在 ThemePreferencesRepository；本页直接读写，不改 ThemePage 签名，
+        // 避免波及 MainScreen 的调用点。三个键与旧代码同一 prefs 文件，可并存可回滚。
+        val prefsCtx = LocalContext.current
+        var glassLevel by remember { mutableStateOf(ThemePreferencesRepository.glassIntensity(prefsCtx)) }
+        var perfMode by remember { mutableStateOf(ThemePreferencesRepository.performanceMode(prefsCtx)) }
+        var animOn by remember { mutableStateOf(ThemePreferencesRepository.isAnimationEnabled(prefsCtx)) }
+
+        HmDropdownField(
+            label = T("玻璃效果强度", "Glass intensity", langZh),
+            icon = "✨",
+            options = listOf(
+                HmDropdownOption(
+                    label = T("克制（省电）", "Subtle", langZh),
+                    value = GlassIntensity.SUBTLE.name,
+                    hint = T("模糊半径 ×0.6，高光减半", "Blur radius ×0.6, weaker highlight", langZh)
+                ),
+                HmDropdownOption(
+                    label = T("标准（默认）", "Standard", langZh),
+                    value = GlassIntensity.STANDARD.name,
+                    hint = T("项目当前视觉", "Project default look", langZh)
+                ),
+                HmDropdownOption(
+                    label = T("浓郁", "Vivid", langZh),
+                    value = GlassIntensity.VIVID.name,
+                    hint = T("模糊 ×1.35，高光加强", "Blur ×1.35, stronger highlight", langZh)
+                )
+            ),
+            selectedIndex = GlassIntensity.entries.indexOf(glassLevel),
+            onSelect = { idx ->
+                val next = GlassIntensity.entries[idx]
+                glassLevel = next
+                ThemePreferencesRepository.setGlassIntensity(prefsCtx, next)
+            },
+            colors = colors,
+            hint = T(
+                "只影响玻璃材质的表现参数，不改变是否启用玻璃（那是上方的主题开关）。",
+                "Only affects glass material parameters, not whether glass is enabled (that is the theme switch above).",
+                langZh
+            ),
+            card = true
+        )
+
+        HmDropdownField(
+            label = T("性能模式", "Performance mode", langZh),
+            icon = "⚡",
+            options = listOf(
+                HmDropdownOption(
+                    label = T("省电", "Power save", langZh),
+                    value = PerformanceMode.POWER_SAVE.name,
+                    hint = T("强制关动画，玻璃降为克制档", "Forces animations off, glass to Subtle", langZh)
+                ),
+                HmDropdownOption(
+                    label = T("均衡（默认）", "Balanced", langZh),
+                    value = PerformanceMode.BALANCED.name,
+                    hint = T("正常体验", "Normal experience", langZh)
+                ),
+                HmDropdownOption(
+                    label = T("性能", "Performance", langZh),
+                    value = PerformanceMode.PERFORMANCE.name,
+                    hint = T("动画全开，刷新更快", "All animations on, faster refresh", langZh)
+                )
+            ),
+            selectedIndex = PerformanceMode.entries.indexOf(perfMode),
+            onSelect = { idx ->
+                val next = PerformanceMode.entries[idx]
+                perfMode = next
+                ThemePreferencesRepository.setPerformanceMode(prefsCtx, next)
+            },
+            colors = colors,
+            hint = T(
+                "省电档会同时约束下方的动画开关与玻璃强度（走 effective 生效值）。",
+                "Power save also constrains the animation switch and glass intensity below (via effective values).",
+                langZh
+            ),
+            card = true
+        )
+
+        HmDropdownField(
+            label = T("交互动画", "Animations", langZh),
+            icon = "🎞",
+            options = listOf(
+                HmDropdownOption(
+                    label = T("开启（默认）", "On (default)", langZh),
+                    value = "on",
+                    hint = null
+                ),
+                HmDropdownOption(
+                    label = T("关闭", "Off", langZh),
+                    value = "off",
+                    hint = T("减少 GPU 开销，低端设备更流畅", "Less GPU work, smoother on low-end devices", langZh)
+                )
+            ),
+            selectedIndex = if (animOn) 0 else 1,
+            onSelect = { idx ->
+                val next = idx == 0
+                animOn = next
+                ThemePreferencesRepository.setAnimationEnabled(prefsCtx, next)
+            },
+            colors = colors,
+            hint = if (perfMode == PerformanceMode.POWER_SAVE) {
+                T(
+                    "当前为「省电」性能模式，动画已被强制关闭；切回均衡后此项设置恢复生效。",
+                    "Performance mode is Power save — animations are forced off; this setting applies again after switching back.",
+                    langZh
+                )
+            } else null,
+            card = true
+        )
 
         // ── 调试开关：新版玻璃（Orbit Glass）──
         // 阶段四的临时开关，默认开启：关掉后二级页卡片 / 顶栏 / 首页启动卡片立刻回退旧的

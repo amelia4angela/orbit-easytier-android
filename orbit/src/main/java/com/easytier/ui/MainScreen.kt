@@ -84,6 +84,7 @@ import androidx.core.content.FileProvider
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
+import com.easytier.ui.glass.GlassTier
 
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
@@ -733,7 +734,7 @@ fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             // 设置行卡：内容卡玻璃材质（高不透明填充 + 低强度薄雾/描边，无背景模糊）
-            .orbitGlassCard(radius = 12.dp)
+            .orbitGlassCard(tier = GlassTier.PRIMARY)
             .clickable { onClick() }
             .padding(16.dp)
     ) {
@@ -839,7 +840,7 @@ fun AboutPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     // 关于页主卡片：内容卡玻璃材质（大圆角，低强度薄雾，无可读性损失）
-                    .orbitGlassCard(radius = 20.dp, intensity = 0.2f)
+                    .orbitGlassCard(tier = GlassTier.PRIMARY)
                     .padding(20.dp)
             ) {
                 Column(
@@ -916,7 +917,7 @@ fun AboutPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             // 可点链接块：内容卡玻璃材质（与上面品牌链接块同一圆角/强度档）
-                            .orbitGlassCard(radius = GlassRadius.sm, intensity = 0.22f)
+                            .orbitGlassCard(tier = GlassTier.SUBTLE)
                             .clickable {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
@@ -951,7 +952,7 @@ fun AboutPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             // 检查更新行：内容卡玻璃材质（内嵌 HmSwitch，交互不变）
-                            .orbitGlassCard(radius = 12.dp, intensity = 0.2f)
+                            .orbitGlassCard(tier = GlassTier.SUBTLE)
                             .clickable(enabled = !checking) {
                                 checking = true
                                 updateStatus = null

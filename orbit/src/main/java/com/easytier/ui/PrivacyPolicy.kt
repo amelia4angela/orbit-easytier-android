@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import com.easytier.ui.glass.GlassTier
 
 // ═══════════════════════════════════════════════════
 //  Privacy policy — 在线 Markdown（GitHub raw + 镜像 + 内置兜底）
@@ -249,7 +250,7 @@ fun PrivacyDocPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     // 正文面板：内容卡玻璃材质（16dp，长文可读性优先）
-                    .orbitGlassCard(radius = GlassRadius.md, intensity = 0.5f)
+                    .orbitGlassCard(tier = GlassTier.SECONDARY)
                     .padding(14.dp)
             ) {
                 MarkdownBody(md = body, colors = colors)

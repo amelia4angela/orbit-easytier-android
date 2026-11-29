@@ -27,6 +27,7 @@ import com.easytier.ui.logs.isProblemCategory
 import com.easytier.ui.logs.titleZh
 import com.easytier.ui.logs.titleEn
 import com.easytier.ui.theme.currentColors
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 快捷诊断卡（EasyTier Next 阶段 D）。
@@ -54,7 +55,7 @@ internal fun QuickDiagnosticsCard(
         .filter { it.isProblemCategory() }
         .lastOrNull()
 
-    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -159,7 +160,7 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
 
     if (recent.isEmpty()) return
 
-    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 T("最近事件", "Recent Events", langZh),

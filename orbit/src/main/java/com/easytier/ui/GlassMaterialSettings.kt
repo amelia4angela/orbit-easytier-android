@@ -29,6 +29,7 @@ import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.ThemePreferencesRepository
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 「外观与材质」设置区 —— 全局材质引擎（GlassMaterialConfig）的唯一 UI 入口。
@@ -152,7 +153,7 @@ internal fun GlassMaterialSettingsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(tier = GlassTier.SUBTLE)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -181,7 +182,7 @@ internal fun GlassMaterialSettingsSection(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .orbitGlassCard(radius = GlassRadius.sm)
+                    .orbitGlassCard(tier = GlassTier.SUBTLE)
                     .clickable {
                         // 全局引擎复位（倍率全回 1.0，不动主题/壁纸）
                         GlassMaterialConfig.reset()
@@ -216,7 +217,7 @@ private fun MaterialSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .orbitGlassCard(radius = GlassRadius.md)
+            .orbitGlassCard(tier = GlassTier.SECONDARY)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -247,7 +248,7 @@ private fun MaterialSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .orbitGlassCard(radius = GlassRadius.md)
+            .orbitGlassCard(tier = GlassTier.SECONDARY)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(

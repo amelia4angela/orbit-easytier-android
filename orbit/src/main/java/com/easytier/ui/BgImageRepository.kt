@@ -71,9 +71,21 @@ private const val MIN_TARGET_WIDTH_PX = 720
  * 直出图片的两个端点（国内可访问优先；都会 302 到真正的图片地址）。
  * 第三个端点是 JSON API，兜底用。
  */
+/**
+ * 国内直出图片端点，**竖屏优先**（实测分辨率）：
+ * - loliapi /acg/pe/  2480x3508 竖屏  <- 首选，超 2K
+ * - alcy /mp/         1500x2000 竖屏
+ * - loliapi /acg/     随机尺寸
+ * - alcy /pc/         1920x1080 横屏（最后兜底，Crop 掉两边也比没图好）
+ *
+ * 注：Wallhaven（wallhaven.cc）国内网络直连超时、whvn.cc 301 过去同样超时，
+ * 实测不可用，故不在此链路里。WallhavenSource.kt 保留备查，有代理时可接回来。
+ */
 private val DIRECT_ENDPOINTS = listOf(
-    "https://t.alcy.cc/pc",
-    "https://www.loliapi.com/acg/"
+    "https://www.loliapi.com/acg/pe/",
+    "https://t.alcy.cc/mp/",
+    "https://www.loliapi.com/acg/",
+    "https://t.alcy.cc/pc/"
 )
 private const val JSON_ENDPOINT = "https://api.waifu.pics/sfw/waifu"
 
@@ -177,21 +189,7 @@ object BgImageRepository {
      * 全部失败 / 无网络 → 返回 null，调用方保留当前图或回退渐变，绝不黑屏。
      */
     fun downloadAndDecode(ctx: Context, targetWidthPx: Int): Bitmap? {
-        // ① 首选：Wallhaven 高清原图（分辨率/比例由 API 元数据保证，不用赌运气）
-        WallhavenSource.search()?.let { wp ->
-            val bytes = fetch(wp.imageUrl)
-            if (bytes != null && looksLikeImage(bytes)) {
-                val file = store(ctx, bytes, wp)
-                if (file != null) {
-                    val bmp = decode(file, targetWidthPx)
-                    if (bmp != null) return bmp
-                    runCatching { file.delete() }
-                }
-            }
-            // Wallhaven 不通（被墙 / 429 限流）时不 return，继续往下走旧端点
-        }
-
-        // ② 保底：原有随机图端点（分辨率不可控，但至少不会没背景）
+        // 国内直出端点（竖屏优先）。Wallhaven 国内实测不通，不在链路里。
         val bytes = downloadBytes() ?: return null
         // 端点偶尔会用 200 返回一个 HTML 错误页：先看文件头，别把垃圾写进缓存
         if (!looksLikeImage(bytes)) return null

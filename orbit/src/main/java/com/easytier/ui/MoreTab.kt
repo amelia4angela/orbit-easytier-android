@@ -86,6 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 设置主页 Tab（从 MainScreen.kt 拆出，EasyTier Next 阶段 A-2）。
@@ -211,7 +212,7 @@ internal fun MoreTab(
             modifier = Modifier
                 .fillMaxWidth()
                 // 关于入口：与 SettingsNavRow 同一套内容卡玻璃材质
-                .orbitGlassCard(radius = 12.dp)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .clickable { onNavigateToAbout() }
                 .padding(16.dp)
         ) {

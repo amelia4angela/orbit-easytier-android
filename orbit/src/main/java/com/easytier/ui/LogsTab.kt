@@ -65,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 日志页面（EasyTier Next 阶段 B + 性能重构）。
@@ -192,7 +193,7 @@ internal fun LogsTab(langZh: Boolean) {
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             // ── 顶部信息卡（玻璃：统计 / 搜索 / 筛选 / 操作）──
-            Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 14.dp).padding(14.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.SECONDARY).padding(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // 标题 + 运行状态
                     Row(
@@ -393,7 +394,7 @@ internal fun LogsTab(langZh: Boolean) {
             val listModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .orbitGlassCard(radius = 12.dp)
+                .orbitGlassCard(tier = GlassTier.SUBTLE)
 
             if (!collectionOn || filtered.isEmpty()) {
                 Box(modifier = listModifier, contentAlignment = Alignment.Center) {

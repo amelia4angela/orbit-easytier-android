@@ -46,6 +46,7 @@ import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 配置表单是否可编辑（运行中 / 启动中为 false）。
@@ -81,7 +82,7 @@ fun ConfigForm(
                 .fillMaxWidth()
                 // 配置分组卡：乳白玻璃（卡片档 = 18dp 柔和阴影）
                 .orbitGlassCard(
-                    radius = GlassRadius.lg,
+                    tier = GlassTier.SECONDARY,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
                 )
@@ -156,7 +157,7 @@ fun ConfigForm(
                         .fillMaxWidth()
                         // 内嵌块档：乳白玻璃 + 12dp 阴影（比外层配置卡低一档）
                         .orbitGlassCard(
-                            radius = GlassRadius.md,
+                            tier = GlassTier.SUBTLE,
                             intensity = if (glass.isDark) 1.1f else 1.0f,
                             shadowElevation = 12.dp
                         )
@@ -343,7 +344,7 @@ fun ConfigForm(
                 .fillMaxWidth()
                 // DNS 卡：乳白玻璃 + accent 描边（强调这是一块可以整体开关的功能卡）
                 .orbitGlassCard(
-                    radius = GlassRadius.lg,
+                    tier = GlassTier.SECONDARY,
                     shape = dnsShape,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
@@ -395,7 +396,7 @@ fun ConfigForm(
                 .fillMaxWidth()
                 // 高级选项卡：与上面两张配置卡同一材质
                 .orbitGlassCard(
-                    radius = GlassRadius.lg,
+                    tier = GlassTier.SECONDARY,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
                 )

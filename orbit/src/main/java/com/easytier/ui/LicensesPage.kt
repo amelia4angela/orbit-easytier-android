@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.theme.currentColors
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 开源许可证页面（EasyTier Next 阶段 E）。
@@ -202,7 +203,7 @@ private fun LicenseSection(
     content: @Composable () -> Unit
 ) {
     val colors = currentColors()
-    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 16.dp).padding(16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.SECONDARY).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 title,

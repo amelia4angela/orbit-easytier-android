@@ -65,6 +65,7 @@ import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 import com.easytier.ui.theme.currentColors
 import androidx.compose.ui.graphics.Color as ComposeColor
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 二级页（常规/主题/权限/关于）的底色，跟随 [LocalBgSurface]：
@@ -236,7 +237,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 // 分组卡片：稳定玻璃材质（高不透明度填充 + 发丝描边，无背景模糊）
-                .orbitGlassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(tier = GlassTier.SUBTLE)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Column {
@@ -306,7 +307,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(tier = GlassTier.SUBTLE)
                 .clickable {
                     val next = !logEnabled
                     logEnabled = next
@@ -350,7 +351,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(tier = GlassTier.SUBTLE)
                 .clickable { onRestartCore() }
                 .padding(16.dp)
         ) {
@@ -456,7 +457,7 @@ fun ThemePage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.md)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .padding(vertical = 6.dp, horizontal = 6.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -502,7 +503,7 @@ fun ThemePage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.md)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .then(
                     if (glassCapable) {
                         Modifier.clickable {
@@ -663,7 +664,7 @@ fun ThemePage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.md)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -718,7 +719,7 @@ private fun BgRefreshRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .orbitGlassCard(radius = GlassRadius.sm)
+            .orbitGlassCard(tier = GlassTier.SUBTLE)
             .clickable(enabled = !busy) { onClick() }
             .padding(16.dp)
     ) {
@@ -1043,7 +1044,7 @@ private fun PermissionRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .orbitGlassCard(radius = 12.dp)
+            .orbitGlassCard(tier = GlassTier.SUBTLE)
             .padding(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

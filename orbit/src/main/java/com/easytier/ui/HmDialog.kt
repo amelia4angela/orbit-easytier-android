@@ -49,6 +49,7 @@ import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.theme.motionMs
 import kotlinx.coroutines.delay
+import com.easytier.ui.glass.GlassTier
 
 /**
  * Orbit 的统一弹窗外壳。
@@ -108,7 +109,7 @@ fun HmDialog(
                     .padding(horizontal = horizontalPadding)
                     // 乳白玻璃面板：乳白填充 + 顶部 specular + 0.5dp 描边 + 24dp 阴影。
                     .orbitGlassCard(
-                        radius = GlassRadius.lg,
+                        tier = GlassTier.POPUP,
                         shape = panelShape,
                         intensity = glassTint,
                         shadowElevation = 24.dp

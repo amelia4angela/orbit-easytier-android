@@ -57,6 +57,7 @@ import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 import com.easytier.ui.theme.currentColors
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 出站 IP 详情面板（90% 高的 Liquid Glass Bottom Sheet）。
@@ -469,7 +470,7 @@ private fun IpSheetCard(
         modifier = Modifier
             .fillMaxWidth()
             .orbitGlassCard(
-                radius = GlassRadius.lg,
+                tier = GlassTier.SECONDARY,
                 intensity = if (isDark) 1.15f else 1.0f,
                 shadowElevation = 18.dp
             )

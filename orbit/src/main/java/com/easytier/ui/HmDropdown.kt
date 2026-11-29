@@ -57,6 +57,7 @@ import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.theme.motionMs
 import kotlinx.coroutines.delay
+import com.easytier.ui.glass.GlassTier
 
 /** 下拉弹层的一项：[label] 给用户看，[value] 写回配置，[hint] 可选一行说明。 */
 data class HmDropdownOption(
@@ -142,7 +143,7 @@ fun HmDropdownField(
                 .then(
                     if (card) {
                         // 设置页下拉行：与 SettingsNavRow 同一套内容卡玻璃材质
-                        Modifier.orbitGlassCard(radius = GlassRadius.sm)
+                        Modifier.orbitGlassCard(tier = GlassTier.SUBTLE)
                     } else {
                         // 表单内的下拉：与 HmTextField 同一形态 —— 透明底 + 0.5dp 描边 + 同一圆角
                         Modifier
@@ -238,7 +239,7 @@ fun HmDropdownField(
                                 // （Popup 是独立窗口，采样不到 GlassSky，只上材质不模糊）。
                                 .widthIn(min = 160.dp, max = 220.dp)
                                 .orbitGlassCard(
-                                    radius = GlassRadius.md,
+                                    tier = GlassTier.POPUP,
                                     intensity = if (glass.isDark) 1.15f else 1.0f,
                                     shadowElevation = 24.dp
                                 )

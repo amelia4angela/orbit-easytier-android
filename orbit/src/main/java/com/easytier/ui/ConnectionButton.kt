@@ -22,6 +22,7 @@ import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.*
+import com.easytier.ui.glass.GlassTier
 
 enum class ConnectionStatus {
     READY, RUNNING, NO_TUN, STOPPED, STARTING, ERROR, REVOKED
@@ -104,7 +105,7 @@ fun ConnectionBanner(
             // 乳白玻璃横幅（卡片档 18dp 柔和阴影）。状态语义不再靠整块底色渐变，
             // 而是由左侧状态圆点 + 标题字色承载（与原实现同一套状态色）。
             .orbitGlassCard(
-                radius = GlassRadius.lg,
+                tier = GlassTier.PRIMARY,
                 intensity = if (glass.isDark) 1.15f else 1.0f,
                 shadowElevation = 18.dp
             )

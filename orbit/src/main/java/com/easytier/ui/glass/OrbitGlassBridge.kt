@@ -90,8 +90,16 @@ fun rememberOrbitGlassActive(): Boolean {
  */
 @Composable
 fun Modifier.orbitGlassCard(
-    radius: Dp = GlassRadius.sm,
-    material: GlassMaterial = GlassMaterial.Regular,
+    /**
+     * 材质**层级**（L1~L4）。传了就覆盖 radius / material 的默认值；
+     * 不传（null）则完全保持原有默认行为 —— 39 处历史调用点零变化。
+     *
+     * 目标：同页卡片按业务重要性自动分层，而不是所有卡片长一个样。
+     * 具体映射见 [GlassTier]。
+     */
+    tier: GlassTier? = null,
+    radius: Dp = tier?.radius ?: GlassRadius.sm,
+    material: GlassMaterial = tier?.material ?: GlassMaterial.Regular,
     /** 显式形状（旧 milkyGlass 的 shape 参数）：不传则由 radius 推导连续圆角。 */
     shape: Shape? = null,
     /**
@@ -109,13 +117,19 @@ fun Modifier.orbitGlassCard(
 ): Modifier =
     if (rememberOrbitGlassActive()) {
         orbitGlass(
-            material = intensity?.let { i ->
-                when {
-                    i <= 0.25f -> GlassMaterial.Clear
-                    i <= 0.60f -> GlassMaterial.Regular
+            // 优先级：tier > intensity > material 默认值。
+            // tier 是"层级语义"，必须压过旧的 intensity 数字——
+            // 否则调用点残留的 intensity = 1.15f 会被映射回 Frosted，
+            // 把 PRIMARY/SECONDARY/SUBTLE 三档全压成同一档，层级就白打了。
+            material = when {
+                tier != null -> tier.material
+                intensity != null -> when {
+                    intensity <= 0.25f -> GlassMaterial.Clear
+                    intensity <= 0.60f -> GlassMaterial.Regular
                     else -> GlassMaterial.Frosted
                 }
-            } ?: material,
+                else -> material
+            },
             shape = shape,
             radius = radius,
             accent = glassColors().accent,

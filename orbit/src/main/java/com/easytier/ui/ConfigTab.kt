@@ -93,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.easytier.ui.glass.GlassTier
 
 /**
  * 配置 Tab（从 MainScreen.kt 拆出，EasyTier Next 阶段 A-2）。
@@ -168,7 +169,7 @@ internal fun ConfigTab(
                 // 内含的输入块与按钮再各自上低一层的材质。
                 // 顶部操作面板：24dp 大圆角 + 中性乳白玻璃（材质参数由全局引擎控制）
                 .orbitGlassCard(
-                    radius = 24.dp,
+                    tier = GlassTier.PRIMARY,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
                 )
@@ -280,7 +281,7 @@ internal fun ConfigTab(
                         DropdownMenu(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
-                            modifier = Modifier.orbitGlassCard(radius = GlassRadius.md),
+                            modifier = Modifier.orbitGlassCard(tier = GlassTier.POPUP),
                             // 单层玻璃：M3 的 DropdownMenu 自带 Surface（containerColor +
                             // tonalElevation + shadowElevation），叠在 orbitGlassCard 上就成了
                             // 「玻璃后面还有一张卡」。这里把 M3 那层全部归零，只留玻璃。

@@ -260,6 +260,23 @@ object TomlUtils {
     private fun splitList(v: String): List<String> =
         v.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+    /**
+     * TOML 值的宽容清洗：导入别人的配置时，值经常夹带引号、行内注释、多余空格。
+     * - 行内注释只在「空白 + #」时才算（`secret = "a#b"` 里的 # 不会被砍）
+     * - 双引号 / 单引号统一剥离
+     */
+    private fun cleanTomlValue(raw: String): String {
+        var v = raw.trim()
+        val hashIdx = v.indexOf('#')
+        if (hashIdx > 0 && v[hashIdx - 1].isWhitespace()) v = v.substring(0, hashIdx).trim()
+        v = v.removeSurrounding("\"").removeSurrounding("'").trim()
+        return v
+    }
+
+    /** 纯 IPv6（含冒号且不含点）—— `ipv6 = "fd00::5/64"` 不该被当成 ipv4 填进 IP 栏。 */
+    private fun isIpv6Only(addr: String): Boolean =
+        addr.contains(':') && !addr.contains('.')
+
     /** 官方顶层 `socks5_proxy` 是 URL；UI 里填的是端口（如 1080）。 */
     private fun socks5ProxyUrl(v: String): String? {
         val t = v.trim()
@@ -491,7 +508,9 @@ object TomlUtils {
             if (eqIdx < 0) continue
             val key = trimmed.substring(0, eqIdx).trim()
             val rawValue = trimmed.substring(eqIdx + 1).trim()
-            val value = rawValue.removeSurrounding("\"").trim()
+            // 宽容清洗：先去行内注释（只有「空白 + #」才算注释，避免误伤 secret 里的 #），
+            // 再剥引号/单引号。导入别人的配置时最常见的坑就是 `ipv4 = "1.2.3.4/24" # 备注`。
+            val value = cleanTomlValue(rawValue)
 
             when {
                 section == "peer" && key == "uri" -> putPeerUri(j, value)
@@ -540,12 +559,26 @@ object TomlUtils {
         when (key) {
             "instance_name" -> j.put("instanceName", value)
             "hostname" -> j.put("hostname", value)
-            "ipv4" -> {
-                val slashIdx = value.indexOf('/')
-                if (slashIdx > 0) {
-                    j.put("ip", value.substring(0, slashIdx))
-                    j.put("prefix", value.substring(slashIdx + 1))
-                } else { j.put("ip", value) }
+            // IP 地址：宽容匹配多种键名（ipv4 / ip / ipv4_addr / address …）。
+            // 值也宽容：`1.2.3.4/24`、`1.2.3.4 /24`、`1.2.3.4`、多地址逗号/空格分隔取第一个、
+            // 前缀不是数字（例如残留注释）则回落到 24。
+            "ipv4", "ip", "ipv4_addr", "ipv4_address", "ip_address", "ipaddr", "address" -> {
+                val first = value.trim()
+                    .substringBefore(',')
+                    .substringBefore(' ')
+                    .substringBefore('\t')
+                    .trim()
+                if (first.isNotEmpty() && !isIpv6Only(first)) {
+                    val slashIdx = first.indexOf('/')
+                    if (slashIdx > 0) {
+                        j.put("ip", first.substring(0, slashIdx).trim())
+                        val p = first.substring(slashIdx + 1).trim().filter { it.isDigit() }
+                        j.put("prefix", p.ifEmpty { "24" })
+                    } else {
+                        j.put("ip", first)
+                        j.put("prefix", "24")
+                    }
+                }
             }
             "dhcp" -> j.put("dhcp", parseBool(rawValue))
             "network_name" -> j.put("networkName", value)
@@ -613,7 +646,7 @@ object TomlUtils {
 
     /** Parse a TOML boolean value string. */
     fun parseBool(s: String): Boolean =
-        s.trim().lowercase() in listOf("true", "yes", "1")
+        cleanTomlValue(s).lowercase() in listOf("true", "yes", "1", "on")
 
     // ═══════════════════════════════════════════════
     //  Lenient import — any text → ConfigState

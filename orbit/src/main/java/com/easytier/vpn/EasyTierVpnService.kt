@@ -9,6 +9,7 @@ import com.easytier.AppLogger
 import com.easytier.NotificationHelper
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
+import com.easytier.net.NetworkLifecycleManager
 
 /**
  * EasyTier VPN Service — exactly matching v66 working APK architecture.
@@ -151,6 +152,12 @@ class EasyTierVpnService : VpnService() {
         // so notifyExternalRevoke() won't trigger the interrupted callback.
         try {
             EasyTierManager.getInstance().notifyExternalRevoke()
+        } catch (_: Exception) { }
+
+        // 追加（不改变上面的原有行为）：让统一状态机知道隧道被外部接管。
+        // 用户主动 stop() 时状态已是 Stopping/Stopped，状态机内部会忽略。
+        try {
+            NetworkLifecycleManager.getInstance(this).onVpnRevoked()
         } catch (_: Exception) { }
 
         super.onRevoke()

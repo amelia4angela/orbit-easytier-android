@@ -229,7 +229,7 @@ fun PrivacyDocPage(
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(top = topBarHeight + 8.dp, bottom = 16.dp),
+                    .padding(top = topBarHeight + 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
             if (forced) {

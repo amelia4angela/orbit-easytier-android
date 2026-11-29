@@ -57,6 +57,7 @@ internal fun GlassMaterialSettingsSection(
     var border by remember { mutableFloatStateOf(GlassMaterialConfig.borderMul) }
     var highlight by remember { mutableFloatStateOf(GlassMaterialConfig.highlightMul) }
     var corner by remember { mutableFloatStateOf(GlassMaterialConfig.cornerMul) }
+    var tintMul by remember { mutableFloatStateOf(GlassMaterialConfig.tintMul) }
 
     /** 把当前六项 + 两开关写进全局引擎并落盘。 */
     fun push() {
@@ -68,6 +69,7 @@ internal fun GlassMaterialSettingsSection(
         GlassMaterialConfig.borderMul = border
         GlassMaterialConfig.highlightMul = highlight
         GlassMaterialConfig.cornerMul = corner
+        GlassMaterialConfig.tintMul = tintMul
         ThemePreferencesRepository.writeGlassMaterial(prefsCtx, GlassMaterialConfig.snapshot())
     }
 
@@ -151,6 +153,14 @@ internal fun GlassMaterialSettingsSection(
             onValueChange = { corner = it; push() }
         )
 
+        MaterialSliderRow(
+            label = T("材质染色（0 = 完全中性）", "Material tint (0 = fully neutral)", langZh),
+            value = tintMul,
+            colors = colors,
+            range = 0f..2f,
+            onValueChange = { tintMul = it; push() }
+        )
+
         // ── 恢复默认 ──
         Row(
             modifier = Modifier
@@ -200,6 +210,7 @@ internal fun GlassMaterialSettingsSection(
                         border = 1f
                         highlight = 1f
                         corner = 1f
+                        tintMul = 1f
                     }
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             )
@@ -244,6 +255,7 @@ private fun MaterialSliderRow(
     label: String,
     value: Float,
     colors: AppColors,
+    range: ClosedFloatingPointRange<Float> = GlassMaterialConfig.MUL_MIN..GlassMaterialConfig.MUL_MAX,
     onValueChange: (Float) -> Unit
 ) {
     Column(
@@ -268,7 +280,7 @@ private fun MaterialSliderRow(
         Slider(
             value = value,
             onValueChange = onValueChange,
-            valueRange = GlassMaterialConfig.MUL_MIN..GlassMaterialConfig.MUL_MAX,
+            valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = colors.accent,
                 activeTrackColor = colors.accent,

@@ -127,9 +127,9 @@ data class GlassColors(
                 onAccent = Color.White,
                 backdropTop = Color(0xFF0B0D11),
                 backdropBottom = Color(0xFF1B2028),
-                backdropBlobA = Color(0xCC1E5BFF),
-                backdropBlobB = Color(0xCC8B5CF6),
-                backdropBlobC = Color(0xCC00C2A8),
+                backdropBlobA = Color(0xCC52565E),   // 中性灰（原亮蓝）
+                backdropBlobB = Color(0xCC3E4249),   // 中性灰（原紫）
+                backdropBlobC = Color(0xCC484C54),   // 中性灰（原青）
                 backdropStripe = Color(0x14FFFFFF),
             )
         } else {
@@ -157,9 +157,9 @@ data class GlassColors(
                 onAccent = Color.White,
                 backdropTop = Color(0xFFEDF1F7),
                 backdropBottom = Color(0xFFDDE4EE),
-                backdropBlobA = Color(0x994285F4),
-                backdropBlobB = Color(0x998B5CF6),
-                backdropBlobC = Color(0x9900C2A8),
+                backdropBlobA = Color(0x99D2D6DE),   // 中性灰（原亮蓝）
+                backdropBlobB = Color(0x99C4C8D0),   // 中性灰（原紫）
+                backdropBlobC = Color(0x99CBD0D8),   // 中性灰（原青）
                 backdropStripe = Color(0x14000000),
             )
         }

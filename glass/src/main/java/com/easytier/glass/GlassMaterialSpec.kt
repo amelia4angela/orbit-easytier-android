@@ -62,7 +62,7 @@ enum class GlassMaterial {
 private val ClearSpec = GlassMaterialSpec(
     fillTopAlpha = 0.10f,
     fillBottomAlpha = 0.04f,
-    tint = { accent -> accent.copy(alpha = 0.05f) },
+    tint = { _ -> Color.White.copy(alpha = 0.03f) },   // 中性：不随 accent 染色
     strokeAlpha = 0.20f,
     strokeWidthDp = 0.7.dp,
     highlightAlpha = 0.10f,
@@ -75,7 +75,7 @@ private val ClearSpec = GlassMaterialSpec(
 private val RegularSpec = GlassMaterialSpec(
     fillTopAlpha = 0.22f,
     fillBottomAlpha = 0.13f,
-    tint = { accent -> accent.copy(alpha = 0.06f) },
+    tint = { _ -> Color.White.copy(alpha = 0.04f) },   // 中性：普通卡片不带任何色相
     strokeAlpha = 0.26f,
     strokeWidthDp = 1.dp,
     highlightAlpha = 0.20f,
@@ -88,7 +88,7 @@ private val RegularSpec = GlassMaterialSpec(
 private val FrostedSpec = GlassMaterialSpec(
     fillTopAlpha = 0.42f,
     fillBottomAlpha = 0.30f,
-    tint = { accent -> accent.copy(alpha = 0.08f) },
+    tint = { _ -> Color.White.copy(alpha = 0.05f) },   // 中性：密实档也不染色
     strokeAlpha = 0.30f,
     strokeWidthDp = 1.dp,
     highlightAlpha = 0.26f,
@@ -114,7 +114,7 @@ private val TintedSpec = GlassMaterialSpec(
 private val InteractiveSpec = GlassMaterialSpec(
     fillTopAlpha = 0.26f,
     fillBottomAlpha = 0.16f,
-    tint = { accent -> accent.copy(alpha = 0.10f) },
+    tint = { _ -> Color.White.copy(alpha = 0.06f) },   // 中性：按压高光用白，不用蓝
     strokeAlpha = 0.34f,
     strokeWidthDp = 1.2.dp,
     highlightAlpha = 0.32f,

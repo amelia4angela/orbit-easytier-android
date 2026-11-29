@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -78,6 +80,23 @@ object GlassMaterialConfig {
     /** 圆角倍率（作用在调用方传入的 radius 上，保留各卡片自己的圆角体系）。 */
     var cornerMul by mutableFloatStateOf(1f)
 
+    /**
+     * 玻璃材质的**染色基色** —— 默认纯白 = 完全中性。
+     *
+     * 只作用于「中性档」（Clear / Regular / Frosted / Interactive）：这些档的 tint 本身是
+     * 灰白色，这里把它的色相换掉。**Tinted 档不受影响** —— 它的语义就是「品牌色卡片」，
+     * 靠 accent 染色表达主操作/选中态，被中性化会丢掉语义。
+     *
+     * 想让玻璃完全没有色偏：把 [tintMul] 调到 0。
+     */
+    var tintColor by mutableStateOf(Color.White)
+
+    /**
+     * 染色强度倍率。0 = 卡片完全无染色（只剩填充 + 描边 + 高光），
+     * 1 = 各档的基准染色量，上限 2 允许更明显的中性灰玻璃。
+     */
+    var tintMul by mutableFloatStateOf(1f)
+
     // ── 取值范围（UI 滑块与 resolve 共用，避免两处各写一套 clamp）───────────
 
     val MUL_MIN = 0.4f
@@ -101,7 +120,7 @@ object GlassMaterialConfig {
         return GlassMaterialSpec(
             fillTopAlpha = (base.fillTopAlpha * opacityMul).coerceIn(0f, 1f),
             fillBottomAlpha = (base.fillBottomAlpha * opacityMul).coerceIn(0f, 1f),
-            tint = base.tint,
+            tint = { accent -> applyTint(base, accent) },
             strokeAlpha = (base.strokeAlpha * borderMul).coerceIn(0f, 1f),
             strokeWidthDp = base.strokeWidthDp,
             highlightAlpha = (base.highlightAlpha * highlightMul).coerceIn(0f, 1f),
@@ -110,6 +129,26 @@ object GlassMaterialConfig {
             cornerSmoothing = base.cornerSmoothing,
             quality = base.quality
         )
+    }
+
+    /**
+     * 把全局 [tintColor] 应用到材质染色上。
+     *
+     * **判据**：基础 tint 的 RGB 三通道相等 = 灰度色（Clear/Regular/Frosted/Interactive 这四档
+     * 在改动后都是灰白），此时用全局 [tintColor] 换掉它的色相；三通道不等说明它带色相
+     * （Tinted 档的 accent 染色），原样保留 —— 那一档的语义就是「品牌色卡片」，
+     * 中性化会把「主操作 / 选中态」的表达一起抹掉。
+     *
+     * 这是纯函数，不读 Compose state 之外的东西；[tintMul] = 0 时中性档完全不染色。
+     */
+    private fun applyTint(base: GlassMaterialSpec, accent: Color): Color {
+        val baseTint = base.tint(accent)
+        val isNeutral = baseTint.red == baseTint.green && baseTint.green == baseTint.blue
+        return if (isNeutral) {
+            tintColor.copy(alpha = (baseTint.alpha * tintMul).coerceIn(0f, 1f))
+        } else {
+            baseTint
+        }
     }
 
     /** 圆角倍率作用到调用方传入的 radius 上（各卡片自己的圆角体系保留，只整体缩放）。 */
@@ -133,7 +172,10 @@ object GlassMaterialConfig {
         val shadowMul: Float = 1f,
         val borderMul: Float = 1f,
         val highlightMul: Float = 1f,
-        val cornerMul: Float = 1f
+        val cornerMul: Float = 1f,
+        /** 染色基色的 ARGB。默认纯白 = 中性。用 Int 而非 Color 便于直接进 SharedPreferences。 */
+        val tintColorArgb: Int = 0xFFFFFFFF.toInt(),
+        val tintMul: Float = 1f
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -144,7 +186,9 @@ object GlassMaterialConfig {
         shadowMul = shadowMul,
         borderMul = borderMul,
         highlightMul = highlightMul,
-        cornerMul = cornerMul
+        cornerMul = cornerMul,
+        tintColorArgb = tintColor.toArgb(),
+        tintMul = tintMul
     )
 
     /** 从快照恢复（启动时读盘 / 点「恢复默认」都走这里）。 */
@@ -157,6 +201,8 @@ object GlassMaterialConfig {
         borderMul = s.borderMul.coerceIn(MUL_MIN, MUL_MAX)
         highlightMul = s.highlightMul.coerceIn(MUL_MIN, MUL_MAX)
         cornerMul = s.cornerMul.coerceIn(MUL_MIN, CORNER_MUL_MAX)
+        tintColor = Color(s.tintColorArgb)
+        tintMul = s.tintMul.coerceIn(0f, 2f)
     }
 
     /** 恢复出厂材质（不影响主题模式 / 深浅色 / 壁纸延伸）。 */

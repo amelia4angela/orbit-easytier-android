@@ -83,6 +83,8 @@ object ThemePreferencesRepository {
     private const val KEY_GME_BORDER = "gme_border_mul"
     private const val KEY_GME_HIGHLIGHT = "gme_highlight_mul"
     private const val KEY_GME_CORNER = "gme_corner_mul"
+    private const val KEY_GME_TINT_COLOR = "gme_tint_color"
+    private const val KEY_GME_TINT_MUL = "gme_tint_mul"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -173,7 +175,9 @@ object ThemePreferencesRepository {
             shadowMul = p.getFloat(KEY_GME_SHADOW, d.shadowMul),
             borderMul = p.getFloat(KEY_GME_BORDER, d.borderMul),
             highlightMul = p.getFloat(KEY_GME_HIGHLIGHT, d.highlightMul),
-            cornerMul = p.getFloat(KEY_GME_CORNER, d.cornerMul)
+            cornerMul = p.getFloat(KEY_GME_CORNER, d.cornerMul),
+            tintColorArgb = p.getInt(KEY_GME_TINT_COLOR, d.tintColorArgb),
+            tintMul = p.getFloat(KEY_GME_TINT_MUL, d.tintMul)
         )
     }
 
@@ -188,6 +192,8 @@ object ThemePreferencesRepository {
             .putFloat(KEY_GME_BORDER, s.borderMul)
             .putFloat(KEY_GME_HIGHLIGHT, s.highlightMul)
             .putFloat(KEY_GME_CORNER, s.cornerMul)
+            .putInt(KEY_GME_TINT_COLOR, s.tintColorArgb)
+            .putFloat(KEY_GME_TINT_MUL, s.tintMul)
             .apply()
     }
 

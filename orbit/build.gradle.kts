@@ -7,7 +7,7 @@ plugins {
 }
 
 // Single source of truth for the APK file name / release pipeline artifact name.
-val appVersionName = "0.1.7"
+val appVersionName = "0.1.9"
 
 android {
     namespace = "com.easytier"

@@ -298,9 +298,9 @@ fun main() {
         check(res.state.instanceName == "iqoo", "user JSON: instanceName")
         check(res.state.dnsServer == "10.144.144.1", "user JSON: dnsServer (${res.state.dnsServer})")
         check(res.state.aggressiveP2p, "user JSON: aggressiveP2p")
-        check(res.state.ipAddress == "10.144.144.2", "user JSON: 空 IP 自动兜底 (${res.state.ipAddress})")
-        check(res.state.ipPrefix == "24", "user JSON: 空 prefix 兜底 (${res.state.ipPrefix})")
-        check(res.warnings.any { it.contains("本地 IP") }, "user JSON: 兜底要有提示")
+        check(res.state.dhcp, "user JSON: 空 IP → 自动开启 DHCP")
+        check(res.state.ipAddress.isBlank(), "user JSON: IP 留空交给 DHCP (${res.state.ipAddress})")
+        check(res.warnings.any { it.contains("DHCP") }, "user JSON: 兜底要有提示")
     }
 
     println()

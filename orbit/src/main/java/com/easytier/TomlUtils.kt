@@ -725,24 +725,17 @@ object TomlUtils {
         // 兜底：本地 IP 为空且没开 DHCP。
         // 场景：别人分享的 JSON / 精简 TOML 里 `"ip":""` 或整个 ipv4 字段缺失——
         // 这种情况核心启动时 TUN 没有地址，导入后用户在「本地 IP」栏看到空白，以为没识别成功。
-        // 这里补一个组网内可用的默认地址（.2，避开常见的 .1 网关/.3-.6 设备），
-        // prefix 缺省 24，并在导入结果里明确告诉用户去配置页确认。
+        // 处理：直接开启 DHCP，让核心自己分配地址（比硬塞一个固定 IP 更安全，不会和组网内其他设备撞）。
         var finalCfg = cfg
         if (finalCfg.ipAddress.isBlank() && !finalCfg.dhcp) {
-            finalCfg = finalCfg.copy(
-                ipAddress = DEFAULT_LOCAL_IP,
-                ipPrefix = finalCfg.ipPrefix.ifBlank { "24" }
-            )
-            warnings.add("文件里没写本地 IP，已自动填入 $DEFAULT_LOCAL_IP/24 —— 请到配置页按你的组网规划确认或修改")
+            finalCfg = finalCfg.copy(dhcp = true)
+            warnings.add("文件里没写本地 IP，已自动开启 DHCP（由 EasyTier 核心自动分配地址）")
         } else if (finalCfg.ipAddress.isNotBlank() && finalCfg.ipPrefix.isBlank()) {
             finalCfg = finalCfg.copy(ipPrefix = "24")
         }
 
         return ImportResult(finalCfg, finalCfg.nodes.size, describeFields(finalCfg), warnings)
     }
-
-    /** 导入兜底用的默认本地 IP（组网内 .2，避开常见的网关 .1 与设备 .3-.6）。 */
-    private const val DEFAULT_LOCAL_IP = "10.144.144.2"
 
     private class ScanOut(val state: ConfigState, val unknownLines: Int)
 

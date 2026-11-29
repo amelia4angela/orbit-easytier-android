@@ -105,6 +105,16 @@ object TomlUtils {
             (0 until arr.length()).map { arr.getString(it) }
         } ?: emptyList()
 
+        // ── 本地 IP 兜底（关键）──
+        // 分享出来的配置经常是 `"ip":""` + `"dhcp":false`。这种组合下 EasyTier 核心拿不到
+        // virtual_ipv4（日志里是 null），TUN 就永远没有地址可配 → 界面卡在「正在启动」。
+        // 这里统一处理：没写 IP 就直接开 DHCP，让核心自己分配。
+        // 注意：这条兜底必须和 parseLenient() 里那条保持一致，否则「导入」和「加载配置」
+        // 两条路径的行为会不一样（之前就是只有导入那侧有兜底）。
+        val rawIp = j.optString("ip").trim()
+        val effIp = if (isIpv6Only(rawIp)) "" else rawIp
+        val effDhcp = if (effIp.isEmpty()) true else j.optBoolean("dhcp")
+
         // Structured nodes (new format)
         val parsed = mutableListOf<PeerNode>()
         j.optJSONArray("nodes")?.let { arr ->
@@ -149,11 +159,11 @@ object TomlUtils {
             secret = j.optString("secret"),
             server = j.optString("server"),
             port = j.optString("port"),
-            ipAddress = j.optString("ip"),
+            ipAddress = effIp,
             ipPrefix = j.optString("prefix").ifEmpty { "24" },
             instanceName = j.optString("instanceName"),
             hostname = j.optString("hostname"),
-            dhcp = j.optBoolean("dhcp"),
+            dhcp = effDhcp,
             disableIpv6 = j.optBoolean("disableIpv6"),
             noTun = j.optBoolean("noTun"),
             bindDevice = j.optString("bindDevice"),

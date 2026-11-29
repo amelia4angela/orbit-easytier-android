@@ -321,7 +321,11 @@ fun MainScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 16.dp,
-                            bottom = if (subPage != null) 0.dp else liquidGlassNavBarBottomPadding()
+                            // 底部留白从「整块 padding」改成「内容内部留白」：
+                            // 悬浮导航栏要采样到**真实内容**才能在胶囊里透出模糊，
+                            // 如果这里整块 pad 掉，导航栏位置就是空白 → hazeBlur 采样到空气。
+                            // 由各 Tab 的滚动容器自己加 bottom padding 避免最后一项被遮挡。
+                            bottom = 0.dp
                         )
                 ) {
                     // 二三级页进出转场：进入 = 新页从右滑入 + 淡入（it/4，260ms）；
@@ -673,7 +677,8 @@ private fun LogsTab(langZh: Boolean) {
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .verticalScroll(scroll),
+            .verticalScroll(scroll)
+            .padding(bottom = liquidGlassNavBarBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -783,7 +788,8 @@ private fun StatusTab(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState),
+                .verticalScroll(scrollState)
+                .padding(bottom = liquidGlassNavBarBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // ── Liquid Glass 启动卡片（状态 / 出口 IP / 网络类型 / 时长 / 组织名 + 蓝色圆形按钮）──
@@ -878,7 +884,8 @@ private fun ConfigTab(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState),
+                .verticalScroll(scrollState)
+                .padding(bottom = liquidGlassNavBarBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
         // ── 运行中提示（锁定时才出现）──
@@ -1179,7 +1186,8 @@ private fun MoreTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState),
+            .verticalScroll(scrollState)
+            .padding(bottom = liquidGlassNavBarBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Config Server — lifted out of General, sits at the very top

@@ -65,17 +65,9 @@ import androidx.compose.ui.graphics.Color as ComposeColor
  */
 @Composable
 fun settingsPageBackdrop(colors: AppColors): Brush = when (LocalBgSurface.current) {
-    BgSurface.IMAGE -> {
-        // 图片背景：留 1/4 左右的空隙让壁纸透出来（否则设了壁纸一进设置页就看不见了）
-        val alpha = if (com.easytier.ui.theme.LocalIsDarkTheme.current) 0.78f else 0.72f
-        Brush.verticalGradient(
-            listOf(
-                colors.bgStart.copy(alpha = alpha),
-                colors.bgMid.copy(alpha = alpha),
-                colors.bgEnd.copy(alpha = alpha)
-            )
-        )
-    }
+    // 图片壁纸：整页底色必须完全透明 —— 二级页只保留独立玻璃卡片悬浮在壁纸上，
+    // 不再有「一整块半透明白板」盖住壁纸（与 release/0.1.x 的白板修复保持一致）。
+    BgSurface.IMAGE -> androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Transparent)
     BgSurface.FLAT -> androidx.compose.ui.graphics.SolidColor(colors.bgMid)
     BgSurface.GRADIENT -> Brush.verticalGradient(
         listOf(colors.bgStart, colors.bgMid, colors.bgEnd)

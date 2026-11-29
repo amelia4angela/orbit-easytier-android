@@ -2017,12 +2017,10 @@ private fun UpdateDialog(
                     .padding(10.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    text = info.body.trim(),
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
+                // 更新说明是 GitHub Release 的 Markdown 原文（含 ## / **bold** / - 列表），
+                // 不能直接当纯文本塞进 Text —— 那样会把 ## 和 ** 原样显示出来。
+                // 复用隐私政策页那套轻量 Markdown 渲染。
+                MarkdownBody(md = info.body.trim(), colors = colors)
             }
         } else {
             Text(

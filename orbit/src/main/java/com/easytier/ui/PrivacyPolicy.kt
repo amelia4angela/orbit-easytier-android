@@ -376,7 +376,7 @@ fun PrivacyDocPage(
  * 行内的 **粗体**、`代码`、[链接](url) 都退化成纯文本。够读就行，不引引擎。
  */
 @Composable
-private fun MarkdownBody(md: String, colors: AppColors) {
+internal fun MarkdownBody(md: String, colors: AppColors) {
     val glass = glassColors()
     val lines = remember(md) { md.lines().map { it.trimEnd() } }
     val numbered = remember { Regex("^\\d+\\.\\s+.*") }

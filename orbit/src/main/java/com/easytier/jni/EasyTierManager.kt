@@ -11,10 +11,28 @@ internal fun ipv4IntToString(addr: Long): String {
     return "${(addr shr 24) and 0xFF}.${(addr shr 16) and 0xFF}.${(addr shr 8) and 0xFF}.${addr and 0xFF}"
 }
 
-/** 核心侧读到的一次网络信息快照（VIP + 代理 CIDR）。 */
+/** 核心侧读到的一次网络信息快照（VIP + 代理 CIDR + peer 数）。 */
 data class NetworkStatusSnapshot(
     val ipv4: String,
-    val cidrs: List<String>
+    val cidrs: List<String>,
+    /** 当前实例已建立的 peer 数（0 = 还没握上手，用于 NODE_UNREACHABLE 判定）。 */
+    val peerCount: Int = 0
+)
+
+/**
+ * 一次核心状态探测的**完整**结果（比 [NetworkStatusSnapshot] 多了「核心在不在跑」）。
+ * `readNetworkStatusBlocking()` 会把「读不到 VIP」和「核心根本没跑」混成 null，
+ * 诊断要区分这两者（例如 DNS_FAIL 需要「核心 running 但没 VIP」），所以单独提供一个入口。
+ */
+data class NetworkProbe(
+    /** 核心自报 running=true。 */
+    val coreRunning: Boolean,
+    /** 已分到 VIP 时的 `addr/len`，否则 null。 */
+    val ipv4: String?,
+    val cidrs: List<String>,
+    val peerCount: Int,
+    /** 核心自报的 error_msg（没报错时为 null）。 */
+    val errorMsg: String?
 )
 
 /**
@@ -222,6 +240,22 @@ class EasyTierManager private constructor(
      * @return null = 核心还没就绪 / info 里没有本实例 / 还没读到 VIP
      */
     fun readNetworkStatusBlocking(): NetworkStatusSnapshot? {
+        val probe = probeNetworkStatusBlocking() ?: return null
+        val vip = probe.ipv4 ?: return null
+        return NetworkStatusSnapshot(vip, probe.cidrs, probe.peerCount)
+    }
+
+    /**
+     * 读一次**完整**的核心状态（running / VIP / CIDR / peer 数 / error_msg）。
+     *
+     * **同步 JNI（`collectNetworkInfos`）+ JSON 解析，必须在 IO 线程调用。**
+     * 与 [readNetworkStatusBlocking] 的区别：读不到 VIP 时不再一律返回 null，
+     * 会如实告诉调用方「核心还在跑，只是没分到地址」—— 断线健康检查与 DNS_FAIL
+     * 诊断都依赖这个区分。
+     *
+     * @return null = 读不到信息（JNI 异常 / 没有本实例）
+     */
+    fun probeNetworkStatusBlocking(): NetworkProbe? {
         try {
             val infosJson = EasyTierJNI.collectNetworkInfos(10)
             if (infosJson.isNullOrEmpty()) {
@@ -241,20 +275,38 @@ class EasyTierManager private constructor(
 
             AppLogger.d(TAG, "Network info: $node")
 
+            val errMsg = node.optString("error_msg", "").takeIf { it.isNotEmpty() }
+            // peer 数：peers 与 routes 里出现的 peer_id 去重（客户端连上服务器通常只有 routes 有记录）
+            val peerIds = mutableSetOf<Int>()
+            node.optJSONArray("peers")?.let { arr ->
+                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).optInt("peer_id", 0))
+            }
+            node.optJSONArray("routes")?.let { arr ->
+                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).optInt("peer_id", 0))
+            }
+            peerIds.remove(0)
+            val peerCount = peerIds.size
             if (!node.optBoolean("running", false)) {
-                val errMsg = node.optString("error_msg", "")
-                AppLogger.w(TAG, "Instance not running: $errMsg")
-                return null
+                AppLogger.w(TAG, "Instance not running: ${errMsg ?: ""}")
+                return NetworkProbe(
+                    coreRunning = false,
+                    ipv4 = null,
+                    cidrs = emptyList(),
+                    peerCount = peerCount,
+                    errorMsg = errMsg
+                )
             }
 
-            val myNodeInfo = node.optJSONObject("my_node_info") ?: return null
-            val vip = myNodeInfo.optJSONObject("virtual_ipv4") ?: return null
-
-            val addrObj = vip.optJSONObject("address") ?: return null
-            val addrLong = addrObj.optLong("addr", 0)
-            if (addrLong == 0L) return null
+            val myNodeInfo = node.optJSONObject("my_node_info")
+            val vip = myNodeInfo?.optJSONObject("virtual_ipv4")
+            val addrObj = vip?.optJSONObject("address")
+            val addrLong = addrObj?.optLong("addr", 0) ?: 0L
+            if (addrLong == 0L) {
+                // 核心在跑但还没分到 VIP（DHCP 未完成 / 握手未成功）—— 不是 null，如实上报
+                return NetworkProbe(true, null, emptyList(), peerCount, errMsg)
+            }
             val ipv4Addr = ipv4IntToString(addrLong)
-            val netLen = vip.optInt("network_length", 24)
+            val netLen = vip?.optInt("network_length", 24) ?: 24
             val newIpv4 = "$ipv4Addr/$netLen"
 
             val newProxyCidrs = mutableListOf<String>()
@@ -287,11 +339,28 @@ class EasyTierManager private constructor(
                 AppLogger.d(TAG, "No network change - IPv4: $currentIpv4, CIDRs: ${currentProxyCidrs.size}")
             }
 
-            return NetworkStatusSnapshot(newIpv4, newProxyCidrs.toList())
+            return NetworkProbe(
+                coreRunning = true,
+                ipv4 = newIpv4,
+                cidrs = newProxyCidrs.toList(),
+                peerCount = peerCount,
+                errorMsg = errMsg
+            )
         } catch (e: Exception) {
             AppLogger.e(TAG, "Exception in monitorNetworkStatus", e)
             return null
         }
+    }
+
+    /**
+     * 供 `NetworkLifecycleManager.hardCleanup()` 调用：native 实例已被强制停掉之后，
+     * 把本类的「运行中」标志一起复位。否则后续 `start()` 会因 `_isRunning == true`
+     * 直接返回 0（假装启动成功），恢复流程就永远连不上。
+     */
+    fun markStoppedAfterHardCleanup() {
+        _isRunning = false
+        currentIpv4 = null
+        currentProxyCidrs = emptyList()
     }
 
     /** 获取当前状态 */

@@ -227,6 +227,10 @@ class MainActivity : ComponentActivity() {
                         tr("Orbit 已连接", "Orbit Connected"),
                         tr("IPv4: $ip | 正在运行", "IPv4: $ip | Running")
                     )
+                } else {
+                    // 恢复流程里因缺授权停下的情况：核心已被清理，没有 VIP 可用 ——
+                    // 通知状态机「授权已给」，由它重走一次「清理 → 重建」。
+                    netLifecycle.onVpnPermissionGranted()
                 }
             } else {
                 AppLogger.w("MainActivity", "VPN permission denied (launcher)")
@@ -1272,6 +1276,41 @@ class MainActivity : ComponentActivity() {
                 updateConnectionState(
                     ConnectionStatus.REVOKED,
                     subLabel = tr("VPN 被其他应用中断", "Interrupted by another VPN app")
+                )
+            }
+            // 断线自动恢复：按钮仍是「停止 VPN」，子标签说明正在第几次重试
+            is NetState.Reconnecting -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+            }
+            is NetState.WaitingNetwork -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+            }
+            is NetState.WaitingVpnPermission -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+            }
+            // 自动重连次数用尽 / 核心起不来 → 回到「可再次启动」的终态
+            is NetState.CoreFailed -> {
+                isRunning = false
+                stopPolling()
+                myNodeItem = null
+                peerItems = emptyList()
+                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
+                    .putBoolean("is_running", false).apply()
+                updateConnectionState(
+                    ConnectionStatus.ERROR,
+                    subLabel = s.toUiLabel(langZh)
                 )
             }
             // 其余（检测网络 / 启动核心 / 连接中 / 超时…）：只刷子标签，按钮仍是「停止 VPN」

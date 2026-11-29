@@ -1,0 +1,119 @@
+package com.easytier.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+/**
+ * 仪表盘 Tab（从 `MainScreen.kt` 拆出，EasyTier Next 阶段 A-2 架构地基）。
+ *
+ * 行为一字未改：
+ *  - 运行时长 ticker 每秒刷新（`LaunchedEffect(isConnected, connectionStartTime)`）
+ *  - 出口 IP 与隧道状态解耦（未启动也显示，切网/切前后台立即重查）
+ *  - 隐藏 IP 状态从 prefs 读一次，拨动即落盘，卡片与面板共用
+ *  - 点 IP 打开 OutboundIpSheet，与启动按钮事件互不影响
+ *
+ * 下一阶段（D）会在这里加：快捷诊断卡 + 最近事件卡。
+ */
+@Composable
+internal fun StatusTab(
+    connectionState: ConnectionButtonState,
+    onToggleConnection: () -> Unit,
+    myNodeItem: PeerInfoItem?,
+    peerItems: List<PeerInfoItem>,
+    langZh: Boolean,
+    connectionStartTime: Long = 0L,
+    networkName: String = ""
+) {
+    val scrollState = rememberScrollState()
+    val isConnected = connectionState.status == ConnectionStatus.RUNNING ||
+                      connectionState.status == ConnectionStatus.NO_TUN
+
+    // Live uptime ticker for the status card
+    var uptimeText by remember { mutableStateOf("") }
+    LaunchedEffect(isConnected, connectionStartTime) {
+        if (!isConnected || connectionStartTime <= 0L) { uptimeText = ""; return@LaunchedEffect }
+        while (true) {
+            val elapsed = System.currentTimeMillis() - connectionStartTime
+            val secs = (elapsed / 1000) % 60
+            val mins = (elapsed / 60000) % 60
+            val hours = (elapsed / 3600000)
+            uptimeText = if (hours > 0) "${hours}h ${mins}m ${secs}s" else "${mins}m ${secs}s"
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+
+    // 设备出口 IP / 国家码 / 网络类型：与隧道状态解耦 —— 一进页面就查一次，断开也不清空
+    // （这是「设备公网出口」，不是隧道内虚拟 IP，未启动代理时显示才是正确的）。
+    // active 只决定刷新频率：运行中 60s，未运行时 180s；切网/切前后台会立即重查。
+    val networkInfo = rememberProxyNetworkInfo(active = isConnected)
+
+    // 隐藏 IP（只影响显示）：启动时从 prefs 读一次，拨动开关即落盘；面板与卡片共用这份状态。
+    val context = LocalContext.current
+    var hideIp by remember { mutableStateOf(IpMask.isHidden(context)) }
+    var showIpSheet by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = liquidGlassNavBarBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // ── Liquid Glass 启动卡片（状态 / 出口 IP / 网络类型 / 时长 / 组织名 + 蓝色圆形按钮）──
+            // 启停仍走 onToggleConnection → MainActivity 的 startEasyTier / stopEasyTier 原链路。
+            // 点 IP 区域（网络行）打开「出站 IP」详情面板，与启动按钮的事件互不影响。
+            ProxyLaunchCard(
+                state = connectionState,
+                networkInfo = networkInfo,
+                uptimeText = uptimeText,
+                orgName = networkName,
+                onStart = onToggleConnection,
+                onStop = onToggleConnection,
+                langZh = langZh,
+                hideIp = hideIp,
+                onIpClick = { showIpSheet = true }
+            )
+
+            PeerInfoSection(
+                myNode = myNodeItem,
+                peers = peerItems,
+                expanded = true,
+                onToggle = {},
+                langZh = langZh
+            )
+
+            Spacer(Modifier.height(80.dp))
+        }
+        // ControlFAB removed — connect button now lives inside the status card
+    }
+
+    // 出站 IP 详情 Bottom Sheet（Dialog，渲染位置不影响显示）
+    OutboundIpSheet(
+        visible = showIpSheet,
+        onDismiss = { showIpSheet = false },
+        seed = networkInfo,
+        langZh = langZh,
+        hideIp = hideIp,
+        onHideIpChange = { next ->
+            hideIp = next
+            IpMask.setHidden(context, next)
+        }
+    )
+}

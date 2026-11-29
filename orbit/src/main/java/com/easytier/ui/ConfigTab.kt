@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.Subject
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.outlined.Build
@@ -32,6 +35,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -156,12 +166,13 @@ internal fun ConfigTab(
                 .fillMaxWidth()
                 // 配置管理条：乳白玻璃卡（与启动卡片同一套填充/描边/阴影），
                 // 内含的输入块与按钮再各自上低一层的材质。
+                // 顶部操作面板：24dp 大圆角 + 中性乳白玻璃（材质参数由全局引擎控制）
                 .orbitGlassCard(
-                    radius = GlassRadius.md,
+                    radius = 24.dp,
                     intensity = if (glass.isDark) 1.15f else 1.0f,
                     shadowElevation = 18.dp
                 )
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Row 1: Config name selector + unsaved indicator
@@ -175,7 +186,10 @@ internal fun ConfigTab(
                             .weight(1f)
                             // 内嵌输入块：stableFill 不透明底（乳白卡上必须够实，文件名才读得清）
                             .clip(selectorShape)
-                            .background(glass.stableFill, selectorShape)
+                            // 配置名块：薄一层玻璃填充（原来是 stableFill 不透明底，
+                            // 在乳白卡上会显得厚重，和「液态玻璃面板」的气质不符）
+                            .background(glass.fillGradient, selectorShape)
+                            .border(GlassSize.hairline, glass.rimGradient, selectorShape)
                             .clickable(enabled = !locked) { onConfigNameClick() }
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
@@ -183,7 +197,12 @@ internal fun ConfigTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("▪", fontSize = 14.sp, color = colors.textTertiary)
+                            Icon(
+                                imageVector = Icons.Outlined.Article,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (locked) colors.textTertiary else colors.textSecondary
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 currentConfigName,
@@ -202,7 +221,12 @@ internal fun ConfigTab(
                                 Spacer(Modifier.width(6.dp))
                             }
                             if (!locked) {
-                                Text("▼", color = colors.textTertiary, fontSize = 10.sp)
+                                Icon(
+                                    imageVector = Icons.Outlined.UnfoldMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = colors.textTertiary
+                                )
                             }
                         }
                     }
@@ -214,7 +238,8 @@ internal fun ConfigTab(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ActionBtn(
-                        text = T("💾 保存", "💾 Save", langZh),
+                        text = T("保存", "Save", langZh),
+                        icon = Icons.Outlined.Save,
                         onClick = onSaveConfig,
                         colors = colors,
                         accent = true,
@@ -222,14 +247,16 @@ internal fun ConfigTab(
                         modifier = Modifier.weight(1f)
                     )
                     ActionBtn(
-                        text = T("📥 导入", "📥 Import", langZh),
+                        text = T("导入", "Import", langZh),
+                        icon = Icons.Outlined.FileDownload,
                         onClick = onImportToml,
                         colors = colors,
                         enabled = !locked,
                         modifier = Modifier.weight(1f)
                     )
                     ActionBtn(
-                        text = T("📤 导出", "📤 Export", langZh),
+                        text = T("导出", "Export", langZh),
+                        icon = Icons.Outlined.FileUpload,
                         onClick = onExportToml,
                         colors = colors,
                         modifier = Modifier.weight(1f)
@@ -241,7 +268,8 @@ internal fun ConfigTab(
                 // 现收拢为一个「更多」入口 —— 功能零删除，首屏视觉噪声降低。
                 Box(modifier = Modifier.fillMaxWidth()) {
                     ActionBtn(
-                        text = T("⋯ 更多操作", "⋯ More", langZh),
+                        text = T("更多", "More", langZh),
+                            icon = Icons.Outlined.MoreHoriz,
                         onClick = { showMoreMenu = true },
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
@@ -264,20 +292,22 @@ internal fun ConfigTab(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        T("📋 管理配置", "📋 Manage configs", langZh),
+                                        T("管理配置", "Manage configs", langZh),
                                         fontSize = 13.sp
                                     )
                                 },
+                                leadingIcon = { Icon(Icons.Outlined.List, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.textSecondary) },
                                 onClick = { showMoreMenu = false; onManageConfigs() },
                                 enabled = !locked
                             )
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        T("✏️ 配置编辑器", "✏️ Config editor", langZh),
+                                        T("配置编辑器", "Config editor", langZh),
                                         fontSize = 13.sp
                                     )
                                 },
+                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.textSecondary) },
                                 onClick = { showMoreMenu = false; onLaunchConfigEditor() },
                                 enabled = !locked
                             )
@@ -285,11 +315,12 @@ internal fun ConfigTab(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        T("🗑 删除配置", "🗑 Delete config", langZh),
+                                        T("删除配置", "Delete config", langZh),
                                         fontSize = 13.sp,
                                         color = colors.statusBad
                                     )
                                 },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.statusBad) },
                                 // 危险操作：不直接删，先弹二次确认
                                 onClick = { showMoreMenu = false; showDeleteConfirm = true },
                                 enabled = !locked
@@ -392,6 +423,7 @@ private fun ActionBtn(
     onClick: () -> Unit,
     colors: AppColors,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     accent: Boolean = false,
     danger: Boolean = false,
     enabled: Boolean = true
@@ -429,15 +461,30 @@ private fun ActionBtn(
             .glassPress(enabled = enabled, onClick = onClick)
             .clip(shape)
             .then(bgMod)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text,
-            color = textColor,
-            fontSize = 12.sp,
-            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
-        )
+        // 图标 + 文字横排：图标用矢量（不再用 emoji），与文字基线居中对齐。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = textColor
+                )
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                text,
+                color = textColor,
+                fontSize = 12.sp,
+                fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
     }
 }

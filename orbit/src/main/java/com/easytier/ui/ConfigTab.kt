@@ -1,0 +1,369 @@
+package com.easytier.ui
+
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Subject
+import androidx.compose.material.icons.automirrored.rounded.Subject
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import com.easytier.AppLogger
+import com.easytier.ui.glass.GlassRadius
+import com.easytier.ui.glass.GlassSize
+import com.easytier.ui.glass.GlassTheme
+import com.easytier.ui.glass.LocalGlassBoost
+import com.easytier.ui.glass.components.GlassSurface
+import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.components.milkyGlass
+import com.easytier.ui.glass.effects.GlassSky
+import com.easytier.ui.glass.effects.glassSurface
+import com.easytier.ui.glass.glassColors
+import com.easytier.ui.glass.glassShape
+import com.easytier.ui.glass.rememberGlassLevel
+import com.easytier.ui.theme.*
+import com.easytier.ui.theme.motionMs
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * 配置 Tab（从 MainScreen.kt 拆出，EasyTier Next 阶段 A-2）。
+ * 行为零改动：字段锁定逻辑（RUNNING/NO_TUN/STARTING）、3 秒防抖自动保存、
+ * 运行中提示、配置管理栏全部原样。阶段 C 会重构成分组折叠结构。
+ */
+
+@Composable
+internal fun ConfigTab(
+    config: ConfigState,
+    onConfigChange: (ConfigState) -> Unit,
+    currentConfigName: String,
+    langZh: Boolean,
+    connectionStatus: ConnectionStatus,
+    onConfigNameClick: () -> Unit,
+    onSaveConfig: () -> Unit,
+    onAutoSaveConfig: () -> Unit,
+    onManageConfigs: () -> Unit,
+    onImportToml: () -> Unit,
+    onExportToml: () -> Unit,
+    onDeleteConfig: () -> Unit,
+    onLaunchConfigEditor: () -> Unit,
+    onApplyConfig: () -> Unit,
+    onStopService: () -> Unit
+) {
+    val colors = currentColors()
+    val glass = glassColors()
+    val scrollState = rememberScrollState()
+    var hasUnsaved by remember { mutableStateOf(false) }
+    var lastConfig by remember { mutableStateOf(config) }
+
+    // 运行中 / 启动中：配置字段全部锁定。NO_TUN 也是「内核在跑、只是没建 TUN」，
+    // 同样属于运行态，一起锁。
+    val running = connectionStatus == ConnectionStatus.RUNNING ||
+            connectionStatus == ConnectionStatus.NO_TUN
+    val starting = connectionStatus == ConnectionStatus.STARTING
+    val locked = running || starting
+
+    // ⏱ Debounced auto-save: when config text fields change, wait 3s idle then auto-save
+    LaunchedEffect(config) {
+        if (config != lastConfig) {
+            hasUnsaved = true
+            lastConfig = config
+            delay(3000L)
+            onAutoSaveConfig()
+            hasUnsaved = false
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = liquidGlassNavBarBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+        // ── 运行中提示（锁定时才出现）──
+        if (locked) {
+            RunningIndicator(running = running, langZh = langZh)
+            Spacer(Modifier.height(2.dp))
+        }
+
+        // ── Config Management Bar ──
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 配置管理条：乳白玻璃卡（与启动卡片同一套填充/描边/阴影），
+                // 内含的输入块与按钮再各自上低一层的材质。
+                .milkyGlass(
+                    radius = GlassRadius.md,
+                    intensity = if (glass.isDark) 1.15f else 1.0f,
+                    shadowElevation = 18.dp
+                )
+                .padding(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Row 1: Config name selector + unsaved indicator
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val selectorShape = remember { glassShape(GlassRadius.sm) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            // 内嵌输入块：stableFill 不透明底（乳白卡上必须够实，文件名才读得清）
+                            .clip(selectorShape)
+                            .background(glass.stableFill, selectorShape)
+                            .clickable(enabled = !locked) { onConfigNameClick() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("▪", fontSize = 14.sp, color = colors.textTertiary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                currentConfigName,
+                                color = if (locked) colors.textSecondary else colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (hasUnsaved) {
+                                Text(
+                                    "● ${T("未保存", "Unsaved", langZh)}",
+                                    color = colors.accentLight,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            if (!locked) {
+                                Text("▼", color = colors.textTertiary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Action buttons (reflow on small screens)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActionBtn(
+                        text = T("💾 保存", "💾 Save", langZh),
+                        onClick = onSaveConfig,
+                        colors = colors,
+                        accent = true,
+                        enabled = !locked,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionBtn(
+                        text = T("📥 导入", "📥 Import", langZh),
+                        onClick = onImportToml,
+                        colors = colors,
+                        enabled = !locked,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionBtn(
+                        text = T("📤 导出", "📤 Export", langZh),
+                        onClick = onExportToml,
+                        colors = colors,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Row 3: Secondary actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActionBtn(
+                        text = T("📋 管理", "📋 Manage", langZh),
+                        onClick = onManageConfigs,
+                        colors = colors,
+                        enabled = !locked,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionBtn(
+                        text = T("✏️ 编辑器", "✏️ Editor", langZh),
+                        onClick = onLaunchConfigEditor,
+                        colors = colors,
+                        enabled = !locked,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionBtn(
+                        text = T("🗑 删除", "🗑 Delete", langZh),
+                        onClick = onDeleteConfig,
+                        colors = colors,
+                        danger = true,
+                        enabled = !locked,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // ── Config Form（运行中整体只读：CompositionLocal 一处下发）──
+        CompositionLocalProvider(LocalConfigEditable provides !locked) {
+            ConfigForm(
+                config = config,
+                langZh = langZh,
+                onConfigChange = onConfigChange
+            )
+        }
+
+        // ── Apply / Stop Button ──
+        // 运行中只剩「停止服务」可用（配置字段锁死，但必须能停）。
+        val ctaShape = remember { glassShape(GlassRadius.sm) }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ctaShape)
+                .then(
+                    if (locked) Modifier.background(colors.dangerBg)
+                    else Modifier.background(colors.accentGradient)
+                )
+                // 玻璃高光/描边（品牌渐变与危险色保持，只叠材质）
+                .glassSurface(radius = GlassRadius.sm, shape = ctaShape, intensity = 0.5f, paintFill = false)
+                .clickable {
+                    if (locked) {
+                        onStopService()
+                    } else {
+                        // Save before applying
+                        onAutoSaveConfig()
+                        onApplyConfig()
+                    }
+                }
+                .padding(vertical = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (locked) {
+                    "■ ${T("停止服务", "Stop Service", langZh)}"
+                } else {
+                    "▸ ${T("应用并启动", "Apply & Start", langZh)}"
+                },
+                color = if (locked) colors.dangerText else Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** 配置页的操作按钮（从 MainScreen 拆出，与 ConfigTab 同文件 —— 只有它用）。 */
+@Composable
+private fun ActionBtn(
+    text: String,
+    onClick: () -> Unit,
+    colors: AppColors,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true
+) {
+    val glass = glassColors()
+    val shape = remember { glassShape(GlassRadius.sm) }
+    val textColor = when {
+        !enabled -> (if (accent) Color.White else glass.textTertiary).copy(alpha = 0.6f)
+        accent -> Color.White
+        danger -> colors.dangerText
+        else -> glass.textSecondary
+    }
+    // 材质分层与 GlassButton 同一套：强调/危险 = 品牌色或状态色打底 + glassSurface 高光描边；
+    // 普通/禁用 = 玻璃填充（fillGradient）+ 0.5dp 描边，禁用再压一档透明度。
+    val bgMod = when {
+        !enabled && accent -> Modifier.background(colors.accent.copy(alpha = 0.35f), shape)
+        accent -> Modifier
+            .background(colors.accentGradient, shape)
+            .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.5f, paintFill = false)
+        danger -> Modifier
+            .background(colors.dangerBg, shape)
+            .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.35f, paintFill = false)
+        !enabled -> Modifier
+            // 禁用态：主题中性填充（与 HmSwitch 关闭轨道同一档）+ 玻璃描边，
+            // 保持「按不动」的观感；浅色下若用白色系玻璃填充会直接看不见。
+            .background(colors.inputBg.copy(alpha = 0.6f), shape)
+            .border(GlassSize.hairline, glass.border, shape)
+        else -> Modifier
+            .background(glass.fillGradient, shape)
+            .border(GlassSize.hairline, glass.rimGradient, shape)
+    }
+    Box(
+        modifier = modifier
+            // 按压 spring（0.955，GlassMotion）取代 Material 涟漪；禁用时不注册点击。
+            .glassPress(enabled = enabled, onClick = onClick)
+            .clip(shape)
+            .then(bgMod)
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = textColor,
+            fontSize = 12.sp,
+            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}

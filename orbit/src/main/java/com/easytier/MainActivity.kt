@@ -167,7 +167,6 @@ class MainActivity : ComponentActivity() {
 
     // ── Permission Launchers (modern ActivityResult, works all API levels) ──
     private lateinit var vpnPermissionLauncher: androidx.activity.result.ActivityResultLauncher<Intent>
-    private lateinit var storageManageLauncher: androidx.activity.result.ActivityResultLauncher<Intent>
     private lateinit var batteryOptimizationLauncher: androidx.activity.result.ActivityResultLauncher<Intent>
 
     // ═══════════════════════════════════════════════
@@ -247,21 +246,6 @@ class MainActivity : ComponentActivity() {
                     tr("Orbit 启动失败", "Orbit Failed"),
                     tr("VPN 权限被拒绝", "VPN permission denied")
                 )
-            }
-        }
-
-        // Launcher for MANAGE_EXTERNAL_STORAGE settings page (API 30+)
-        storageManageLauncher = registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) {
-            // After returning from system settings → re-check permission
-            if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-                AppLogger.i("MainActivity", "MANAGE_EXTERNAL_STORAGE granted")
-                // Re-sync configs now that we have access
-                syncConfigsToExternal()
-                Toast.makeText(this,
-                    tr("已获得文件访问权限", "File access permission granted"),
-                    Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -661,24 +645,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 存储权限请求 —— **只在 Android 6~10 需要**。
+     *
+     * Android 11+ 已不再申请 MANAGE_EXTERNAL_STORAGE：所有落盘路径都改成了
+     * 应用私有目录或 SAF，继续申请只会每次冷启动把用户拦到系统设置页。
+     */
     private fun requestStoragePermission() {
         if (Build.VERSION.SDK_INT >= 30) {
-            // Android 11+ (API 30+): need MANAGE_EXTERNAL_STORAGE for shared storage access
-            if (!Environment.isExternalStorageManager()) {
-                val intent = Intent(
-                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                try {
-                    storageManageLauncher.launch(intent)
-                } catch (_: Exception) {
-                    Toast.makeText(this,
-                        tr("请在设置中授予「所有文件访问权限」以读写外置配置文件",
-                            "Please grant 'All files access' in Settings for external configs"),
-                        Toast.LENGTH_LONG).show()
-                }
-            }
-        } else if (Build.VERSION.SDK_INT >= 23) {
+            // API 30+：无需任何存储权限（私有目录 + SAF + DownloadManager）
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
             // Android 6–10 (API 23–29): runtime READ/WRITE_EXTERNAL_STORAGE
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED
@@ -886,18 +864,6 @@ class MainActivity : ComponentActivity() {
         return getConfigsDir()
     }
 
-    @Suppress("unused")
-    private fun legacyPublicConfigsDir(): File {
-        return if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            // API 30+ without MANAGE_EXTERNAL_STORAGE → use internal fallback
-            getConfigsDir()
-        } else if (Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
-            File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).parentFile,
-                "EasyTier/configs"
-            ).also { it.mkdirs() }
-        } else getConfigsDir()
-    }
 
     /** Copy all configs from internal to external storage */
     private fun syncConfigsToExternal() {

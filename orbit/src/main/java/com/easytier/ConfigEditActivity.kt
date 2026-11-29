@@ -622,17 +622,6 @@ class ConfigEditActivity : AppCompatActivity() {
         return getConfigsDir()
     }
 
-    @Suppress("unused")
-    private fun legacyPublicConfigsDir(): File {
-        return if (android.os.Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
-            getConfigsDir()
-        } else if (Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
-            File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).parentFile,
-                "EasyTier/configs"
-            ).also { it.mkdirs() }
-        } else getConfigsDir()
-    }
 
     private fun sanitizeName(name: String): String {
         return name.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(64)

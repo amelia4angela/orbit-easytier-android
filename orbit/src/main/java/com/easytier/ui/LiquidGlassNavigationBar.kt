@@ -235,6 +235,24 @@ fun LiquidGlassNavigationBar(
         // ── 外层玻璃容器 ──────────────────────────────────────────────
         // GlassSurface 自带全库唯一的一层背景模糊（HIGH/BALANCED），LITE / Universal 自动
         // 退化成「实色底 + 0.8dp 描边 + ≤6dp 轻阴影」，两条路径都不含第二处模糊调用。
+        //
+        // Haze 真背景模糊（可选，只有玻璃模式 + 传了 hazeState 时生效）：
+        // 先按胶囊轮廓裁切，再用 hazeBlur 把页面内容层（hazeSource）模糊后铺进来 ——
+        // 这是 iOS 26 液态玻璃「透出后方内容」的关键，GlassSurface 自己的模糊只是近似的。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(LiquidGlassNavDimens.barHeight)
+                .clip(barShape)
+                .then(
+                    if (hazeState != null) {
+                        Modifier.hazeBlur(
+                            input = HazeInput.Sources(hazeState),
+                            style = remember { HazeBlurStyle { blurRadius(24.dp) } }
+                        )
+                    } else Modifier
+                )
+        ) {
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -403,6 +421,7 @@ fun LiquidGlassNavigationBar(
                 }
             }
         }
+        }   // end Box（Haze 模糊层）
     }
 }
 
@@ -539,17 +558,6 @@ private fun SelectedLiquidPill(
                 spotColor = accent.copy(alpha = 0.24f)
             )
             .clip(shape)
-            // 真·背景模糊：把页面内容（hazeSource 标记的那层）模糊后铺在胶囊里。
-            // 放在 clip 之后 → 只模糊胶囊轮廓内的区域。
-            // UNIVERSAL 分支在上面已经 return，所以这里只服务玻璃模式。
-            .then(
-                if (hazeState != null) {
-                    Modifier.hazeBlur(
-                        input = HazeInput.Sources(hazeState),
-                        style = remember { HazeBlurStyle { blurRadius(24.dp) } }
-                    )
-                } else Modifier
-            )
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width

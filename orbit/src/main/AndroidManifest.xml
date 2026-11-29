@@ -59,12 +59,16 @@
         </service>
 
         <!-- Quick Settings tile: one-tap start / stop from the notification shade -->
+        <!-- TileService 是 API 24 (Android 7.0) 引入的组件；minSdk 23 设备上系统不认识这条
+             service 声明也不会崩，类本身已有 @RequiresApi(N)。tools:targetApi 只是把这个
+             已知的有意声明讲给 lint 听，避免 NewApi 误报。 -->
         <service
             android:name="com.easytier.QuickStartTile"
             android:exported="true"
             android:icon="@android:drawable/ic_menu_manage"
             android:label="@string/app_name"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            tools:targetApi="24">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>

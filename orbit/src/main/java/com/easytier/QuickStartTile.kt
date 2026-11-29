@@ -76,7 +76,7 @@ class QuickStartTile : TileService() {
                         )
                     )
                 } else {
-                    @Suppress("DEPRECATION")
+                    @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                     startActivityAndCollapse(launch)
                 }
             } catch (t: Throwable) {

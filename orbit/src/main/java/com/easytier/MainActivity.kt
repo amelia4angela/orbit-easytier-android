@@ -211,29 +211,23 @@ class MainActivity : ComponentActivity() {
         ) { result ->
             if (result.resultCode == RESULT_OK) {
                 AppLogger.i("MainActivity", "VPN permission granted (launcher)")
-                val mgr = EasyTierManager.getInstance()
-                val status = mgr.getStatus()
-                val ip = status.currentIpv4
-                val cidrs = status.currentProxyCidrs
+                vpnPermissionDialogPending = false
+                EasyTierVpnService.langZh = this@MainActivity.langZh
+                // 第三批：**不再由这里启动 VpnService**。建 TUN 是
+                // NetworkLifecycleManager 的职责；这里只通知它「授权已给」，
+                // 核心若还活着，下一轮监控（≤2s）会自动把 TUN 建起来。
+                netLifecycle.onVpnPermissionGranted()
+                startPolling()
+                val ip = EasyTierManager.getInstance().getStatus().currentIpv4
                 if (ip != null) {
-                    EasyTierVpnService.langZh = this@MainActivity.langZh
-                    mgr.restartVpnService(ip, cidrs)
-                    startPolling()
                     updateConnectionState(
                         ConnectionStatus.RUNNING,
-                        subLabel = tr("运行中", "Running")
+                        subLabel = tr("正在建立 VPN 接口…", "Establishing VPN interface…")
                     )
-                    notificationHelper?.showEventNotification(
-                        tr("Orbit 已连接", "Orbit Connected"),
-                        tr("IPv4: $ip | 正在运行", "IPv4: $ip | Running")
-                    )
-                } else {
-                    // 恢复流程里因缺授权停下的情况：核心已被清理，没有 VIP 可用 ——
-                    // 通知状态机「授权已给」，由它重走一次「清理 → 重建」。
-                    netLifecycle.onVpnPermissionGranted()
                 }
             } else {
                 AppLogger.w("MainActivity", "VPN permission denied (launcher)")
+                vpnPermissionDialogPending = false
                 updateConnectionState(ConnectionStatus.ERROR,
                     subLabel = tr("VPN 权限被拒绝", "VPN permission denied"))
                 isRunning = false
@@ -1133,32 +1127,14 @@ class MainActivity : ComponentActivity() {
             activeNoTun = noTun
 
             val lcm = netLifecycle
-            // VIP 就绪回调（在 IO 线程触发，切回主线程再碰 UI / VpnService）。
-            // 授权检查逻辑位置没变：依旧是「核心起来 → 读到 VIP → VpnService.prepare → 起服务」。
-            lcm.onVipReady = { ip, cidrs ->
+            // 第三批：VIP 就绪回调**只用于 UI**（刷新持久通知里的 IP）。
+            // 不再在这里调 `VpnService.prepare` / 拉起 VpnService —— 建 TUN 是
+            // NetworkLifecycleManager 的职责，Activity 有没有创建过都不影响隧道建立。
+            // 缺授权时状态机会置 WaitingVpnPermission，由 onNetState 去弹系统授权框。
+            lcm.onVipReady = { ip, _ ->
                 runOnUiThread {
-                    if (!noTun) {
-                        val vpnIntent = VpnService.prepare(this@MainActivity)
-                        if (vpnIntent != null) {
-                            AppLogger.i("MainActivity", "Requesting VPN permission…")
-                            vpnPermissionLauncher.launch(vpnIntent)
-                        } else {
-                            EasyTierVpnService.langZh = this@MainActivity.langZh
-                            EasyTierManager.getInstance().restartVpnService(ip, cidrs)
-                            startPolling()
-                            updateConnectionState(
-                                ConnectionStatus.RUNNING,
-                                subLabel = tr("运行中", "Running")
-                            )
-                            notificationHelper?.showEventNotification(
-                                tr("Orbit 已连接", "Orbit Connected"),
-                                tr("IPv4: $ip | 正在运行", "IPv4: $ip | Running")
-                            )
-                        }
-                    } else {
-                        updateConnectionState(ConnectionStatus.NO_TUN,
-                            subLabel = tr("运行中（无 TUN）", "Running (no TUN)"))
-                    }
+                    EasyTierVpnService.langZh = this@MainActivity.langZh
+                    EasyTierVpnService.self?.updateIp(ip)
                 }
             }
 
@@ -1227,6 +1203,34 @@ class MainActivity : ComponentActivity() {
     //  Unified network state → UI
     // ═══════════════════════════════════════════════
 
+    /** 系统 VPN 授权框是否正在显示 —— 防止状态机重复置位时连弹多个对话框。 */
+    private var vpnPermissionDialogPending = false
+
+    /**
+     * 弹系统 VPN 授权框（Activity 唯一还保留的「VPN 动作」，因为对话框只能由界面启动）。
+     *
+     * **建 TUN 不在这里**：授权回来后调 [NetworkLifecycleManager.onVpnPermissionGranted]，
+     * 由状态机自己（重新）调 `ensureTunEstablished()`。
+     */
+    private fun requestVpnPermissionIfNeeded() {
+        if (vpnPermissionDialogPending || activeNoTun) return
+        if (!::vpnPermissionLauncher.isInitialized) return
+        val intent = try {
+            VpnService.prepare(this)
+        } catch (t: Throwable) {
+            AppLogger.w("MainActivity", "VpnService.prepare failed: ${t.message}")
+            null
+        }
+        if (intent == null) {
+            // 其实已经有授权（别的路径给过了）→ 通知状态机立刻重试建 TUN
+            netLifecycle.onVpnPermissionGranted()
+            return
+        }
+        vpnPermissionDialogPending = true
+        AppLogger.i("MainActivity", "Requesting VPN permission…")
+        vpnPermissionLauncher.launch(intent)
+    }
+
     /** 订阅 NetworkLifecycleManager 的状态流（Activity 存活期间有效）。 */
     private fun observeNetState() {
         lifecycleScope.launch {
@@ -1267,6 +1271,12 @@ class MainActivity : ComponentActivity() {
                     startPolling()
                     updateConnectionState(ConnectionStatus.RUNNING,
                         subLabel = tr("运行中", "Running"))
+                    // 第三批：这条通知的触发点从「VIP 就绪」移到「TUN 真建好」——
+                    // 以前 VIP 一到就报「已连接」，实际 TUN 可能还没建（甚至永远没建）。
+                    notificationHelper?.showEventNotification(
+                        tr("Orbit 已连接", "Orbit Connected"),
+                        tr("IPv4: ${s.ipv4} | 正在运行", "IPv4: ${s.ipv4} | Running")
+                    )
                 }
             }
             is NetState.VpnConflict -> {
@@ -1299,6 +1309,8 @@ class MainActivity : ComponentActivity() {
                     ConnectionStatus.STARTING,
                     subLabel = s.toUiLabel(langZh)
                 )
+                // 系统授权框只能由 Activity 弹：状态机只负责「说它需要授权」。
+                requestVpnPermissionIfNeeded()
             }
             // 自动重连次数用尽 / 核心起不来 → 回到「可再次启动」的终态
             is NetState.CoreFailed -> {
@@ -1373,7 +1385,8 @@ class MainActivity : ComponentActivity() {
             is NetState.CheckingVpn,
             is NetState.WaitingVpnPermission,
             is NetState.StartingCore,
-            is NetState.Connecting -> true
+            is NetState.Connecting,
+            is NetState.EstablishingTun -> true
             else -> false
         }
         if (isRunning && !startingUp && !EasyTierManager.isRunning) {

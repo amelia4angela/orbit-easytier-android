@@ -6,6 +6,7 @@ import com.easytier.AppLogger
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
 import com.easytier.jni.NetworkProbe
+import com.easytier.jni.TunEnsureResult
 import com.easytier.vpn.EasyTierVpnService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +45,14 @@ import java.util.concurrent.atomic.AtomicLong
  * - 恢复流程走 [RecoveryPolicy]（1s→30s 指数退避 + ±20% 抖动 + 上 8 次），
  *   网络恢复时允许提前唤醒重试；VPN 冲突 / 等授权两类**不进**退避循环。
  *
+ * 第三批（TUN 建立纳入状态机 —— 修「核心在跑但没有 TUN」）：
+ * - 建 TUN 不再由 Activity 的回调触发。`onNetworkChanged` / `onVipReady` 只给 UI 用；
+ *   真正拉起 VpnService 的是本类的 [ensureTunReady] → `EasyTierManager.ensureTunEstablished()`
+ *   （带 `tunStartedFor` 幂等 + `VpnService.prepare` 授权前置检查）。
+ * - 状态链固定为 `Connecting → EstablishingTun → Connected`，
+ *   [NetState.Connected] 只在 `EasyTierVpnService.isTunUp()` 为 true 时才发。
+ * - [runRecovery] 除了重建核心，还必须等到 TUN 建起来才算这次恢复成功（超时算失败）。
+ *
  * 四条硬约束（改动前请先读）：
  * 1. **串行化**：start / stop 全部过 [gate]（Mutex），不会有两个 native 启动并发。
  * 2. **代数防覆盖**：[generation] 每次 start/stop/恢复自增，任何旧任务的续体在写状态前
@@ -66,21 +75,60 @@ class NetworkLifecycleManager private constructor(app: Context) {
         const val MONITOR_INTERVAL_MS = 2_000L
 
         /**
-         * 断线判定阈值：**连续 3 次**（3 × 2s = 6s）读不到 VIP / running=false → 判定失效。
+         * 断线判定阈值：**连续 3 次**读不到 VIP / running=false → 判定失效。
          * 单次抖动（例如核心正在重握）不至于被误判。
          */
         const val HEALTH_FAIL_STREAK = 3
 
+        /**
+         * 断线判定窗口 = 3 × 2s = 6s（英文注释写在常量上，方便日志/测试对齐）。
+         *
+         * **这是有意保守的**（第二批决策，第三批保持原状并显式化）：
+         * Wi-Fi ↔ 蜂窝切换、核心重握、DHCP 重分配这类抖动通常 1~4s 内恢复，
+         * 6s 窗口内恢复就完全不重建隧道；更激进（例如 2s）会把正常抖动误判成断线，
+         * 触发一次「清理 → 重建核心」的昂贵流程。要调这个值，请同时改
+         * [HEALTH_FAIL_STREAK] 或 [MONITOR_INTERVAL_MS]，别只改一个。
+         */
+        const val HEALTH_FAIL_WINDOW_MS = HEALTH_FAIL_STREAK * MONITOR_INTERVAL_MS
+
         /** 核心已启动但迟迟没分到 VIP 的上限（DHCP / 握手需要时间，给足 30s）。 */
         const val CONNECT_TIMEOUT_MS = 30_000L
 
-        /** 已连上但 peer 数为 0 持续超过这个时间 → NODE_UNREACHABLE。 */
+        /**
+         * TUN 建立等待上限：`establish()` 本身是同步的，但 `startService → onStartCommand`
+         * 之间有调度延迟（主线程繁忙 / 省电模式）。超过这个时间 `isTunUp()` 仍为 false
+         * 就算本次建 TUN 失败，由状态机重试或进退避。
+         */
+        const val TUN_ESTABLISH_TIMEOUT_MS = 10_000L
+
+        /** 等 TUN 时的轮询间隔（只读一个 @Volatile 标志，几乎零开销）。 */
+        private const val TUN_POLL_INTERVAL_MS = 200L
+
+        /** 建 TUN 失败后的冷却时间：避免每 2s 轮询都打一遍 startService（日志/系统调用风暴）。 */
+        private const val TUN_RETRY_COOLDOWN_MS = 5_000L
+
+        /** 连续失败多少次建 TUN 就判定「核心活着但隧道起不来」，进退避恢复。 */
+        private const val TUN_MAX_FAILED_ATTEMPTS = 5
+
+        /** 等网络「降频」后的复评间隔：超时后不再退出协程，改为每 30s 重新评估一次。 */
+        private const val NETWORK_RECHECK_MS = 30_000L
+
+        /**
+         * 已连上但 peer 数为 0 持续超过这个时间 → 记一条 NODE_UNREACHABLE **诊断日志**
+         * （不参与任何状态判定）。
+         */
         const val NODE_UNREACHABLE_MS = 20_000L
 
         /** 连续多少次读不到信息后记一条 NATIVE_HANG（30 × 2s ≈ 1min 无人响应）。 */
         private const val HANG_AFTER_FAILS = 30
 
-        /** 「等网络」最多等多少轮（150 × 2s ≈ 5min），之后退出恢复协程，由网络事件重新拉起。 */
+        /**
+         * 「等网络」多少轮之后**降频**（150 × 2s ≈ 5min）。
+         *
+         * 第三批修正：超时后不再 `return` 退出恢复协程 —— 退出会让状态机卡在
+         * [NetState.WaitingNetwork] 且没有任何人接手（只能等下一次网络事件），
+         * 现在改为每 [NETWORK_RECHECK_MS] 重评估一次，直到网络回来 / 用户停止 / 环境变化。
+         */
         private const val MAX_NETWORK_WAIT_ROUNDS = 150
 
         private const val TAG = "NetLifecycle"
@@ -140,11 +188,11 @@ class NetworkLifecycleManager private constructor(app: Context) {
     private var lastRequest: StartRequest? = null
 
     /**
-     * QS Tile 静默启动：VIP 就绪且已授权时，由管理器自己拉 VpnService（不依赖 Activity）。
-     * 普通启动恒为 false（授权框仍由 MainActivity 弹）。
+     * 上一次「建 TUN 失败」的时刻（elapsedRealtime）。
+     * 用来给失败重试加冷却，避免监控循环每 2s 都打一遍 startService。
      */
     @Volatile
-    private var autoStartTun = false
+    private var lastTunFailAt = 0L
 
     /** 断网日志去重（一次断网只记一条 NETWORK_UNAVAILABLE）。 */
     @Volatile
@@ -187,6 +235,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
             if (EasyTierManager.isRunning) return true
             return when (_state.value) {
                 is NetState.Connected,
+                is NetState.EstablishingTun,
                 is NetState.Connecting,
                 is NetState.StartingCore,
                 is NetState.Reconnecting,
@@ -218,25 +267,27 @@ class NetworkLifecycleManager private constructor(app: Context) {
         networkConfig: String,
         noTunMode: Boolean = false,
         dnsServer: String? = null
-    ): Result<Unit> = startInternal(instanceName, networkConfig, noTunMode, dnsServer, autoTun = false)
+    ): Result<Unit> = startInternal(instanceName, networkConfig, noTunMode, dnsServer)
 
     /**
-     * QS Tile 的静默启动：与 [start] 唯一的区别是 VIP 就绪且 VPN 已授权时，
-     * 由管理器**自己**把 VpnService 拉起来（TileService 没有 Activity 可弹授权框）。
+     * QS Tile 的静默启动。
+     *
+     * 第三批之后它与 [start] **完全等价**：建 TUN 已下沉到状态机（[ensureTunReady]），
+     * 不再有「静默启动才由管理器拉服务」的分叉。保留这个入口只为兼容 TileService 的调用点
+     * 与语义可读性（Tile 没有 Activity，缺授权时仍然只能回落到界面去弹框）。
      */
     suspend fun silentStart(
         instanceName: String,
         networkConfig: String,
         noTunMode: Boolean = false,
         dnsServer: String? = null
-    ): Result<Unit> = startInternal(instanceName, networkConfig, noTunMode, dnsServer, autoTun = true)
+    ): Result<Unit> = startInternal(instanceName, networkConfig, noTunMode, dnsServer)
 
     private suspend fun startInternal(
         instanceName: String,
         networkConfig: String,
         noTunMode: Boolean,
-        dnsServer: String?,
-        autoTun: Boolean
+        dnsServer: String?
     ): Result<Unit> {
         // 用户手动启动优先于任何自动恢复：推进代数 → 旧恢复任务的续体全部作废
         val myGen = generation.incrementAndGet()
@@ -250,8 +301,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
             dnsServer = dnsServer?.trim()?.takeIf { it.isNotEmpty() }
         )
         lastRequest = req
-        autoStartTun = autoTun
         policy.reset()
+        lastTunFailAt = 0L
         val job = scope.async { runStart(myGen, req) }
         return try {
             job.await()
@@ -476,6 +527,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         }
         val current = _state.value
         val tunnelActive = current is NetState.Connected ||
+            current is NetState.EstablishingTun ||
             current is NetState.Connecting ||
             current is NetState.StartingCore
         if (!tunnelActive) {
@@ -501,6 +553,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
      *
      * 只有「因为缺授权停住」的状态才重新进恢复流程；其它状态一律不动，
      * 避免和用户刚点的启动/停止抢方向盘（权限对话框回来时最常见的就是这两种）。
+     *
+     * 第三批细化：如果**核心还在跑**（VIP 已读到、只是 TUN 没建），不需要「清理 → 重建」，
+     * 监控循环的下一次 tick 会自己重新 `ensureTunEstablished()` 接上 —— 这里只记日志。
      */
     fun onVpnPermissionGranted() {
         val cur = _state.value
@@ -509,6 +564,19 @@ class NetworkLifecycleManager private constructor(app: Context) {
             return
         }
         NetworkDiagnostics.trace("vpn:permission-granted", mapOf("state" to cur.toUiLabel(false)))
+        if (EasyTierManager.isRunning || startPhaseActive) {
+            // 核心健在 / 正在启动：只为 TUN 补一次授权。
+            // 启动流程结束后监控循环会自己重试（≤2s），这里清理重建只会白折腾一次核心。
+            NetworkDiagnostics.trace(
+                "vpn:permission-granted-retry-tun",
+                mapOf(
+                    "coreRunning" to EasyTierManager.isRunning,
+                    "startPhase" to startPhaseActive,
+                    "note" to "monitor loop will retry TUN"
+                )
+            )
+            return
+        }
         enterRecovery("vpn-permission-granted", category = null)
     }
 
@@ -524,6 +592,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
             mapOf("snapshot" to snap.label(), "state" to cur.toUiLabel(false))
         )
         val tunnelActive = cur is NetState.Connected || cur is NetState.Connecting ||
+            cur is NetState.EstablishingTun ||
             cur is NetState.StartingCore || cur is NetState.Reconnecting || cur is NetState.WaitingNetwork
 
         if (!tunnelActive) {
@@ -609,6 +678,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         var connectingSince = SystemClock.elapsedRealtime()
         var noPeerSince = 0L
         var nodeUnreachableLogged = false
+        var tunFailStreak = 0
 
         while (isActive) {
             if (!isCurrent(gen)) return@launch
@@ -621,27 +691,72 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 val vip = probe.ipv4
                 failStreak = 0
                 hangLogged = false
+
                 if (vip != lastVip) {
                     lastVip = vip
-                    // 只有真读到 VIP 才置 Connected —— 不允许「点了按钮就算连上」
-                    emit(gen, NetState.Connected(vip, now))
-                    NetworkDiagnostics.trace(
-                        "monitor:connected",
-                        mapOf(
-                            "generation" to gen,
-                            "ipv4" to vip,
-                            "cidrs" to probe.cidrs.size,
-                            "peers" to probe.peerCount
-                        )
-                    )
+                    // VIP 变化（首次分配 / 地址变了）→ 通知 UI 侧（UI 只做展示与弹授权框，
+                    // **不再**由它启动 TUN；第三批把这件事收回到本类）
                     runCatching { onVipReady?.invoke(vip, probe.cidrs) }
                         .onFailure { AppLogger.e(TAG, "onVipReady callback failed", it) }
-                    if (autoStartTun) startTunIfAuthorized(gen, vip, probe.cidrs)
-                } else if (_state.value !is NetState.Connected) {
-                    // 状态被降级过（例如等待网络），但这里又真读到 VIP → 恢复 Connected
-                    emit(gen, NetState.Connected(vip, now))
                 }
-                // NODE_UNREACHABLE：连上了（有 VIP）但长时间一个 peer 都没有
+
+                // ── TUN：状态机自己的职责（第三批）──
+                // 读到 VIP 只是「核心准备好」，流量还得靠 TUN；不建 TUN 就绝不能报 Connected。
+                when (ensureTunReady(gen, vip, probe.cidrs)) {
+                    TunReadiness.READY -> {
+                        tunFailStreak = 0
+                        // **Connected 的唯一发源地**：VIP 已读到 且 isTunUp() 为 true
+                        if (_state.value !is NetState.Connected) {
+                            emit(gen, NetState.Connected(vip, now))
+                            NetworkDiagnostics.trace(
+                                "monitor:connected",
+                                mapOf(
+                                    "generation" to gen,
+                                    "ipv4" to vip,
+                                    "cidrs" to probe.cidrs.size,
+                                    "peers" to probe.peerCount,
+                                    "tunUp" to EasyTierVpnService.isTunUp()
+                                )
+                            )
+                        }
+                    }
+                    TunReadiness.WAITING_PERMISSION -> {
+                        // 缺授权：状态已在 ensureTunReady 里置成 WaitingVpnPermission，
+                        // 授权回来后下一次 tick 会自动接上，不需要清理重建。
+                        tunFailStreak = 0
+                    }
+                    TunReadiness.COOLDOWN -> {
+                        // 冷却中：本轮什么都没做，不计数（否则 5s 冷却会被算成 2~3 次失败）
+                    }
+                    TunReadiness.RETRY -> {
+                        if (++tunFailStreak >= TUN_MAX_FAILED_ATTEMPTS) {
+                            monitorJob = null
+                            NetworkDiagnostics.log(
+                                "monitor:tun-unavailable", DiagCategory.STALE_CONNECTION,
+                                mapOf(
+                                    "generation" to gen,
+                                    "attempts" to tunFailStreak,
+                                    "ipv4" to vip,
+                                    "tunUp" to EasyTierVpnService.isTunUp()
+                                )
+                            )
+                            enterRecovery(
+                                reason = "tun-not-established",
+                                category = DiagCategory.STALE_CONNECTION,
+                                detail = mapOf(
+                                    "generation" to gen,
+                                    "prev" to _state.value.toUiLabel(false),
+                                    "attempts" to tunFailStreak
+                                )
+                            )
+                            return@launch
+                        }
+                    }
+                }
+
+                // NODE_UNREACHABLE：连上了（有 VIP）但长时间一个 peer 都没有。
+                // **只写诊断日志，不参与状态判定** —— 该阈值未经真机校准，
+                // 空网络 / 只有自身节点的合法场景也会命中，不能据此降级或重连。
                 if (probe.peerCount == 0) {
                     if (noPeerSince == 0L) {
                         noPeerSince = now
@@ -653,7 +768,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
                                 "generation" to gen,
                                 "afterMs" to (now - noPeerSince),
                                 "ipv4" to vip,
-                                "network" to networkMonitor.snapshot().label()
+                                "network" to networkMonitor.snapshot().label(),
+                                "note" to "阈值未经真机校准，仅记录日志"
                             )
                         )
                     }
@@ -670,6 +786,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                         mapOf(
                             "generation" to gen,
                             "consecutive" to failStreak,
+                            "windowMs" to HEALTH_FAIL_WINDOW_MS,
                             "state" to cur.toUiLabel(false),
                             "coreRunning" to (probe?.coreRunning ?: false)
                         )
@@ -702,6 +819,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 // 判定失效：Connected 看连续失败次数；Connecting 看「核心起来后多久还没 VIP」
                 val failed = when (cur) {
                     is NetState.Connected -> failStreak >= HEALTH_FAIL_STREAK
+                    // EstablishingTun 期间 VIP 又读不到了：TUN 大概率也没建起来，同样算失效
+                    is NetState.EstablishingTun -> failStreak >= HEALTH_FAIL_STREAK
                     is NetState.Connecting ->
                         failStreak >= HEALTH_FAIL_STREAK && now - connectingSince >= CONNECT_TIMEOUT_MS
                     else -> false
@@ -734,25 +853,90 @@ class NetworkLifecycleManager private constructor(app: Context) {
         }
     }
 
-    /** 静默启动（QS Tile）路径：VIP 就绪 + 已授权 → 自己把 VpnService 拉起来。 */
-    private fun startTunIfAuthorized(gen: Long, ipv4: String, cidrs: List<String>) {
-        if (gen != generation.get()) return
-        when (vpnEnv.authorizationState()) {
-            VpnAuthState.AUTHORIZED -> {
-                runCatching { core.restartVpnService(ipv4, cidrs) }
-                    .onSuccess {
-                        NetworkDiagnostics.trace(
-                            "vip:auto-tun",
-                            mapOf("generation" to gen, "ipv4" to ipv4, "cidrs" to cidrs.size)
-                        )
-                    }
-                    .onFailure { AppLogger.w(TAG, "auto-tun (silent start) failed: ${it.message}") }
+    /** [ensureTunReady] 的结论：能不能置 Connected。 */
+    private enum class TunReadiness {
+        /** TUN 已建立（或本来就在），可以置 [NetState.Connected]。 */
+        READY,
+        /** 缺 VPN 授权：状态停在 [NetState.WaitingVpnPermission]，等用户授权后重试。 */
+        WAITING_PERMISSION,
+        /** 上一次刚失败，冷却中 —— 本轮没发起任何动作，**不算一次失败**。 */
+        COOLDOWN,
+        /** 本次真的失败了（超时 / 异常 / 参数非法）—— 不能报 Connected，计入失败次数。 */
+        RETRY
+    }
+
+    /**
+     * **建 TUN 的唯一实现**（第三批的核心改动）。
+     *
+     * 链路：读到 VIP → [NetState.EstablishingTun] → `EasyTierManager.ensureTunEstablished()`
+     * → 轮询 [EasyTierVpnService.isTunUp] → READY。
+     *
+     * 为什么不能用「回调 Activity 去 startService」：Activity 可能从未创建 / 已被系统回收，
+     * 那时回调是 null，核心在跑、VIP 也有，但永远没人建 TUN。现在这条路与本进程有没有界面
+     * 完全无关。
+     *
+     * @return [TunReadiness]；调用方**必须**按它的结论决定状态
+     */
+    private suspend fun ensureTunReady(gen: Long, ipv4: String, cidrs: List<String>): TunReadiness {
+        // 无 TUN 模式：核心自己就是隧道（与第二批行为一致）
+        if (lastRequest?.noTunMode == true) return TunReadiness.READY
+        // 快路径：TUN 活着且就是这一组参数 —— 什么都不做
+        if (EasyTierVpnService.isTunUp() && core.isTunTrackedFor(ipv4, cidrs)) return TunReadiness.READY
+        // 上一次刚失败：冷却中，本轮不折腾（避免 2s 一次的 startService 风暴）
+        if (SystemClock.elapsedRealtime() - lastTunFailAt < TUN_RETRY_COOLDOWN_MS) return TunReadiness.COOLDOWN
+
+        emit(gen, NetState.EstablishingTun)
+        val result = runCatching { core.ensureTunEstablished(ipv4, cidrs) }
+            .onFailure { AppLogger.w(TAG, "ensureTun failed: ${it.message}") }
+            .getOrNull() ?: TunEnsureResult.FAILED
+
+        when (result) {
+            TunEnsureResult.NO_TUN_MODE -> return TunReadiness.READY
+            TunEnsureResult.NEED_PERMISSION -> {
+                NetworkDiagnostics.trace(
+                    "tun:need-permission",
+                    mapOf("generation" to gen, "ipv4" to ipv4)
+                )
+                emit(gen, NetState.WaitingVpnPermission)
+                return TunReadiness.WAITING_PERMISSION
             }
-            else -> NetworkDiagnostics.trace(
-                "vip:auto-tun-skipped",
-                mapOf("generation" to gen, "reason" to "vpn-not-authorized")
-            )
+            TunEnsureResult.FAILED -> {
+                lastTunFailAt = SystemClock.elapsedRealtime()
+                return TunReadiness.RETRY
+            }
+            TunEnsureResult.ALREADY_UP, TunEnsureResult.STARTING -> Unit
         }
+
+        // 等 TUN 真的建起来（establish() 在 service 的主线程执行，有调度延迟）
+        val deadline = SystemClock.elapsedRealtime() + TUN_ESTABLISH_TIMEOUT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!isCurrent(gen)) return TunReadiness.RETRY
+            if (EasyTierVpnService.isTunUp()) {
+                NetworkDiagnostics.trace(
+                    "tun:up",
+                    mapOf(
+                        "generation" to gen,
+                        "ipv4" to ipv4,
+                        "ensure" to result.name,
+                        "waitMs" to (TUN_ESTABLISH_TIMEOUT_MS - (deadline - SystemClock.elapsedRealtime()))
+                    )
+                )
+                return TunReadiness.READY
+            }
+            delay(TUN_POLL_INTERVAL_MS)
+        }
+
+        lastTunFailAt = SystemClock.elapsedRealtime()
+        NetworkDiagnostics.log(
+            "tun:establish-timeout", DiagCategory.STALE_CONNECTION,
+            mapOf(
+                "generation" to gen,
+                "ipv4" to ipv4,
+                "afterMs" to TUN_ESTABLISH_TIMEOUT_MS,
+                "serviceAlive" to (EasyTierVpnService.self != null)
+            )
+        )
+        return TunReadiness.RETRY
     }
 
     // ── 恢复流程（指数退避） ──
@@ -883,19 +1067,27 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 attempt--
                 netWaitRounds++
                 emit(gen, NetState.WaitingNetwork("network-lost"))
-                NetworkDiagnostics.log(
-                    "recovery:wait-network", DiagCategory.NETWORK_UNAVAILABLE,
-                    mapOf("generation" to gen, "round" to netWaitRounds)
-                )
-                if (netWaitRounds > MAX_NETWORK_WAIT_ROUNDS) {
-                    // 等太久：退出协程，状态留在 WaitingNetwork；网络回来时由 Settled 重新拉起
+                val slowed = netWaitRounds > MAX_NETWORK_WAIT_ROUNDS
+                if (slowed && netWaitRounds == MAX_NETWORK_WAIT_ROUNDS + 1) {
+                    // Third batch: 等太久不再退出协程（退出会让状态卡在 WaitingNetwork 且无人接手），
+                    // 改为低频（每 NETWORK_RECHECK_MS）重新评估，直到网络回来 / 用户停止。
                     NetworkDiagnostics.log(
-                        "recovery:wait-network-giveup", DiagCategory.NETWORK_UNAVAILABLE,
-                        mapOf("generation" to gen, "rounds" to netWaitRounds)
+                        "recovery:wait-network-slowdown", DiagCategory.NETWORK_UNAVAILABLE,
+                        mapOf(
+                            "generation" to gen,
+                            "rounds" to netWaitRounds,
+                            "recheckMs" to NETWORK_RECHECK_MS
+                        )
                     )
-                    return
+                } else if (!slowed) {
+                    NetworkDiagnostics.log(
+                        "recovery:wait-network", DiagCategory.NETWORK_UNAVAILABLE,
+                        mapOf("generation" to gen, "round" to netWaitRounds)
+                    )
                 }
-                withTimeoutOrNull(policy.maxDelay) { urgentRetry.receive() }
+                // 低频段：只等 NETWORK_RECHECK_MS 就回来重判一次；正常段：等满退避上限
+                val waitMs = if (slowed) NETWORK_RECHECK_MS else policy.maxDelay
+                withTimeoutOrNull(waitMs) { urgentRetry.receive() }
                 if (!isCurrent(gen)) {
                     recoveryAborted(gen, "new-generation")
                     return
@@ -912,12 +1104,31 @@ class NetworkLifecycleManager private constructor(app: Context) {
             }
             val res = runStart(gen, req)
             if (res.isSuccess) {
-                NetworkDiagnostics.trace(
-                    "recovery:ok",
-                    mapOf("generation" to gen, "attempt" to attempt, "wokeEarly" to wokeEarly)
+                // 第三批：核心起来 ≠ 隧道可用。必须等 VIP **且** TUN 真的建起来，
+                // 否则不允许把这次恢复算作成功（「核心起来了但 TUN 没建」是本次修的主缺陷）。
+                if (awaitTunnelReady(gen, req)) {
+                    NetworkDiagnostics.trace(
+                        "recovery:ok",
+                        mapOf("generation" to gen, "attempt" to attempt, "wokeEarly" to wokeEarly)
+                    )
+                    policy.reset()
+                    return
+                }
+                if (!isCurrent(gen)) {
+                    recoveryAborted(gen, "new-generation")
+                    return
+                }
+                // 超时算一次失败：继续下一轮（不清 policy / 不跳号）
+                NetworkDiagnostics.log(
+                    "recovery:tun-not-ready", DiagCategory.STALE_CONNECTION,
+                    mapOf(
+                        "generation" to gen,
+                        "attempt" to attempt,
+                        "afterMs" to (CONNECT_TIMEOUT_MS + TUN_ESTABLISH_TIMEOUT_MS),
+                        "tunUp" to EasyTierVpnService.isTunUp()
+                    )
                 )
-                policy.reset()
-                return
+                continue
             }
             if (!isCurrent(gen)) {
                 recoveryAborted(gen, "new-generation")
@@ -935,6 +1146,31 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
             // 7) 单次失败不终止恢复机制 —— 继续下一轮（除上面两条退出条件）
         }
+    }
+
+    /**
+     * 恢复流程专用：等「读到 VIP **且** TUN 已建立」。
+     *
+     * 与监控循环共用 [ensureTunReady]（内部幂等，两个协程并发调用也只会发起一次 startService）。
+     * 返回 false 表示这次恢复没达成「隧道可用」，runRecovery 会把它算作一次失败并进退避。
+     */
+    private suspend fun awaitTunnelReady(gen: Long, req: StartRequest): Boolean {
+        val deadline = SystemClock.elapsedRealtime() +
+            CONNECT_TIMEOUT_MS + TUN_ESTABLISH_TIMEOUT_MS
+        while (isCurrent(gen) && SystemClock.elapsedRealtime() < deadline) {
+            val probe = runCatching { core.probeNetworkStatusBlocking() }.getOrNull()
+            if (probe?.ipv4 != null) {
+                if (req.noTunMode) return true          // 无 TUN 模式：VIP 到手即隧道可用
+                when (ensureTunReady(gen, probe.ipv4, probe.cidrs)) {
+                    TunReadiness.READY -> return true
+                    // 缺授权：不在这里空转，交回 runRecovery 走 WaitingVpnPermission 分支
+                    TunReadiness.WAITING_PERMISSION -> return false
+                    TunReadiness.COOLDOWN, TunReadiness.RETRY -> Unit
+                }
+            }
+            delay(MONITOR_INTERVAL_MS)
+        }
+        return false
     }
 
     private fun recoveryAborted(gen: Long, why: String) {

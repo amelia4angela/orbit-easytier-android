@@ -36,6 +36,22 @@ class EasyTierVpnService : VpnService() {
         @Volatile var serviceStartedAt: Long = 0L
         /** Language flag — set by MainActivity before starting the service */
         @Volatile var langZh: Boolean = true
+
+        // ── 第三批追加的静态可观测点（不改动任何 TUN 参数）──
+        /** `builder.establish()` 是否成功过。onRevoke / onDestroy 复位。 */
+        @Volatile
+        var lastEstablished: Boolean = false
+
+        /** `establish()` 成功那一刻绑定的 `addr/len`；未建立时为 null。 */
+        @Volatile
+        var establishedIpv4: String? = null
+
+        /**
+         * TUN 真的建起来了？**状态机判定 Connected 的唯一依据**。
+         * service 实例已销毁（`self == null`）时必然为 false —— 即使标志没来得及复位，
+         * 也不允许把「服务已经没了」当成隧道还在。
+         */
+        fun isTunUp(): Boolean = lastEstablished && self != null
     }
 
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
@@ -53,6 +69,9 @@ class EasyTierVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         self = this
+        // 追加（原有顺序不变）：service 自己保证 EasyTierManager 单例存在 ——
+        // 进程被系统重建、Activity 从未创建过时，仍能安全地调 getInstance()。
+        runCatching { EasyTierManager.init(this) }
         notificationHelper = NotificationHelper(this)
         notificationHelper?.createChannels()
         AppLogger.d(TAG, "Service created")
@@ -98,6 +117,10 @@ class EasyTierVpnService : VpnService() {
 
             val fd = vpnInterface!!.fd
             AppLogger.i(TAG, "setTunFd name=$name fd=$fd")
+            // 追加（不改参数）：establish() 成功即证明 TUN 真的建起来了，供状态机判定 Connected
+            lastEstablished = true
+            establishedIpv4 = ipv4Address
+            AppLogger.i(TAG, "TUN established: $ipv4Address")
             val result = EasyTierJNI.setTunFd(name, fd)
             if (result == 0) {
                 AppLogger.i(TAG, "TUN fd set: fd=$fd")
@@ -129,6 +152,9 @@ class EasyTierVpnService : VpnService() {
 
     override fun onDestroy() {
         AppLogger.d(TAG, "onDestroy")
+        // 追加（原有行为不变）：TUN 已随 service 一起没了
+        lastEstablished = false
+        establishedIpv4 = null
         // Stop notification updates
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         // Cancel the notification so nothing lingers in the shade after disconnect
@@ -141,6 +167,9 @@ class EasyTierVpnService : VpnService() {
 
     override fun onRevoke() {
         AppLogger.d(TAG, "onRevoke: closing fd")
+        // 追加（原有行为不变）：fd 已关闭，TUN 不再算「起来了」
+        lastEstablished = false
+        establishedIpv4 = null
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         notificationHelper?.cancel()
         try { vpnInterface?.close() } catch (_: Exception) { }

@@ -32,7 +32,15 @@ sealed interface NetState {
     /** 核心已启动，正在等核心分配 VIP / 建立连接。 */
     data object Connecting : NetState
 
-    /** 已连接：真读到 VIP。[sinceMs] 是进入本状态的 elapsedRealtime 时间戳。 */
+    /**
+     * 核心已就绪（已读到 VIP），正在建 TUN 接口（VpnService.establish()）。
+     *
+     * 为什么单独一个状态：VIP 到手 ≠ 能用。TUN 没建起来时流量根本进不了核心，
+     * 这条链路上任何一环失败都必须停在这里，绝不能报 Connected。
+     */
+    data object EstablishingTun : NetState
+
+    /** 已连接：真读到 VIP **且** TUN 已建立成功。[sinceMs] 是进入本状态的 elapsedRealtime 时间戳。 */
     data class Connected(val ipv4: String, val sinceMs: Long) : NetState
 
     /** 重连中。[attempt] 第几次，[nextDelayMs] 下次重试前的等待。 */
@@ -71,6 +79,7 @@ fun NetState.toUiLabel(langZh: Boolean): String = when (this) {
     NetState.WaitingVpnPermission -> if (langZh) "等待 VPN 授权" else "Waiting for VPN permission"
     NetState.StartingCore -> if (langZh) "启动核心…" else "Starting core…"
     NetState.Connecting -> if (langZh) "连接节点…" else "Connecting…"
+    NetState.EstablishingTun -> if (langZh) "正在建立 VPN 接口…" else "Establishing VPN interface…"
     is NetState.Connected -> if (langZh) "已连接 $ipv4" else "Connected $ipv4"
     is NetState.Reconnecting ->
         if (langZh) "重连中（第 $attempt 次）" else "Reconnecting (attempt $attempt)"

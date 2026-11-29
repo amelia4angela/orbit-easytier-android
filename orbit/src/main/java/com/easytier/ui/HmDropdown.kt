@@ -142,8 +142,10 @@ fun HmDropdownField(
                 .fillMaxWidth()
                 .then(
                     if (card) {
-                        // 设置页下拉行：与 SettingsNavRow 同一套内容卡玻璃材质
-                        Modifier.orbitGlassCard(tier = GlassTier.SUBTLE)
+                        // 设置页下拉行：与设置页分组卡统一为 SECONDARY
+                        // （原来 SUBTLE 比同页其他卡更薄，"内存限制"和上方"权限管理"
+                        //   看起来不是一套材质，这是用户直接指出的问题）
+                        Modifier.orbitGlassCard(tier = GlassTier.SECONDARY)
                     } else {
                         // 表单内的下拉：与 HmTextField 同一形态 —— 透明底 + 0.5dp 描边 + 同一圆角
                         Modifier

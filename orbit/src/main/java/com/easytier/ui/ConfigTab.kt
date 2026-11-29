@@ -255,12 +255,10 @@ internal fun ConfigTab(
                         colors = colors,
                         modifier = Modifier.weight(1f)
                     )
-                }
 
-                // Row 3: 次要操作收进「更多」菜单
-                // EasyTier Next 阶段 C：管理/编辑器/删除原本平铺三个按钮，
-                // 现收拢为一个「更多」入口 —— 功能零删除，首屏视觉噪声降低。
-                Box(modifier = Modifier.fillMaxWidth()) {
+                    // 更多：与导入/导出同一行横排（三键等宽），不再独占一行。
+                    // 「管理/编辑器/删除」三个次要操作收在这个菜单里，功能零删除。
+                    Box(modifier = Modifier.weight(1f)) {
                     ActionBtn(
                         text = T("更多", "More", langZh),
                             icon = Icons.Outlined.MoreHoriz,
@@ -330,6 +328,7 @@ internal fun ConfigTab(
                         }
                     }
                 }
+                }   // ← 关闭三个按钮所在的 Row
             }
         }
 

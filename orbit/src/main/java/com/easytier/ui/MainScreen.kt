@@ -734,7 +734,7 @@ fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             // 设置行卡：内容卡玻璃材质（高不透明填充 + 低强度薄雾/描边，无背景模糊）
-            .orbitGlassCard(tier = GlassTier.PRIMARY)
+            .orbitGlassCard(tier = GlassTier.SECONDARY)
             .clickable { onClick() }
             .padding(16.dp)
     ) {
@@ -840,7 +840,7 @@ fun AboutPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     // 关于页主卡片：内容卡玻璃材质（大圆角，低强度薄雾，无可读性损失）
-                    .orbitGlassCard(tier = GlassTier.PRIMARY)
+                    .orbitGlassCard(tier = GlassTier.SECONDARY)
                     .padding(20.dp)
             ) {
                 Column(

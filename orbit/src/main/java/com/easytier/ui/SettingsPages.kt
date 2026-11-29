@@ -237,7 +237,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 // 分组卡片：稳定玻璃材质（高不透明度填充 + 发丝描边，无背景模糊）
-                .orbitGlassCard(tier = GlassTier.SUBTLE)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Column {
@@ -307,7 +307,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(tier = GlassTier.SUBTLE)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .clickable {
                     val next = !logEnabled
                     logEnabled = next
@@ -351,7 +351,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .orbitGlassCard(tier = GlassTier.SUBTLE)
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .clickable { onRestartCore() }
                 .padding(16.dp)
         ) {
@@ -719,7 +719,7 @@ private fun BgRefreshRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .orbitGlassCard(tier = GlassTier.SUBTLE)
+            .orbitGlassCard(tier = GlassTier.SECONDARY)
             .clickable(enabled = !busy) { onClick() }
             .padding(16.dp)
     ) {

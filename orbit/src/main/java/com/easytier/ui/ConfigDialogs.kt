@@ -32,6 +32,15 @@ import com.easytier.ui.glass.components.GlassDialog
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.currentColors
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.height
 
 /**
  * 「配置管理器」弹窗（原来是 MainActivity 里的 AlertDialog）。
@@ -300,18 +309,53 @@ fun ConfigServerDialog(
     var url by remember { mutableStateOf("") }
     LaunchedEffect(visible) { if (visible) url = "" }
 
+    // 轻校验：非空且带协议前缀。给用户即时反馈，而不是点了「获取」才失败。
+    val trimmed = url.trim()
+    val looksValid = trimmed.length > 8 &&
+        (trimmed.startsWith("https://") || trimmed.startsWith("http://"))
+
     GlassDialog(
         visible = visible,
         onDismiss = onDismiss,
         title = T("连接配置服务器", "Config Server", langZh)
     ) {
+        // 顶部说明：一个小图标 + 一行解释，替代原来「只有输入框」的空白感
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.Dns,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = colors.accentLight
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = T(
+                    "从远程服务器拉取共享的配置模板，导入后可在本机继续编辑。",
+                    "Fetch a shared config template from a remote server, then edit it locally.",
+                    langZh
+                ),
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
         HmTextField(
             value = url,
             onValueChange = { url = it },
-            label = "",
-            placeholder = T("输入配置服务器 URL", "Enter config server URL", langZh),
-            colors = colors
+            label = T("服务器地址", "Server URL", langZh),
+            placeholder = "https://example.com/config.toml",
+            keyboardType = KeyboardType.Uri,
+            colors = colors,
+            hint = if (trimmed.isNotEmpty() && !looksValid) {
+                T("地址需以 http:// 或 https:// 开头", "URL must start with http:// or https://", langZh)
+            } else null
         )
+
+        Spacer(Modifier.height(16.dp))
+
         GlassDialogActionRow {
             GlassButton(
                 text = T("关闭", "Close", langZh),
@@ -327,7 +371,10 @@ fun ConfigServerDialog(
                 rounded = GlassRadius.md,
                 minHeight = 44.dp,
                 modifier = Modifier.weight(1f),
-                onClick = { onFetch(url) }
+                // 地址不合法时置灰，避免用户点了没反应不知道哪里错
+                enabled = looksValid,
+                leadingIcon = Icons.Outlined.FileDownload,
+                onClick = { onFetch(trimmed) }
             )
         }
     }

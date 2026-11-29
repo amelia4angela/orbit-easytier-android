@@ -101,6 +101,9 @@ fun EasyTierTheme(
     val wallpaperToStatusBar = remember {
         ThemePreferencesRepository.isWallpaperToStatusBar(appCtx)
     }
+    // 注意：材质引擎（GlassMaterialConfig）的读盘与 apply 不放在这里 ——
+    // remember 不能返回 Unit（lint RememberReturnType），且组合期做副作用不安全。
+    // 已在 MainActivity / ConfigEditActivity 的 onCreate 里、首帧之前同步加载。
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window

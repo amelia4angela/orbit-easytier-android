@@ -53,6 +53,8 @@ import com.easytier.ui.*
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
+import com.easytier.glass.GlassMaterialConfig
+import com.easytier.ui.theme.ThemePreferencesRepository
 import com.easytier.ui.glass.GlassTheme
 import com.easytier.ui.glass.components.GlassButton
 import com.easytier.ui.glass.components.GlassButtonTone
@@ -185,6 +187,13 @@ class MainActivity : ComponentActivity() {
         RuntimeTuning.load(this)
         appliedPowerSaving = RuntimeTuning.powerSaving
         appliedMemoryLimit = RuntimeTuning.memoryLimit
+
+        // 全局材质引擎：**首帧之前**同步加载（Compose 之外）。
+        // 放在这里而不是 composable 的 remember 里，有两个原因：
+        //  1. remember 不能返回 Unit（lint RememberReturnType 是 error）；
+        //  2. 组合期做副作用不安全，且在 remember 里 apply 会让第一帧先用默认倍率画一遍
+        //     → 用户自定义过材质时会看到一次闪烁。
+        GlassMaterialConfig.apply(ThemePreferencesRepository.readGlassMaterial(this))
 
         // ➕ 恢复上次使用的配置名，启动时自动加载对应的配置
         val statePrefs = getSharedPreferences(PREFS_STATE, MODE_PRIVATE)

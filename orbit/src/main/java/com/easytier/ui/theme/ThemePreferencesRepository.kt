@@ -2,6 +2,7 @@ package com.easytier.ui.theme
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.easytier.glass.GlassMaterialConfig
 
 /**
  * 玻璃效果强度（EasyTier Next 阶段 A 新增）。
@@ -72,6 +73,17 @@ object ThemePreferencesRepository {
     /** 壁纸延伸至状态栏（Edge-to-Edge 沉浸式）。与玻璃开关**完全独立**。 */
     private const val KEY_WALLPAPER_STATUS_BAR = "wallpaper_status_bar"
 
+    // ── 材质引擎（GlassMaterialConfig）的持久化键 ──
+    // 与 ui_theme_mode / glass_intensity 分开存：那两者是"档位"，这里是"倍率微调"。
+    private const val KEY_GME_GLASS = "gme_glass_enabled"
+    private const val KEY_GME_BLUR = "gme_blur_enabled"
+    private const val KEY_GME_OPACITY = "gme_opacity_mul"
+    private const val KEY_GME_BLUR_MUL = "gme_blur_mul"
+    private const val KEY_GME_SHADOW = "gme_shadow_mul"
+    private const val KEY_GME_BORDER = "gme_border_mul"
+    private const val KEY_GME_HIGHLIGHT = "gme_highlight_mul"
+    private const val KEY_GME_CORNER = "gme_corner_mul"
+
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -139,6 +151,44 @@ object ThemePreferencesRepository {
 
     fun setWallpaperToStatusBar(ctx: Context, enabled: Boolean) {
         edit(ctx).putBoolean(KEY_WALLPAPER_STATUS_BAR, enabled).apply()
+    }
+
+    // ── 7. 材质引擎倍率（GlassMaterialConfig）──────────────────────────────
+
+    /**
+     * 读取材质引擎配置。
+     *
+     * 缺省值直接取 [GlassMaterialConfig.Snapshot] 的构造默认（倍率全 1.0）——
+     * 用户从没调过时，读出来的就是「与引擎引入前完全一致」的那一套参数。
+     * 不做任何隐式迁移，也不和 `ui_theme_mode` / `glass_intensity` 抢语义。
+     */
+    fun readGlassMaterial(ctx: Context): GlassMaterialConfig.Snapshot {
+        val p = prefs(ctx)
+        val d = GlassMaterialConfig.Snapshot()
+        return GlassMaterialConfig.Snapshot(
+            glassEnabled = p.getBoolean(KEY_GME_GLASS, d.glassEnabled),
+            blurEnabled = p.getBoolean(KEY_GME_BLUR, d.blurEnabled),
+            opacityMul = p.getFloat(KEY_GME_OPACITY, d.opacityMul),
+            blurMul = p.getFloat(KEY_GME_BLUR_MUL, d.blurMul),
+            shadowMul = p.getFloat(KEY_GME_SHADOW, d.shadowMul),
+            borderMul = p.getFloat(KEY_GME_BORDER, d.borderMul),
+            highlightMul = p.getFloat(KEY_GME_HIGHLIGHT, d.highlightMul),
+            cornerMul = p.getFloat(KEY_GME_CORNER, d.cornerMul)
+        )
+    }
+
+    /** 写入材质引擎配置（滑块每动一下就落盘；apply 不阻塞 UI 线程）。 */
+    fun writeGlassMaterial(ctx: Context, s: GlassMaterialConfig.Snapshot) {
+        edit(ctx)
+            .putBoolean(KEY_GME_GLASS, s.glassEnabled)
+            .putBoolean(KEY_GME_BLUR, s.blurEnabled)
+            .putFloat(KEY_GME_OPACITY, s.opacityMul)
+            .putFloat(KEY_GME_BLUR_MUL, s.blurMul)
+            .putFloat(KEY_GME_SHADOW, s.shadowMul)
+            .putFloat(KEY_GME_BORDER, s.borderMul)
+            .putFloat(KEY_GME_HIGHLIGHT, s.highlightMul)
+            .putFloat(KEY_GME_CORNER, s.cornerMul)
+            .apply()
     }
 
     // ── 5. 性能模式 ──────────────────────────────────────────────────────

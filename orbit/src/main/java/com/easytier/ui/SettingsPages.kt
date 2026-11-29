@@ -707,6 +707,9 @@ fun ThemePage(
             card = true
         )
 
+        // ── 外观与材质（全局材质引擎 GlassMaterialConfig 的 UI 入口）──
+        GlassMaterialSettingsSection(langZh = langZh, colors = colors, prefsCtx = prefsCtx)
+
         // ── 壁纸延伸至状态栏（Edge-to-Edge 沉浸式）──
         // 与「玻璃质感界面」开关**完全独立**：一个管状态栏延伸范围，一个管材质。
         var wallpaperToStatusBar by remember {

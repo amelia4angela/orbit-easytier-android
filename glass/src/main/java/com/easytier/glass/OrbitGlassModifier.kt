@@ -89,9 +89,14 @@ fun Modifier.orbitGlass(
     interaction: GlassInteractionState? = null,
     clipContent: Boolean = true
 ): Modifier {
-    val spec = material.spec
-    val resolvedShape: Shape = shape ?: remember(radius, spec.cornerSmoothing) {
-        continuousRounded(radius, spec.cornerSmoothing)
+    // ── 材质引擎插桩点（全模块唯一一处）──
+    // 全局倍率在这里一次性解析成具体 spec：绘制代码一行不动，
+    // 所有 orbitGlass / orbitGlassCard 调用者自动跟随全局参数实时变化。
+    // 倍率默认 1.0 时 resolve() 返回逐字段相同的 spec —— 引入本层零行为变化。
+    val spec = GlassMaterialConfig.resolve(material.spec)
+    val appliedRadius = GlassMaterialConfig.resolveRadius(radius)
+    val resolvedShape: Shape = shape ?: remember(appliedRadius, spec.cornerSmoothing) {
+        continuousRounded(appliedRadius, spec.cornerSmoothing)
     }
     val tier = rememberGlassQualityTier()
     // Two gates, in this order: the device tier picks the parameter ladder, and a material that

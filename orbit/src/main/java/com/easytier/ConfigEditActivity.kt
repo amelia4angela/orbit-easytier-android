@@ -30,6 +30,8 @@ import androidx.core.content.FileProvider
 import com.easytier.ui.ConfigForm
 import com.easytier.ui.ConfigState
 import com.easytier.ui.drawOrbitBackdrop
+import com.easytier.glass.GlassMaterialConfig
+import com.easytier.ui.theme.ThemePreferencesRepository
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.GlassTheme
@@ -103,6 +105,9 @@ class ConfigEditActivity : AppCompatActivity() {
         isDarkTheme = getSharedPreferences("easytier_theme", MODE_PRIVATE)
             .getBoolean("dark_theme", false)
         currentConfigName = intent?.getStringExtra(EXTRA_CURRENT_CONFIG) ?: "default"
+
+        // 全局材质引擎：独立 Activity 也要在首帧前加载（否则从主界面跳进来会用默认倍率画一帧）
+        GlassMaterialConfig.apply(ThemePreferencesRepository.readGlassMaterial(this))
 
         // Load initial state from disk
         val initialJson = loadConfigFromDisk(currentConfigName)

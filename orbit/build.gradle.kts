@@ -12,7 +12,6 @@ val appVersionName = "0.1.7"
 android {
     namespace = "com.easytier"
     compileSdk = 37
-    compileSdkMinorVersion = 2
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
@@ -81,7 +80,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
 
     // Compose BOM — single source of truth for all androidx.compose.* versions.
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 
     // Compose UI

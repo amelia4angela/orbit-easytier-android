@@ -16,7 +16,6 @@ plugins {
 android {
     namespace = "com.easytier.glass"
     compileSdk = 37
-    compileSdkMinorVersion = 2
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
@@ -42,7 +41,7 @@ kotlin {
 
 dependencies {
     // api(): the app consumes these types directly (Shape, Brush, Modifier extensions).
-    api(platform("androidx.compose:compose-bom:2026.11.01"))
+    api(platform("androidx.compose:compose-bom:2026.09.00"))
 
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")

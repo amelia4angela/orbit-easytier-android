@@ -18,8 +18,15 @@
     <!-- In-app APK update: hand the downloaded file to the system package installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- 备份策略：关闭。
+         configs/ 下的配置文件是明文 JSON，含网络密钥与节点密码；
+         allowBackup=true 会把它们随 Android Auto Backup 传到用户云账号，
+         换机/恢复出厂时自动回灌 —— 凭据等于外流。同理也挡掉 adb backup 读取。
+         （注意：XML 注释不能写在标签属性之间，必须放在 <application> 之前。） -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"

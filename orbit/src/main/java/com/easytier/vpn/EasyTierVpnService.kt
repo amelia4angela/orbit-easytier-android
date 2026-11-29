@@ -155,7 +155,12 @@ class EasyTierVpnService : VpnService() {
                 return START_NOT_STICKY
             }
 
-            val fd = vpnInterface!!.fd
+            // 用局部快照：字段是 var，stopVpn 路径会置空，跨线程时 !! 可能直接 NPE。
+            val iface = vpnInterface ?: run {
+                AppLogger.e(TAG, "vpnInterface became null after establish() — abort")
+                return START_NOT_STICKY
+            }
+            val fd = iface.fd
             AppLogger.i(TAG, "setTunFd name=$name fd=$fd")
             // 追加（不改参数）：establish() 成功即证明 TUN 真的建起来了，供状态机判定 Connected
             lastEstablished = true
@@ -176,13 +181,20 @@ class EasyTierVpnService : VpnService() {
             serviceStartedAt = System.currentTimeMillis()
             // Drop any leftover row (old event / stale status) before re-posting, then
             // startForeground with the single shared id so the shade always holds one entry.
-            notificationHelper?.cancel()
-            startForeground(
-                NotificationHelper.NOTIFY_ID_VPN,
-                notificationHelper!!.buildVpnNotification(
-                    currentIp, "0s", isRunning = true, langZh = langZh
+            // 上一行用 ?. 就说明它可能为 null，这里却用 !! —— null 时会 NPE，
+            // 而且会被外层 catch(Throwable) 吞掉，表现为「服务起不来但用户只看到连不上」。
+            val helper = notificationHelper
+            if (helper != null) {
+                helper.cancel()
+                startForeground(
+                    NotificationHelper.NOTIFY_ID_VPN,
+                    helper.buildVpnNotification(
+                        currentIp, "0s", isRunning = true, langZh = langZh
+                    )
                 )
-            )
+            } else {
+                AppLogger.w(TAG, "notificationHelper is null — foreground notification skipped")
+            }
             // Start periodic notification update
             mainHandler.post(notificationUpdateRunnable)
 

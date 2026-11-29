@@ -616,7 +616,14 @@ class ConfigEditActivity : AppCompatActivity() {
         return File(filesDir, "configs").also { it.mkdirs() }
     }
 
+    /** 同 MainActivity：改用 app-specific 外部目录，不再把配置明文写进公共存储。 */
     private fun getExternalConfigsDir(): File {
+        getExternalFilesDir("configs")?.let { return it }
+        return getConfigsDir()
+    }
+
+    @Suppress("unused")
+    private fun legacyPublicConfigsDir(): File {
         return if (android.os.Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             getConfigsDir()
         } else if (Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {

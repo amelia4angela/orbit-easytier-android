@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ 的备份/设备迁移规则。
+
+  allowBackup="false" 已经很彻底，这份规则是**第二道闸**：
+  某些厂商 ROM 的「手机搬家」走的是 D2D 迁移通道而不是云备份，
+  这里显式把凭据目录排除掉，避免明文配置被搬到另一台设备。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="configs" />
+        <exclude domain="file" path="share" />
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="configs" />
+        <exclude domain="file" path="share" />
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

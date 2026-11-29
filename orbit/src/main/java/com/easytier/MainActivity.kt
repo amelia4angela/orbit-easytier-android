@@ -870,7 +870,24 @@ class MainActivity : ComponentActivity() {
     private fun getConfigsDir(): File = File(filesDir, "configs").also { it.mkdirs() }
 
     /** External shared storage (/EasyTier/configs/) — survives uninstall */
+    /**
+     * 配置的「外部」副本目录 —— 现在指向 **app-specific 外部目录**。
+     *
+     * 原来的实现用 `getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS).parentFile`，
+     * 也就是 `/sdcard/`，最终落地在 `/sdcard/EasyTier/configs/`：那是**公共存储**，
+     * 任何持有 READ_EXTERNAL_STORAGE 的 App 都能读到 —— 而配置 JSON 里含网络密钥和节点密码。
+     * 改成 `getExternalFilesDir()` 后：
+     *  - 其他 App 读不到（Android 4.4+ 的 app-specific 目录本来就不对外）
+     *  - 不再需要 MANAGE_EXTERNAL_STORAGE 就能写
+     *  - 代价：卸载应用时会一并删除（原来注释里写的是 "survives uninstall"）
+     */
     private fun getExternalConfigsDir(): File {
+        getExternalFilesDir("configs")?.let { return it }
+        return getConfigsDir()
+    }
+
+    @Suppress("unused")
+    private fun legacyPublicConfigsDir(): File {
         return if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
             // API 30+ without MANAGE_EXTERNAL_STORAGE → use internal fallback
             getConfigsDir()
@@ -1956,26 +1973,96 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun fetchConfigFromServer(url: String) {
+        // ── 加固 1：只接受 https ──
+        // 配置里有网络密钥和节点密码，明文 HTTP 可被中间人整包替换，把人导向自己的中继。
+        // 也顺手挡掉 file:// / jar:// 这类非 HTTP schema。
+        if (!url.startsWith("https://")) {
+            Toast.makeText(
+                this,
+                tr("请使用 https:// 开头的地址", "URL must start with https://"),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         Toast.makeText(this, tr("正在获取…", "Fetching…"), Toast.LENGTH_SHORT).show()
         lifecycleScope.launch(Dispatchers.IO) {
+            var active: java.net.HttpURLConnection? = null
             try {
-                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
-                val text = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
+                // ── 加固 2：手动跟重定向，最多 3 跳，每跳都必须仍是 https ──
+                // 不用可空 var 做主体：Kotlin 的智能转换对可空 var 字段不生效，
+                // 全程用局部非空引用。
+                var current = url
+                var hop = 0
+                while (true) {
+                    active?.disconnect()
+                    val conn = (java.net.URL(current).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 10_000
+                        instanceFollowRedirects = false
+                    }
+                    active = conn
 
-                withContext(Dispatchers.Main) {
-                    configState = TomlUtils.jsonToConfigState(TomlUtils.parseTomlToJson(text))
-                    saveConfig(currentConfigName)
-                    Toast.makeText(this@MainActivity, tr("配置已加载", "Config loaded"), Toast.LENGTH_SHORT).show()
-                    AppLogger.i("MainActivity", "Config loaded from server: $url")
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location").orEmpty()
+                        if (loc.isBlank()) throw java.io.IOException("redirect without Location")
+                        val next = when {
+                            loc.startsWith("https://") -> loc
+                            loc.startsWith("http://") ->
+                                throw java.io.IOException("refused https->http downgrade")
+                            else -> java.net.URL(java.net.URL(current), loc).toString()
+                        }
+                        if (!next.startsWith("https://")) {
+                            throw java.io.IOException("non-https redirect target")
+                        }
+                        current = next
+                        hop++
+                        if (hop > 3) throw java.io.IOException("too many redirects")
+                        continue
+                    }
+                    if (code !in 200..299) throw java.io.IOException("HTTP $code")
+
+                    // ── 加固 3：响应体上限 2MB，流式累计 ──
+                    // 原来 readText() 无上限，恶意/异常服务器返回超大响应会直接 OOM。
+                    val maxBytes = 2 * 1024 * 1024
+                    val text = conn.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream(16 * 1024)
+                        val buf = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxBytes) throw java.io.IOException("response exceeds 2MB")
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray().toString(Charsets.UTF_8)
+                    }
+                    // 成功分支：解析 + 落盘 + 提示（日志里 URL 截断，避免 query 里的 token 外泄）
+                    withContext(Dispatchers.Main) {
+                        configState = TomlUtils.jsonToConfigState(TomlUtils.parseTomlToJson(text))
+                        saveConfig(currentConfigName)
+                        Toast.makeText(
+                            this@MainActivity,
+                            tr("配置已加载", "Config loaded"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        // ── 加固 4：URL 截断后再入日志 ──
+                        AppLogger.i("MainActivity", "Config loaded from server: ${url.take(48)}")
+                    }
+                    break
                 }
             } catch (t: Throwable) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, tr("获取失败: ${t.message}", "Failed: ${t.message}"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        this@MainActivity,
+                        tr("获取失败: ${t.message}", "Failed: ${t.message}"),
+                        Toast.LENGTH_LONG
+                    ).show()
                     AppLogger.e("MainActivity", "Config server fetch error", t)
                 }
+            } finally {
+                runCatching { active?.disconnect() }
             }
         }
     }

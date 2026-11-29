@@ -62,6 +62,7 @@ import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import android.os.Build
 
 /*
  * iOS 26 风格的悬浮胶囊底栏 —— 外层乳白玻璃 + **可拖拽的淡蓝玻璃选中胶囊**。
@@ -245,7 +246,10 @@ fun LiquidGlassNavigationBar(
                 .height(LiquidGlassNavDimens.barHeight)
                 .clip(barShape)
                 .then(
-                    if (hazeState != null) {
+                    // 只有 API 33+ 才启用真·背景模糊 —— 与 GlassPerformance.blurSupported 同一口径。
+                    // 原来只判 hazeState != null，等于绕过了项目自己的分级：
+                    // Android 6~12 上会照常走 hazeBlur，可能绘制异常/掉帧/崩溃。
+                    if (hazeState != null && Build.VERSION.SDK_INT >= 33) {
                         Modifier.hazeBlur(
                             input = HazeInput.Sources(hazeState),
                             style = remember { HazeBlurStyle { blurRadius(24.dp) } }

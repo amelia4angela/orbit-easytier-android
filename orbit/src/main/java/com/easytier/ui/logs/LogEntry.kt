@@ -39,7 +39,16 @@ data class LogEntry(
     val level: LogLevel,
     val tag: String,
     /** 消息正文（可能含多行堆栈）。 */
-    val message: String
+    val message: String,
+    /**
+     * LazyColumn 的稳定 key：**只由内容决定**，与它在列表里的位置无关。
+     *
+     * 为什么不能直接用 index：AppLogger 是环形缓冲（`addLast` + `removeFirst`），
+     * 旧日志从头部被丢掉后，所有元素的 index 会整体前移 —— 用 index 当 key 会让
+     * 整列表的 key 集体失效，Compose 判定为全新项、重建全部可见行。
+     * 这里用「内容哈希 + 同内容出现序号」，头部移除不影响仍存在的条目的 key。
+     */
+    val stableKey: String = ""
 ) {
     /** 是否属于诊断事件（由 NetworkDiagnostics 写入，带 [CATEGORY] 标记）。 */
     val diagCategory: DiagCategory? = DiagCategoryParser.match(message)
@@ -87,7 +96,18 @@ data class LogEntry(
                     out += LogEntry(raw = line, time = "", level = LogLevel.UNKNOWN, tag = "", message = line)
                 }
             }
-            return out
+            // 统一生成 stableKey（raw 此时已定稿，堆栈续行也拼完了）。
+            // 同内容重复出现的行用序号区分，保证当前列表内唯一。
+            //
+            // 注意：这里不能用 HashMap#merge —— 那是 API 24+ 的方法，
+            // 本项目 minSdk 23，lint 会直接报 NewApi error。用 get/put 等价实现。
+            val seen = HashMap<Int, Int>()
+            return out.map { e ->
+                val h = e.raw.hashCode()
+                val n = seen[h] ?: 0
+                seen[h] = n + 1
+                e.copy(stableKey = "$h#$n")
+            }
         }
     }
 }

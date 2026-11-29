@@ -2,10 +2,16 @@
 <!-- Paths exposed through ${applicationId}.fileprovider (used to hand a
      downloaded APK to the system package installer). -->
 <paths>
-    <external-files-path
-        name="orbit_external_files"
-        path="." />
+    <!-- 内部存储只暴露 share/ 子目录（ConfigEditActivity 分享 .toml 时写这里）。
+         原来暴露 path="." 等于把整个 filesDir 纳入可授权范围 —— 包括
+         configs/（明文配置，含网络密钥与节点密码）和 bg/（背景缓存）。
+         收窄后即便某处 Intent 授权被滥用，也拿不到配置文件。 -->
     <files-path
-        name="orbit_internal_files"
+        name="orbit_share"
+        path="share/" />
+    <!-- 外部 app-specific 目录：APK 通过 DownloadManager 下载在根下，
+         交给系统安装器时需要能取到，故保留 .（该目录本身对其他 App 不可见）。 -->
+    <external-files-path
+        name="orbit_apk"
         path="." />
 </paths>

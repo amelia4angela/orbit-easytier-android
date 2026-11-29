@@ -421,7 +421,9 @@ internal fun LogsTab(langZh: Boolean) {
                 ) {
                     itemsIndexed(
                         items = filtered,
-                        key = { index, entry -> "${entry.raw.hashCode()}-$index" }
+                        // 用内容的稳定 key，不用 index —— 环形缓冲丢头部后 index 会整体前移，
+                        // 用 index 会让全列表 key 失效（见 LogEntry.stableKey 的说明）。
+                        key = { _, entry -> entry.stableKey }
                     ) { index, entry ->
                         LogRow(
                             entry = entry,

@@ -240,8 +240,17 @@ object BgImageRepository {
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
                     if (location.isNullOrBlank()) return null
-                    current = if (location.startsWith("http")) location
-                    else URL(URL(current), location).toString()
+                    // 只跟随 https 跳转：原来 startsWith("http") 会放行 http://，
+                    // 让已在 https 上的下载被降级成明文（内容可被中间人替换）。
+                    val next = if (location.startsWith("https://")) {
+                        location
+                    } else if (location.startsWith("http://")) {
+                        return null   // 拒绝 https -> http 降级
+                    } else {
+                        URL(URL(current), location).toString()
+                    }
+                    if (!next.startsWith("https://")) return null
+                    current = next
                     hop++
                     continue
                 }

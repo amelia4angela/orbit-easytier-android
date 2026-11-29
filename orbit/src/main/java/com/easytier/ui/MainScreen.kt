@@ -85,7 +85,7 @@ import java.io.File
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
 /** Settings sub-pages, pushed onto a small back stack (never exits the app). */
-private enum class SettingsPage { GENERAL, PERMISSIONS, THEME, ABOUT, PRIVACY }
+private enum class SettingsPage { GENERAL, PERMISSIONS, THEME, ABOUT, PRIVACY, LICENSES }
 
 // ═══════════════════════════════════════════════════
 //  MainScreen — 3-tab layout with bottom navigation
@@ -392,6 +392,7 @@ fun MainScreen(
                                     },
                                     onBack = { closePage() },
                                     onOpenPrivacy = { openPage(SettingsPage.PRIVACY) }
+                                    , onOpenLicenses = { openPage(SettingsPage.LICENSES) }
                                 )
                                 SettingsPage.PRIVACY -> PrivacyDocPage(
                                     langZh = langZh,
@@ -410,6 +411,10 @@ fun MainScreen(
                                         privacyAgreeMode = false
                                         closePage()
                                     }
+                                )
+                                SettingsPage.LICENSES -> LicensesPage(
+                                    langZh = langZh,
+                                    onBack = { closePage() }
                                 )
                             }
                         } else {
@@ -752,7 +757,8 @@ fun AboutPage(
     onAutoCheckUpdateChange: (Boolean) -> Unit = {},
     onNewVersionFound: (UpdateInfo) -> Unit = {},
     onBack: () -> Unit,
-    onOpenPrivacy: () -> Unit = {}
+    onOpenPrivacy: () -> Unit = {},
+    onOpenLicenses: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val version: String = remember { appVersionName(ctx) }
@@ -1059,6 +1065,20 @@ fun AboutPage(
                     .clip(privacyLinkShape)
                     .clickable { onOpenPrivacy() }
                     // 无障碍最小触控高度
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+
+            // 开源许可证入口（EasyTier Next 阶段 E）
+            Text(
+                text = T("《开源许可证》", "《Open Source Licenses》", langZh),
+                color = colors.accentLight,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier
+                    .clip(privacyLinkShape)
+                    .clickable { onOpenLicenses() }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             )

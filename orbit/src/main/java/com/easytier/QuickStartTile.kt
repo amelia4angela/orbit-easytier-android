@@ -173,7 +173,9 @@ class QuickStartTile : TileService() {
                     )
                 )
             } else {
-                @Suppress("DEPRECATION")
+                // API < 34 走旧 API；34+ 已经在上面走 PendingIntent 分支，
+                // 这里保留旧调用只是为了兼容 Android 6~13（minSdk 23）。
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(launch)
             }
         } catch (t: Throwable) {

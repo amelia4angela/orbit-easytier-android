@@ -27,6 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import android.graphics.Bitmap
+import com.easytier.ui.BgImageRepository
+import com.easytier.ui.BgMode
+import com.easytier.ui.bgTargetWidthPx
+import com.easytier.ui.drawImageBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.easytier.ui.ConfigForm
 import com.easytier.ui.ConfigState
 import com.easytier.ui.drawOrbitBackdrop
@@ -125,10 +133,53 @@ class ConfigEditActivity : AppCompatActivity() {
                 // 和主界面是同一个 App；页内任何布局/业务逻辑都不受影响。
                 val skyColors = glassColors()
                 val appColors = currentColors()
+
+                // ── 壁纸（与 MainScreen 同一套来源与加载策略）──
+                // ConfigEditActivity 是独立 Activity，此前只画 drawOrbitBackdrop（主题渐变），
+                // **从来没读过 BgImageRepository** —— 所以这一页永远没有壁纸，
+                // 玻璃也就没有内容可透，看起来像"没有玻璃效果"。
+                val bgCtx = LocalContext.current
+                val bgTargetPx = remember(bgCtx) { bgTargetWidthPx(bgCtx) }
+                val bgMode = BgImageRepository.readMode(bgCtx)
+                var bgBitmap by remember(bgMode) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(bgMode) {
+                    if (bgMode != BgMode.ONLINE) return@LaunchedEffect
+                    // 1) 缓存先行：断网也有图
+                    if (bgBitmap == null) {
+                        withContext(Dispatchers.IO) {
+                            BgImageRepository.loadNewestCached(bgCtx, bgTargetPx)
+                        }?.let { bgBitmap = it }
+                    }
+                    // 2) 后台换新（失败就保留缓存图；没缓存则回退渐变）
+                    val fresh = runCatching {
+                        withContext(Dispatchers.IO) {
+                            BgImageRepository.downloadAndDecode(bgCtx, bgTargetPx)
+                        }
+                    }.getOrNull()
+                    if (fresh != null && fresh !== bgBitmap) {
+                        val oldBmp = bgBitmap
+                        bgBitmap = fresh
+                        if (oldBmp != null) {
+                            delay(400)                 // 等采样层重绘完再释放
+                            runCatching { oldBmp.recycle() }
+                        }
+                    }
+                }
+
+                val darkBg = isDarkTheme
                 GlassSky(
                     modifier = Modifier.fillMaxSize(),
                     colors = skyColors,
-                    backdrop = { size -> drawOrbitBackdrop(appColors, size) }
+                    backdrop = { size ->
+                        val bmp = bgBitmap
+                        when {
+                            bgMode == BgMode.ONLINE && bmp != null ->
+                                drawImageBackdrop(bmp, size, dark = darkBg)
+                            bgMode == BgMode.OFF ->
+                                drawRect(appColors.bgMid, size = size)
+                            else -> drawOrbitBackdrop(appColors, size)
+                        }
+                    }
                 ) {
                     ConfigEditScreen(
                         initialConfig = initialConfig,

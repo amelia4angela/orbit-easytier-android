@@ -636,7 +636,7 @@ internal fun DrawScope.drawOrbitBackdrop(colors: AppColors, canvasSize: Size) {
  * 画在 [GlassSky] 的 Canvas 里（不是另开一层图片 Composable），所以玻璃采样源、
  * 屏幕上看到的像素是同一张图；这个函数只在模式/换图/size 变化时被调用，不参与逐帧动画。
  */
-private fun DrawScope.drawImageBackdrop(bmp: Bitmap, canvasSize: Size, dark: Boolean) {
+internal fun DrawScope.drawImageBackdrop(bmp: Bitmap, canvasSize: Size, dark: Boolean) {
     if (canvasSize.width <= 0f || canvasSize.height <= 0f) return
     val iw = bmp.width.toFloat()
     val ih = bmp.height.toFloat()

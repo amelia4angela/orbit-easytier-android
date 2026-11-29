@@ -3,10 +3,12 @@ package com.easytier.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,10 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -26,13 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -50,11 +59,15 @@ import com.easytier.ui.logs.LogLevel
 import com.easytier.ui.logs.isProblemCategory
 import com.easytier.ui.logs.titleEn
 import com.easytier.ui.logs.titleZh
+import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.currentColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 日志页面（EasyTier Next 阶段 B）。
+ * 日志页面（EasyTier Next 阶段 B + 性能重构）。
  *
  * 数据来源全部是**既有的真实数据**，没有任何伪造：
  *  - 日志正文：`AppLogger.getLogs()`，格式 `HH:mm:ss.SSS L/TAG: msg`
@@ -62,50 +75,101 @@ import kotlinx.coroutines.delay
  *  - 诊断分类：只认 `NetworkDiagnostics` 真正写入的 `[CATEGORY]` 标记
  *  - 问题判定：照抄 `NetworkDiagnostics.isProblem` 的分类集合
  *
- * 功能：等级筛选 / 关键字搜索 / 诊断摘要 / 复制 / 导出 / 自动滚动 / 清空。
- * 刷新节奏沿用 RuntimeTuning（内存限制严格档会放慢），与旧版行为一致。
+ * ## 性能设计（改这个文件前先读这段）
+ *
+ * 1. **解析与筛选全部在 `Dispatchers.Default`**：`produceState` 内 `withContext`，
+ *    主线程只接收最终 `List`。旧实现把 `LogEntry.parse` 放在 `remember(rawText)` 里，
+ *    等于每 2 秒在主线程跑一遍全量正则。
+ * 2. **`LazyColumn` 而非单个 `Text`**：旧实现把全部日志 `joinToString` 塞进一个
+ *    `Text`，每次重组都要重新 measure/layout 整块文本（带堆栈时几万字符）。
+ *    现在每条日志是独立 item，只渲染可见区域。
+ * 3. **稳定 key** = `raw.hashCode() + index`：日志只追加，index 在追加时稳定；
+ *    叠加内容 hash 防止过滤重排时同一 index 指向不同行。
+ * 4. **日志列表不用玻璃材质**：玻璃卡片高度随内容增长、每帧重绘整块背景，套在
+ *    长列表上等于持续 GPU 压力。这里正文用 `surfaceDim` 实色，玻璃只用于顶部
+ *    信息卡 —— 可读性优先，且不影响其他页面观感。
+ * 5. **自动滚动用「是否在底部」判断**，不依赖 `filtered.size`：旧写法在日志达到
+ *    缓冲上限（100 条）后 size 恒定，`LaunchedEffect` 永不重启 → 自动滚动直接失效。
+ *    现在用 `!listState.canScrollForward` 判断真实滚动位置。
+ * 6. **单条渲染长度上限** [COLLAPSED_CHARS]：异常堆栈可能几百字符，默认折叠、
+ *    点击展开 —— 避免超长 item 拖慢整屏。
+ *
+ * 采集本身**不依赖本页面**（`AppLogger` 是全局单例，`d/i/w/e` 由业务代码直接写入），
+ * 页面退出只是停止轮询，日志照常累积。
  */
 @Composable
 internal fun LogsTab(langZh: Boolean) {
     val colors = currentColors()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
 
     var collectionOn by remember { mutableStateOf(AppLogger.enabled) }
-    var rawText by remember { mutableStateOf(if (collectionOn) AppLogger.getLogs() else "") }
+    var rawText by remember { mutableStateOf(if (AppLogger.enabled) AppLogger.getLogs() else "") }
+    var paused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    // 轮询：暂停时只同步采集开关状态，不刷新正文（用户正在看历史）
+    LaunchedEffect(paused) {
         while (true) {
             collectionOn = AppLogger.enabled
-            rawText = if (collectionOn) AppLogger.getLogs() else ""
-            // 内存限制「严格」档把刷新从 2s 放慢到 5s
+            if (!paused && collectionOn) rawText = AppLogger.getLogs()
             delay(RuntimeTuning.logsRefreshMs)
         }
     }
 
-    val entries = remember(rawText) { LogEntry.parse(rawText) }
+    // 解析（后台线程）
+    val entries by produceState(initialValue = emptyList<LogEntry>(), rawText) {
+        value = if (rawText.isEmpty()) emptyList()
+        else withContext(Dispatchers.Default) { LogEntry.parse(rawText) }
+    }
 
     var query by remember { mutableStateOf("") }
     var activeLevels by remember {
         mutableStateOf(setOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARN, LogLevel.ERROR))
     }
-    var autoScroll by remember { mutableStateOf(true) }
     var showDiagOnly by remember { mutableStateOf(false) }
+    var autoScroll by remember { mutableStateOf(true) }
+    var expandedIndex by remember { mutableStateOf<Int?>(null) }
 
-    val filtered = remember(entries, query, activeLevels, showDiagOnly) {
-        entries.filter { e ->
-            e.level in activeLevels &&
-                (!showDiagOnly || e.diagCategory != null) &&
-                (query.isBlank() || e.raw.contains(query, ignoreCase = true))
+    // 筛选（后台线程）
+    val filtered by produceState(initialValue = entries, entries, query, activeLevels, showDiagOnly) {
+        value = withContext(Dispatchers.Default) {
+            entries.filter { e ->
+                e.level in activeLevels &&
+                    (!showDiagOnly || e.diagCategory != null) &&
+                    (query.isBlank() || e.raw.contains(query, ignoreCase = true))
+            }
         }
     }
 
-    // 诊断摘要：只统计真实出现过的分类，没出现就不显示
+    // 等级计数（INFO / WARN / ERROR 数量统计）
+    val levelCounts = remember(entries) { entries.groupingBy { it.level }.eachCount() }
+
+    // 诊断摘要：只统计真实出现过的分类
     val diagCounts: Map<DiagCategory, Int> = remember(entries) {
         entries.mapNotNull { it.diagCategory }.groupingBy { it }.eachCount()
     }
     val problemCount = remember(entries) {
         entries.count { it.diagCategory?.isProblemCategory() == true }
+    }
+
+    // 列表状态 + 是否在底部（derivedStateOf 让滚动不触发整页重组）
+    val listState = rememberLazyListState()
+    val isAtBottom by remember { derivedStateOf { !listState.canScrollForward } }
+
+    // 新日志提示：不在底部时累计「上次看到之后新增多少条」
+    var seenCount by remember { mutableIntStateOf(0) }
+    val pendingNew = (filtered.size - seenCount).coerceAtLeast(0)
+
+    // 自动跟随：只在底部、且开关打开时滚动
+    LaunchedEffect(filtered.size, autoScroll) {
+        if (autoScroll && !listState.canScrollForward && filtered.isNotEmpty()) {
+            listState.scrollToItem(filtered.lastIndex)
+        }
+    }
+    // 在底部时把「已看到」同步到最新
+    LaunchedEffect(isAtBottom, filtered.size) {
+        if (isAtBottom) seenCount = filtered.size
     }
 
     // 导出走 SAF：不需要存储权限，API 23 可用
@@ -121,213 +185,367 @@ internal fun LogsTab(langZh: Boolean) {
         }
     }
 
-    val scroll = rememberScrollState()
-    LaunchedEffect(filtered.size, autoScroll) {
-        if (autoScroll) scroll.animateScrollTo(scroll.maxValue)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .verticalScroll(scroll)
-            .padding(bottom = liquidGlassNavBarBottomPadding()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // 标题
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Text(
-                T("运行日志", "Runtime Logs", langZh),
-                color = colors.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (collectionOn) colors.statusGood else colors.textTertiary)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (collectionOn) T("${entries.size} 条", "${entries.size} lines", langZh)
-                    else T("已关闭", "Off", langZh),
-                    color = colors.textTertiary, fontSize = 11.sp
-                )
-            }
-        }
-
-        if (!collectionOn) {
-            Box(
-                Modifier.fillMaxWidth().orbitGlassCard(radius = 12.dp).padding(16.dp)
-            ) {
-                Text(
-                    T(
-                        "日志收集已关闭，请到「设置 → 常规」开启",
-                        "Log collection is off — enable it in Settings → General",
-                        langZh
-                    ),
-                    color = colors.textTertiary, fontSize = 13.sp
-                )
-            }
-            Spacer(Modifier.height(80.dp))
-            return@Column
-        }
-
-        // 诊断摘要：仅在真的有诊断事件时出现
-        if (diagCounts.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().orbitGlassCard(radius = 12.dp).padding(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ── 顶部信息卡（玻璃：统计 / 搜索 / 筛选 / 操作）──
+            Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(radius = 14.dp).padding(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 标题 + 运行状态
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            !collectionOn -> colors.textTertiary
+                                            paused -> colors.statusWarn
+                                            else -> colors.statusGood
+                                        }
+                                    )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                T("运行日志", "Runtime Logs", langZh),
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Text(
-                            T("诊断摘要", "Diagnostics", langZh),
-                            color = colors.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            if (problemCount > 0) T("$problemCount 个问题", "$problemCount issues", langZh)
-                            else T("未发现异常", "No issues", langZh),
-                            color = if (problemCount > 0) colors.statusWarn else colors.statusGood,
+                            when {
+                                !collectionOn -> T("采集已关闭", "Collection off", langZh)
+                                paused -> T("已暂停", "Paused", langZh)
+                                else -> T("实时", "Live", langZh)
+                            },
+                            color = when {
+                                !collectionOn -> colors.textTertiary
+                                paused -> colors.statusWarn
+                                else -> colors.statusGood
+                            },
                             fontSize = 11.sp
                         )
                     }
-                    DiagCategory.entries
-                        .filter { diagCounts.containsKey(it) }
-                        .forEach { cat ->
-                            val count = diagCounts.getValue(cat)
-                            val problem = cat.isProblemCategory()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    if (langZh) cat.titleZh() else cat.titleEn(),
-                                    color = if (problem) colors.statusWarn else colors.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    "×$count",
-                                    color = if (problem) colors.statusWarn else colors.textTertiary,
-                                    fontSize = 12.sp
+
+                    if (!collectionOn) {
+                        Text(
+                            T(
+                                "日志收集已关闭，请到「设置 → 常规」开启",
+                                "Log collection is off — enable it in Settings → General",
+                                langZh
+                            ),
+                            color = colors.textTertiary, fontSize = 12.sp
+                        )
+                    } else {
+                        // 等级计数
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LevelBadge("INFO", levelCounts[LogLevel.INFO] ?: 0, colors.accent)
+                            LevelBadge("WARN", levelCounts[LogLevel.WARN] ?: 0, colors.statusWarn)
+                            LevelBadge("ERROR", levelCounts[LogLevel.ERROR] ?: 0, colors.statusBad)
+                            if (problemCount > 0) {
+                                LevelBadge(
+                                    if (langZh) "诊断" else "DIAG",
+                                    problemCount,
+                                    colors.statusWarn
                                 )
                             }
                         }
+
+                        // 搜索
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = {
+                                Text(
+                                    T("搜索标签或内容", "Search tag or message", langZh),
+                                    color = colors.textTertiary, fontSize = 12.sp
+                                )
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 12.sp, color = colors.textPrimary),
+                            shape = RoundedCornerShape(9.dp)
+                        )
+
+                        // 等级筛选
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LogLevel.entries.filter { it != LogLevel.UNKNOWN }.forEach { lv ->
+                                val on = lv in activeLevels
+                                FilterChip(
+                                    selected = on,
+                                    onClick = {
+                                        activeLevels = if (on) activeLevels - lv else activeLevels + lv
+                                    },
+                                    label = {
+                                        Text(
+                                            "${lv.letter} ${if (langZh) lv.labelZh else lv.labelEn}",
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colors.accentContainer,
+                                        selectedLabelColor = colors.accent
+                                    )
+                                )
+                            }
+                            FilterChip(
+                                selected = showDiagOnly,
+                                onClick = { showDiagOnly = !showDiagOnly },
+                                label = { Text(T("仅诊断", "Diag only", langZh), fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colors.accentContainer,
+                                    selectedLabelColor = colors.accent
+                                )
+                            )
+                        }
+
+                        // 操作行：暂停 / 跟随 / 复制 / 导出 / 清空
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { paused = !paused }) {
+                                Text(
+                                    if (paused) T("继续", "Resume", langZh) else T("暂停", "Pause", langZh),
+                                    fontSize = 12.sp,
+                                    color = if (paused) colors.statusWarn else colors.accent
+                                )
+                            }
+                            TextButton(onClick = { autoScroll = !autoScroll }) {
+                                Text(
+                                    if (autoScroll) T("跟随开", "Follow on", langZh)
+                                    else T("跟随关", "Follow off", langZh),
+                                    fontSize = 12.sp,
+                                    color = if (autoScroll) colors.accent else colors.textTertiary
+                                )
+                            }
+                            TextButton(onClick = {
+                                clipboard.setText(
+                                    AnnotatedString(filtered.joinToString("\n") { it.raw })
+                                )
+                            }) {
+                                Text(T("复制", "Copy", langZh), fontSize = 12.sp, color = colors.accent)
+                            }
+                            TextButton(onClick = { exportLauncher.launch("orbit-logs.txt") }) {
+                                Text(T("导出", "Export", langZh), fontSize = 12.sp, color = colors.accent)
+                            }
+                            TextButton(onClick = {
+                                AppLogger.clear(); rawText = ""; seenCount = 0
+                            }) {
+                                Text(T("清空", "Clear", langZh), fontSize = 12.sp, color = colors.statusBad)
+                            }
+                        }
+
+                        // 诊断摘要（仅在真有诊断事件时出现）
+                        if (diagCounts.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DiagCategory.entries
+                                    .filter { diagCounts.containsKey(it) }
+                                    .forEach { cat ->
+                                        val count = diagCounts.getValue(cat)
+                                        val problem = cat.isProblemCategory()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                if (langZh) cat.titleZh() else cat.titleEn(),
+                                                color = if (problem) colors.statusWarn
+                                                else colors.textSecondary,
+                                                fontSize = 11.sp
+                                            )
+                                            Text(
+                                                "×$count",
+                                                color = if (problem) colors.statusWarn
+                                                else colors.textTertiary,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // ── 日志列表（LazyColumn，实色背景，不加玻璃）──
+            val listModifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceDim)
+
+            if (!collectionOn || filtered.isEmpty()) {
+                Box(modifier = listModifier, contentAlignment = Alignment.Center) {
+                    Text(
+                        when {
+                            !collectionOn -> T("日志采集已关闭", "Collection is off", langZh)
+                            entries.isEmpty() -> T("暂无日志", "No logs yet", langZh)
+                            else -> T("没有符合条件的日志", "No matching logs", langZh)
+                        },
+                        color = colors.textTertiary, fontSize = 13.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = listModifier,
+                    contentPadding = PaddingValues(
+                        start = 8.dp,
+                        end = 8.dp,
+                        top = 6.dp,
+                        bottom = liquidGlassNavBarBottomPadding()
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    itemsIndexed(
+                        items = filtered,
+                        key = { index, entry -> "${entry.raw.hashCode()}-$index" }
+                    ) { index, entry ->
+                        LogRow(
+                            entry = entry,
+                            expanded = expandedIndex == index,
+                            langZh = langZh,
+                            colors = colors,
+                            onClick = {
+                                expandedIndex = if (expandedIndex == index) null else index
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        // 搜索
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = {
+        // ── 新日志浮标：不在底部时出现，点击跳到底部 ──
+        if (pendingNew > 0 && !isAtBottom && filtered.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = liquidGlassNavBarBottomPadding() + 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.accent)
+                    .clickable {
+                        seenCount = filtered.size
+                        scope.launch {
+                            listState.animateScrollToItem(filtered.lastIndex)
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
                 Text(
-                    T("搜索标签或内容", "Search tag or message", langZh),
-                    color = colors.textTertiary, fontSize = 13.sp
-                )
-            },
-            singleLine = true,
-            textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
-            shape = RoundedCornerShape(10.dp)
-        )
-
-        // 等级筛选
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            LogLevel.entries.filter { it != LogLevel.UNKNOWN }.forEach { lv ->
-                val on = lv in activeLevels
-                FilterChip(
-                    selected = on,
-                    onClick = { activeLevels = if (on) activeLevels - lv else activeLevels + lv },
-                    label = {
-                        Text(
-                            "${lv.letter} ${if (langZh) lv.labelZh else lv.labelEn}",
-                            fontSize = 11.sp
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.accentContainer,
-                        selectedLabelColor = colors.accent
-                    )
-                )
-            }
-            FilterChip(
-                selected = showDiagOnly,
-                onClick = { showDiagOnly = !showDiagOnly },
-                label = { Text(T("仅诊断", "Diag only", langZh), fontSize = 11.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.accentContainer,
-                    selectedLabelColor = colors.accent
-                )
-            )
-        }
-
-        // 操作行
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = {
-                clipboard.setText(AnnotatedString(filtered.joinToString("\n") { it.raw }))
-            }) {
-                Text(T("复制", "Copy", langZh), fontSize = 12.sp, color = colors.accent)
-            }
-            TextButton(onClick = { exportLauncher.launch("orbit-logs.txt") }) {
-                Text(T("导出", "Export", langZh), fontSize = 12.sp, color = colors.accent)
-            }
-            TextButton(onClick = { autoScroll = !autoScroll }) {
-                Text(
-                    if (autoScroll) T("自动滚动 开", "Auto-scroll on", langZh)
-                    else T("自动滚动 关", "Auto-scroll off", langZh),
+                    T("↓ $pendingNew 条新日志", "↓ $pendingNew new", langZh),
+                    color = Color.White,
                     fontSize = 12.sp,
-                    color = if (autoScroll) colors.accent else colors.textTertiary
-                )
-            }
-            TextButton(onClick = { AppLogger.clear(); rawText = "" }) {
-                Text(T("清空", "Clear", langZh), fontSize = 12.sp, color = colors.statusBad)
-            }
-        }
-
-        // 日志正文
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .orbitGlassCard(radius = 12.dp)
-                .padding(12.dp)
-        ) {
-            when {
-                entries.isEmpty() -> Text(
-                    T("暂无日志", "No logs yet", langZh),
-                    color = colors.textTertiary, fontSize = 13.sp
-                )
-                filtered.isEmpty() -> Text(
-                    T("没有符合条件的日志", "No matching logs", langZh),
-                    color = colors.textTertiary, fontSize = 13.sp
-                )
-                else -> Text(
-                    text = filtered.joinToString("\n") { it.raw },
-                    color = colors.textSecondary,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
-
-        Spacer(Modifier.height(80.dp))
     }
 }
+
+/** 单条日志：时间 / 等级 / 来源 + 内容（超长折叠，点击展开）。 */
+@Composable
+private fun LogRow(
+    entry: LogEntry,
+    expanded: Boolean,
+    langZh: Boolean,
+    colors: AppColors,
+    onClick: () -> Unit
+) {
+    val levelColor = when (entry.level) {
+        LogLevel.ERROR -> colors.statusBad
+        LogLevel.WARN -> colors.statusWarn
+        LogLevel.INFO -> colors.accent
+        else -> colors.textTertiary
+    }
+    val truncated = entry.message.length > COLLAPSED_CHARS
+    val body = if (expanded || !truncated) entry.message else entry.message.take(COLLAPSED_CHARS) + "…"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (expanded) colors.surface else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                entry.time.ifBlank { "--:--:--" },
+                color = colors.textTertiary,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                entry.level.letter,
+                color = levelColor,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            if (entry.tag.isNotBlank()) {
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    entry.tag,
+                    color = colors.textSecondary,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+        }
+        Text(
+            body,
+            color = if (entry.level == LogLevel.ERROR) colors.statusBad else colors.textSecondary,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        if (!expanded && truncated) {
+            Text(
+                T("展开", "Expand", langZh),
+                color = colors.accent,
+                fontSize = 9.sp
+            )
+        }
+    }
+}
+
+/** 等级计数徽标。 */
+@Composable
+private fun LevelBadge(label: String, count: Int, color: Color) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = color, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(4.dp))
+        Text("$count", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** 折叠态下单条日志的最大字符数（异常堆栈很容易超）。 */
+private const val COLLAPSED_CHARS = 160

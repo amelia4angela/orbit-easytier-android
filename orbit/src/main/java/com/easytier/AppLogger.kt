@@ -102,6 +102,17 @@ object AppLogger {
         return sw.toString()
     }
 
+    /**
+     * 写入一条日志。
+     *
+     * **必须 @Synchronized**：`d/i/w/e` 会被网络线程、VPN 服务、JNI 回调等多线程调用，
+     * 而 `buffer` 是普通的 `ArrayDeque`（非线程安全）。此前只有读侧
+     * （[getLogs] / [trim] / [recent] / [clear]）加了锁、**唯一的写侧没加**，
+     * 并发写入会破坏环形数组内部结构 —— 表现为日志错乱，且后续 `recent()` 遍历
+     * 成本异常升高（长时间运行后越来越慢）。
+     * 顺带修掉 `dateFormat`（SimpleDateFormat 非线程安全）的并发格式化风险。
+     */
+    @Synchronized
     private fun append(level: String, tag: String, msg: String) {
         val now = System.currentTimeMillis()
         val time = dateFormat.format(Date(now))

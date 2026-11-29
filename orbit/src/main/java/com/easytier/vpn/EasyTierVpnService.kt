@@ -5,10 +5,31 @@ import android.net.VpnService
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import com.easytier.AppLogger
 import com.easytier.NotificationHelper
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
+import com.easytier.net.NetworkLifecycleManager
+
+/**
+ * `builder.establish()` 的失败原因 —— 跨组件可见的可观测点（第四批）。
+ *
+ * 为什么需要它：其他 VPN（Clash TUN / Chrome 内建 VPN 之类）占着 VpnService 时
+ * `establish()` 会返回 null，但 `VpnService.prepare()` 依然返回 null（系统认为我们有授权）。
+ * 旧代码只打一行日志就 `return START_NOT_STICKY`，失败信息没有传出去，状态机只能干等
+ * `TUN_ESTABLISH_TIMEOUT_MS`(10s) 超时并反复重试 —— 用户看到的就是永久「正在启动」。
+ */
+enum class TunEstablishError {
+    /** 从没失败过 / 上一次 establish 成功。 */
+    NONE,
+    /** `establish()` 返回 null：被其他 VPN 占用，或系统拒绝建立接口。 */
+    ESTABLISH_NULL,
+    /** 失败同时 `VpnService.prepare()` 不为 null：授权丢了，需要重新授权。 */
+    PERMISSION_MISSING,
+    /** onStartCommand 抛异常（参数非法等）。 */
+    UNKNOWN
+}
 
 /**
  * EasyTier VPN Service — exactly matching v66 working APK architecture.
@@ -35,6 +56,34 @@ class EasyTierVpnService : VpnService() {
         @Volatile var serviceStartedAt: Long = 0L
         /** Language flag — set by MainActivity before starting the service */
         @Volatile var langZh: Boolean = true
+
+        // ── 第三批追加的静态可观测点（不改动任何 TUN 参数）──
+        /** `builder.establish()` 是否成功过。onRevoke / onDestroy 复位。 */
+        @Volatile
+        var lastEstablished: Boolean = false
+
+        /** `establish()` 成功那一刻绑定的 `addr/len`；未建立时为 null。 */
+        @Volatile
+        var establishedIpv4: String? = null
+
+        /**
+         * TUN 真的建起来了？**状态机判定 Connected 的唯一依据**。
+         * service 实例已销毁（`self == null`）时必然为 false —— 即使标志没来得及复位，
+         * 也不允许把「服务已经没了」当成隧道还在。
+         */
+        fun isTunUp(): Boolean = lastEstablished && self != null
+
+        // ── 第四批追加：establish() 失败原因的静态可观测点（不改动任何 TUN 参数）──
+        /**
+         * 最近一次 `establish()` 的结果。**只有 establish 成功才会清成 [TunEstablishError.NONE]**，
+         * `onDestroy` / `onRevoke` 刻意不清 —— 状态机要读到「上一次到底为什么失败」。
+         */
+        @Volatile
+        var lastEstablishError: TunEstablishError = TunEstablishError.NONE
+
+        /** 上面那个失败发生的时刻（`SystemClock.elapsedRealtime()`），调用方用它判断是不是「本次调用产生的」。 */
+        @Volatile
+        var lastEstablishErrorAt: Long = 0L
     }
 
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
@@ -52,6 +101,9 @@ class EasyTierVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         self = this
+        // 追加（原有顺序不变）：service 自己保证 EasyTierManager 单例存在 ——
+        // 进程被系统重建、Activity 从未创建过时，仍能安全地调 getInstance()。
+        runCatching { EasyTierManager.init(this) }
         notificationHelper = NotificationHelper(this)
         notificationHelper?.createChannels()
         AppLogger.d(TAG, "Service created")
@@ -91,12 +143,26 @@ class EasyTierVpnService : VpnService() {
 
             vpnInterface = builder.establish()
             if (vpnInterface == null) {
-                AppLogger.e(TAG, "VPN establish returned null")
+                // 第四批：把失败原因留在静态字段上（TUN 参数一行未改），
+                // 由 EasyTierManager.ensureTunEstablished() 立刻读走 → 状态机不再傻等 10s。
+                lastEstablishError = if (vpnPermissionLost()) {
+                    TunEstablishError.PERMISSION_MISSING
+                } else {
+                    TunEstablishError.ESTABLISH_NULL
+                }
+                lastEstablishErrorAt = SystemClock.elapsedRealtime()
+                AppLogger.e(TAG, "VPN establish returned null (error=$lastEstablishError)")
                 return START_NOT_STICKY
             }
 
             val fd = vpnInterface!!.fd
             AppLogger.i(TAG, "setTunFd name=$name fd=$fd")
+            // 追加（不改参数）：establish() 成功即证明 TUN 真的建起来了，供状态机判定 Connected
+            lastEstablished = true
+            establishedIpv4 = ipv4Address
+            // 第四批：**只有成功才清错误**，让「上一次失败原因」能被状态机读到
+            lastEstablishError = TunEstablishError.NONE
+            AppLogger.i(TAG, "TUN established: $ipv4Address")
             val result = EasyTierJNI.setTunFd(name, fd)
             if (result == 0) {
                 AppLogger.i(TAG, "TUN fd set: fd=$fd")
@@ -122,12 +188,30 @@ class EasyTierVpnService : VpnService() {
 
         } catch (t: Throwable) {
             AppLogger.e(TAG, "onStartCommand exception", t)
+            // 第四批：异常同样是「establish 失败」，必须让状态机看见
+            lastEstablishError = TunEstablishError.UNKNOWN
+            lastEstablishErrorAt = SystemClock.elapsedRealtime()
         }
         return START_STICKY
     }
 
+    /**
+     * establish() 失败时做一次只读复核：`prepare()` 不为 null 说明是**授权丢了**，
+     * 否则是「被占用 / 系统拒绝」（Clash TUN 这类场景下 prepare() 通常仍返回 null）。
+     */
+    private fun vpnPermissionLost(): Boolean = try {
+        VpnService.prepare(this) != null
+    } catch (t: Throwable) {
+        AppLogger.w(TAG, "prepare() probe failed: ${t.message}")
+        false
+    }
+
     override fun onDestroy() {
         AppLogger.d(TAG, "onDestroy")
+        // 追加（原有行为不变）：TUN 已随 service 一起没了。
+        // 第四批：这里**刻意不清 lastEstablishError** —— 状态机要靠它解释「为什么没连上」。
+        lastEstablished = false
+        establishedIpv4 = null
         // Stop notification updates
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         // Cancel the notification so nothing lingers in the shade after disconnect
@@ -140,6 +224,10 @@ class EasyTierVpnService : VpnService() {
 
     override fun onRevoke() {
         AppLogger.d(TAG, "onRevoke: closing fd")
+        // 追加（原有行为不变）：fd 已关闭，TUN 不再算「起来了」。
+        // 第四批：同 onDestroy —— 不清 lastEstablishError，保留最后一次失败原因。
+        lastEstablished = false
+        establishedIpv4 = null
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         notificationHelper?.cancel()
         try { vpnInterface?.close() } catch (_: Exception) { }
@@ -151,6 +239,12 @@ class EasyTierVpnService : VpnService() {
         // so notifyExternalRevoke() won't trigger the interrupted callback.
         try {
             EasyTierManager.getInstance().notifyExternalRevoke()
+        } catch (_: Exception) { }
+
+        // 追加（不改变上面的原有行为）：让统一状态机知道隧道被外部接管。
+        // 用户主动 stop() 时状态已是 Stopping/Stopped，状态机内部会忽略。
+        try {
+            NetworkLifecycleManager.getInstance(this).onVpnRevoked()
         } catch (_: Exception) { }
 
         super.onRevoke()

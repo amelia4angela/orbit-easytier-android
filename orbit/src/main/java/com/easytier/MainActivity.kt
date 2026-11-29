@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,6 +45,9 @@ import com.easytier.AppLogger
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
 import com.easytier.jni.ipv4IntToString
+import com.easytier.net.NetState
+import com.easytier.net.NetworkLifecycleManager
+import com.easytier.net.toUiLabel
 import com.easytier.vpn.EasyTierVpnService
 import com.easytier.ui.*
 import com.easytier.ui.glass.GlassMotion
@@ -104,6 +108,11 @@ class MainActivity : ComponentActivity() {
     private var isRunning = false
     // manager is now a singleton — manager field removed (后台保活)
     private var daemonLostSince: Long = 0
+    /** 最近一次启动是否无 TUN 模式 —— 状态机回调区分 RUNNING / NO_TUN 用 */
+    private var activeNoTun = false
+    /** 网络生命周期统一入口（串行 + 超时 + 状态机，JNI 全在 IO 协程里跑） */
+    private val netLifecycle: NetworkLifecycleManager
+        get() = NetworkLifecycleManager.getInstance(this)
     private var startedAt by mutableStateOf(0L)
     private var peerStatsTime: Long = 0
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -190,6 +199,8 @@ class MainActivity : ComponentActivity() {
 
         // Initialize singleton manager — survives activity destroy (后台保活)
         EasyTierManager.init(this)
+        // 订阅统一状态机（UI 只做「状态 → updateConnectionState」）
+        observeNetState()
 
         migrateOldConfigs()
         restoreState()
@@ -200,31 +211,29 @@ class MainActivity : ComponentActivity() {
         ) { result ->
             if (result.resultCode == RESULT_OK) {
                 AppLogger.i("MainActivity", "VPN permission granted (launcher)")
-                val mgr = EasyTierManager.getInstance()
-                val status = mgr.getStatus()
-                val ip = status.currentIpv4
-                val cidrs = status.currentProxyCidrs
+                vpnPermissionDialogPending = false
+                EasyTierVpnService.langZh = this@MainActivity.langZh
+                // 第三批：**不再由这里启动 VpnService**。建 TUN 是
+                // NetworkLifecycleManager 的职责；这里只通知它「授权已给」，
+                // 核心若还活着，下一轮监控（≤2s）会自动把 TUN 建起来。
+                netLifecycle.onVpnPermissionGranted()
+                startPolling()
+                val ip = EasyTierManager.getInstance().getStatus().currentIpv4
                 if (ip != null) {
-                    EasyTierVpnService.langZh = this@MainActivity.langZh
-                    mgr.restartVpnService(ip, cidrs)
-                    startPolling()
                     updateConnectionState(
                         ConnectionStatus.RUNNING,
-                        subLabel = tr("运行中", "Running")
-                    )
-                    notificationHelper?.showEventNotification(
-                        tr("Orbit 已连接", "Orbit Connected"),
-                        tr("IPv4: $ip | 正在运行", "IPv4: $ip | Running")
+                        subLabel = tr("正在建立 VPN 接口…", "Establishing VPN interface…")
                     )
                 }
             } else {
                 AppLogger.w("MainActivity", "VPN permission denied (launcher)")
+                vpnPermissionDialogPending = false
                 updateConnectionState(ConnectionStatus.ERROR,
                     subLabel = tr("VPN 权限被拒绝", "VPN permission denied"))
                 isRunning = false
                 getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
                     .putBoolean("is_running", false).apply()
-                EasyTierManager.getInstance().stop()
+                lifecycleScope.launch { netLifecycle.stop() }   // 停止同样走 IO 协程
                 notificationHelper?.showEventNotification(
                     tr("Orbit 启动失败", "Orbit Failed"),
                     tr("VPN 权限被拒绝", "VPN permission denied")
@@ -1111,67 +1120,21 @@ class MainActivity : ComponentActivity() {
             // Request battery optimization exemption for background keep-alive（后台保活）
             requestBatteryOptimizationExemption()
 
-            // Stop if already running (singleton handles idempotency internally)
-            if (EasyTierManager.isRunning) {
-                EasyTierManager.getInstance().stop()
-            }
-
             val config = TomlUtils.buildToml(configState)
             val noTun = configState.noTun
+            val startInstanceName = configState.instanceName.ifEmpty { "default" }
+            val dnsServer = configState.dnsServer.takeIf { configState.dnsEnabled }
+            activeNoTun = noTun
 
-            val mgr = EasyTierManager.getInstance()
-            // Set up callbacks — these fire on the monitor thread, post to UI thread
-            mgr.onNetworkChanged = { ip, cidrs ->
+            val lcm = netLifecycle
+            // 第三批：VIP 就绪回调**只用于 UI**（刷新持久通知里的 IP）。
+            // 不再在这里调 `VpnService.prepare` / 拉起 VpnService —— 建 TUN 是
+            // NetworkLifecycleManager 的职责，Activity 有没有创建过都不影响隧道建立。
+            // 缺授权时状态机会置 WaitingVpnPermission，由 onNetState 去弹系统授权框。
+            lcm.onVipReady = { ip, _ ->
                 runOnUiThread {
-                    if (!noTun) {
-                        val vpnIntent = VpnService.prepare(this@MainActivity)
-                        if (vpnIntent != null) {
-                            AppLogger.i("MainActivity", "Requesting VPN permission…")
-                            vpnPermissionLauncher.launch(vpnIntent)
-                        } else {
-                            EasyTierVpnService.langZh = this@MainActivity.langZh
-                            mgr.restartVpnService(ip, cidrs)
-                            startPolling()
-                            updateConnectionState(
-                                ConnectionStatus.RUNNING,
-                                subLabel = tr("运行中", "Running")
-                            )
-                            notificationHelper?.showEventNotification(
-                                tr("Orbit 已连接", "Orbit Connected"),
-                                tr("IPv4: $ip | 正在运行", "IPv4: $ip | Running")
-                            )
-                        }
-                    } else {
-                        updateConnectionState(ConnectionStatus.NO_TUN,
-                            subLabel = tr("运行中（无 TUN）", "Running (no TUN)"))
-                    }
-                }
-            }
-            mgr.onStatusUpdate = { status ->
-                runOnUiThread {
-                    updateConnectionState(connectionState.status, subLabel = status)
-                }
-            }
-            mgr.onStopped = {
-                runOnUiThread {
-                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                        .putBoolean("is_running", false).apply()
-                    this@MainActivity.isRunning = false
-                    myNodeItem = null
-                    peerItems = emptyList()
-                    stopPolling()
-                    updateConnectionState(ConnectionStatus.STOPPED)
-                }
-            }
-            mgr.onVpnRevoked = {
-                runOnUiThread {
-                    AppLogger.w("MainActivity", "VPN externally revoked by another app")
-                    this@MainActivity.isRunning = true
-                    stopPolling()
-                    updateConnectionState(
-                        ConnectionStatus.REVOKED,
-                        subLabel = tr("VPN 被其他应用中断", "Interrupted by another VPN app")
-                    )
+                    EasyTierVpnService.langZh = this@MainActivity.langZh
+                    EasyTierVpnService.self?.updateIp(ip)
                 }
             }
 
@@ -1185,8 +1148,27 @@ class MainActivity : ComponentActivity() {
                 subLabel = if (noTun) tr("运行中（无 TUN）", "Running (no TUN)")
                     else tr("正在启动…", "Starting…"))
 
-            val startInstanceName = configState.instanceName.ifEmpty { "default" }
-            mgr.start(startInstanceName, config, noTun, configState.dnsServer.takeIf { configState.dnsEnabled })
+            // B1 修复：JNI 启动不再在主线程同步执行 —— 交给 NetworkLifecycleManager 的
+            // IO 协程（串行化 + 20s 超时 + 代数防覆盖）；这里只等结果并给失败反馈。
+            lifecycleScope.launch {
+                if (EasyTierManager.isRunning) lcm.stop()   // 旧实例先停（同样在 IO，不再阻塞主线程）
+                val result = lcm.start(startInstanceName, config, noTun, dnsServer)
+                val err = result.exceptionOrNull()
+                if (err != null) {
+                    if (err is CancellationException) return@launch
+                    val reason = err.message ?: err.javaClass.simpleName
+                    AppLogger.e("MainActivity", "Start failed: $reason", err)
+                    isRunning = false
+                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
+                        .putBoolean("is_running", false).apply()
+                    // 超时/异常必须有明确 UI 反馈，不能静默
+                    updateConnectionState(ConnectionStatus.ERROR,
+                        subLabel = tr("启动失败: $reason", "Start failed: $reason"))
+                    Toast.makeText(this@MainActivity,
+                        tr("启动失败: $reason", "Start failed: $reason"),
+                        Toast.LENGTH_LONG).show()
+                }
+            }
         } catch (t: Throwable) {
             updateConnectionState(ConnectionStatus.ERROR,
                 subLabel = tr("错误: ${t.message}", "Error: ${t.message}"))
@@ -1203,7 +1185,9 @@ class MainActivity : ComponentActivity() {
         AppLogger.i("MainActivity", "--- stopEasyTier ---")
         isRunning = false
         mainHandler.removeCallbacksAndMessages(null)
-        EasyTierManager.getInstance().stop()
+        // B1 同源修复：停止流程（关 fd + 停 VpnService + stopAllInstances）也搬到 IO 协程，
+        // 主线程不再同步等 native 释放
+        lifecycleScope.launch { netLifecycle.stop() }
         getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
             .putBoolean("is_running", false).apply()
         myNodeItem = null
@@ -1213,6 +1197,148 @@ class MainActivity : ComponentActivity() {
             tr("Orbit 已断开", "Orbit Disconnected"),
             tr("VPN 服务已停止", "VPN service stopped")
         )
+    }
+
+    // ═══════════════════════════════════════════════
+    //  Unified network state → UI
+    // ═══════════════════════════════════════════════
+
+    /** 系统 VPN 授权框是否正在显示 —— 防止状态机重复置位时连弹多个对话框。 */
+    private var vpnPermissionDialogPending = false
+
+    /**
+     * 弹系统 VPN 授权框（Activity 唯一还保留的「VPN 动作」，因为对话框只能由界面启动）。
+     *
+     * **建 TUN 不在这里**：授权回来后调 [NetworkLifecycleManager.onVpnPermissionGranted]，
+     * 由状态机自己（重新）调 `ensureTunEstablished()`。
+     */
+    private fun requestVpnPermissionIfNeeded() {
+        if (vpnPermissionDialogPending || activeNoTun) return
+        if (!::vpnPermissionLauncher.isInitialized) return
+        val intent = try {
+            VpnService.prepare(this)
+        } catch (t: Throwable) {
+            AppLogger.w("MainActivity", "VpnService.prepare failed: ${t.message}")
+            null
+        }
+        if (intent == null) {
+            // 其实已经有授权（别的路径给过了）→ 通知状态机立刻重试建 TUN
+            netLifecycle.onVpnPermissionGranted()
+            return
+        }
+        vpnPermissionDialogPending = true
+        AppLogger.i("MainActivity", "Requesting VPN permission…")
+        vpnPermissionLauncher.launch(intent)
+    }
+
+    /** 订阅 NetworkLifecycleManager 的状态流（Activity 存活期间有效）。 */
+    private fun observeNetState() {
+        lifecycleScope.launch {
+            netLifecycle.state.collect { s -> onNetState(s) }
+        }
+    }
+
+    /**
+     * 状态机 → UI。UI 只做映射，不做任何 JNI / 阻塞操作。
+     * 失败与超时的 Toast 由 startEasyTier 的协程统一处理（这里不重复弹）。
+     */
+    private fun onNetState(s: NetState) {
+        when (s) {
+            is NetState.Idle -> Unit
+            is NetState.Stopping -> if (isRunning) updateConnectionState(
+                ConnectionStatus.STARTING,
+                subLabel = s.toUiLabel(langZh)
+            )
+            is NetState.Stopped -> {
+                if (isRunning) {
+                    // 状态机侧停止（不是本 Activity 点停止按钮触发的）→ 收尾
+                    isRunning = false
+                    myNodeItem = null
+                    peerItems = emptyList()
+                    stopPolling()
+                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
+                        .putBoolean("is_running", false).apply()
+                }
+                // 终态一律落到「已停止」，避免「正在停止…」卡在界面上
+                updateConnectionState(ConnectionStatus.STOPPED)
+            }
+            is NetState.Connected -> {
+                isRunning = true
+                if (activeNoTun) {
+                    updateConnectionState(ConnectionStatus.NO_TUN,
+                        subLabel = tr("运行中（无 TUN）", "Running (no TUN)"))
+                } else {
+                    startPolling()
+                    updateConnectionState(ConnectionStatus.RUNNING,
+                        subLabel = tr("运行中", "Running"))
+                    // 第三批：这条通知的触发点从「VIP 就绪」移到「TUN 真建好」——
+                    // 以前 VIP 一到就报「已连接」，实际 TUN 可能还没建（甚至永远没建）。
+                    notificationHelper?.showEventNotification(
+                        tr("Orbit 已连接", "Orbit Connected"),
+                        tr("IPv4: ${s.ipv4} | 正在运行", "IPv4: ${s.ipv4} | Running")
+                    )
+                }
+            }
+            is NetState.VpnConflict -> {
+                AppLogger.w("MainActivity", "VPN conflict: another VPN holds VpnService (establish failed)")
+                isRunning = true
+                stopPolling()
+                val reason = s.toUiLabel(langZh)
+                updateConnectionState(
+                    ConnectionStatus.REVOKED,
+                    subLabel = reason
+                )
+                // 第四批：冲突现在也可能来自「establish() 失败」而不是系统 onRevoke，
+                // 卡片状态位只显示「已中断」，所以原因必须再用 Toast 明确说一次
+                // （`ConnectionButton.subLabel` 那条渲染路径当前无调用点）。
+                Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
+            }
+            // 断线自动恢复：按钮仍是「停止 VPN」，子标签说明正在第几次重试
+            is NetState.Reconnecting -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+            }
+            is NetState.WaitingNetwork -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+            }
+            is NetState.WaitingVpnPermission -> {
+                isRunning = true
+                updateConnectionState(
+                    ConnectionStatus.STARTING,
+                    subLabel = s.toUiLabel(langZh)
+                )
+                // 系统授权框只能由 Activity 弹：状态机只负责「说它需要授权」。
+                requestVpnPermissionIfNeeded()
+            }
+            // 自动重连次数用尽 / 核心起不来 → 回到「可再次启动」的终态
+            is NetState.CoreFailed -> {
+                isRunning = false
+                stopPolling()
+                myNodeItem = null
+                peerItems = emptyList()
+                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
+                    .putBoolean("is_running", false).apply()
+                val reason = s.toUiLabel(langZh)
+                updateConnectionState(
+                    ConnectionStatus.ERROR,
+                    subLabel = reason
+                )
+                // 第四批：establish 失败（非 VPN 占用）也走这里，原因要能看见
+                Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
+            }
+            // 其余（检测网络 / 启动核心 / 连接中 / 超时…）：只刷子标签，按钮仍是「停止 VPN」
+            else -> updateConnectionState(
+                ConnectionStatus.STARTING,
+                subLabel = s.toUiLabel(langZh)
+            )
+        }
     }
 
     private var pollingJob: kotlinx.coroutines.Job? = null
@@ -1260,7 +1386,18 @@ class MainActivity : ComponentActivity() {
         appForeground = true
         // The QS tile can stop the tunnel while this activity is paused — resync on return
         // so the status card does not keep showing "Running" for a dead tunnel.
-        if (isRunning && !EasyTierManager.isRunning) {
+        // 启动还在半路（核心 JNI 未返回）时不能误判成「已停止」：那是异步启动的正常中间态。
+        val startingUp = when (netLifecycle.state.value) {
+            is NetState.CheckingNetwork,
+            is NetState.WaitingNetwork,
+            is NetState.CheckingVpn,
+            is NetState.WaitingVpnPermission,
+            is NetState.StartingCore,
+            is NetState.Connecting,
+            is NetState.EstablishingTun -> true
+            else -> false
+        }
+        if (isRunning && !startingUp && !EasyTierManager.isRunning) {
             isRunning = false
             stopPolling()
             myNodeItem = null

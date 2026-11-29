@@ -30,9 +30,9 @@ object AppLogger {
     private class Entry(val timestamp: Long, val text: String)
 
     @Volatile
-    private var _enabled = false
+    private var _enabled = true
 
-    /** 是否正在收集日志（默认关）。UI 可读此值决定是否提示「请在设置中开启」。 */
+    /** 是否正在收集日志（默认开 —— 出问题时用户才能导出诊断；容量上限 100 条 / 3 天，开销可忽略）。 */
     val enabled: Boolean get() = _enabled
 
     private val buffer = ArrayDeque<Entry>(DEFAULT_MAX_LINES)

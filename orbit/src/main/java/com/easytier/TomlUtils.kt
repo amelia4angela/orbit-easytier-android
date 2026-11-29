@@ -105,6 +105,16 @@ object TomlUtils {
             (0 until arr.length()).map { arr.getString(it) }
         } ?: emptyList()
 
+        // ── 本地 IP 兜底（关键）──
+        // 分享出来的配置经常是 `"ip":""` + `"dhcp":false`。这种组合下 EasyTier 核心拿不到
+        // virtual_ipv4（日志里是 null），TUN 就永远没有地址可配 → 界面卡在「正在启动」。
+        // 这里统一处理：没写 IP 就直接开 DHCP，让核心自己分配。
+        // 注意：这条兜底必须和 parseLenient() 里那条保持一致，否则「导入」和「加载配置」
+        // 两条路径的行为会不一样（之前就是只有导入那侧有兜底）。
+        val rawIp = j.optString("ip").trim()
+        val effIp = if (isIpv6Only(rawIp)) "" else rawIp
+        val effDhcp = if (effIp.isEmpty()) true else j.optBoolean("dhcp")
+
         // Structured nodes (new format)
         val parsed = mutableListOf<PeerNode>()
         j.optJSONArray("nodes")?.let { arr ->
@@ -149,11 +159,11 @@ object TomlUtils {
             secret = j.optString("secret"),
             server = j.optString("server"),
             port = j.optString("port"),
-            ipAddress = j.optString("ip"),
+            ipAddress = effIp,
             ipPrefix = j.optString("prefix").ifEmpty { "24" },
             instanceName = j.optString("instanceName"),
             hostname = j.optString("hostname"),
-            dhcp = j.optBoolean("dhcp"),
+            dhcp = effDhcp,
             disableIpv6 = j.optBoolean("disableIpv6"),
             noTun = j.optBoolean("noTun"),
             bindDevice = j.optString("bindDevice"),
@@ -259,6 +269,23 @@ object TomlUtils {
     /** `a, b ,c` → `[a, b, c]`（丢掉空项）。 */
     private fun splitList(v: String): List<String> =
         v.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    /**
+     * TOML 值的宽容清洗：导入别人的配置时，值经常夹带引号、行内注释、多余空格。
+     * - 行内注释只在「空白 + #」时才算（`secret = "a#b"` 里的 # 不会被砍）
+     * - 双引号 / 单引号统一剥离
+     */
+    private fun cleanTomlValue(raw: String): String {
+        var v = raw.trim()
+        val hashIdx = v.indexOf('#')
+        if (hashIdx > 0 && v[hashIdx - 1].isWhitespace()) v = v.substring(0, hashIdx).trim()
+        v = v.removeSurrounding("\"").removeSurrounding("'").trim()
+        return v
+    }
+
+    /** 纯 IPv6（含冒号且不含点）—— `ipv6 = "fd00::5/64"` 不该被当成 ipv4 填进 IP 栏。 */
+    private fun isIpv6Only(addr: String): Boolean =
+        addr.contains(':') && !addr.contains('.')
 
     /** 官方顶层 `socks5_proxy` 是 URL；UI 里填的是端口（如 1080）。 */
     private fun socks5ProxyUrl(v: String): String? {
@@ -491,7 +518,9 @@ object TomlUtils {
             if (eqIdx < 0) continue
             val key = trimmed.substring(0, eqIdx).trim()
             val rawValue = trimmed.substring(eqIdx + 1).trim()
-            val value = rawValue.removeSurrounding("\"").trim()
+            // 宽容清洗：先去行内注释（只有「空白 + #」才算注释，避免误伤 secret 里的 #），
+            // 再剥引号/单引号。导入别人的配置时最常见的坑就是 `ipv4 = "1.2.3.4/24" # 备注`。
+            val value = cleanTomlValue(rawValue)
 
             when {
                 section == "peer" && key == "uri" -> putPeerUri(j, value)
@@ -540,12 +569,26 @@ object TomlUtils {
         when (key) {
             "instance_name" -> j.put("instanceName", value)
             "hostname" -> j.put("hostname", value)
-            "ipv4" -> {
-                val slashIdx = value.indexOf('/')
-                if (slashIdx > 0) {
-                    j.put("ip", value.substring(0, slashIdx))
-                    j.put("prefix", value.substring(slashIdx + 1))
-                } else { j.put("ip", value) }
+            // IP 地址：宽容匹配多种键名（ipv4 / ip / ipv4_addr / address …）。
+            // 值也宽容：`1.2.3.4/24`、`1.2.3.4 /24`、`1.2.3.4`、多地址逗号/空格分隔取第一个、
+            // 前缀不是数字（例如残留注释）则回落到 24。
+            "ipv4", "ip", "ipv4_addr", "ipv4_address", "ip_address", "ipaddr", "address" -> {
+                val first = value.trim()
+                    .substringBefore(',')
+                    .substringBefore(' ')
+                    .substringBefore('\t')
+                    .trim()
+                if (first.isNotEmpty() && !isIpv6Only(first)) {
+                    val slashIdx = first.indexOf('/')
+                    if (slashIdx > 0) {
+                        j.put("ip", first.substring(0, slashIdx).trim())
+                        val p = first.substring(slashIdx + 1).trim().filter { it.isDigit() }
+                        j.put("prefix", p.ifEmpty { "24" })
+                    } else {
+                        j.put("ip", first)
+                        j.put("prefix", "24")
+                    }
+                }
             }
             "dhcp" -> j.put("dhcp", parseBool(rawValue))
             "network_name" -> j.put("networkName", value)
@@ -613,7 +656,7 @@ object TomlUtils {
 
     /** Parse a TOML boolean value string. */
     fun parseBool(s: String): Boolean =
-        s.trim().lowercase() in listOf("true", "yes", "1")
+        cleanTomlValue(s).lowercase() in listOf("true", "yes", "1", "on")
 
     // ═══════════════════════════════════════════════
     //  Lenient import — any text → ConfigState
@@ -689,7 +732,19 @@ object TomlUtils {
             warnings.add("有 ${scan.unknownLines} 行内容未识别，已忽略")
         if (cfg.nodes.isEmpty()) warnings.add("没有找到服务器节点")
 
-        return ImportResult(cfg, cfg.nodes.size, describeFields(cfg), warnings)
+        // 兜底：本地 IP 为空且没开 DHCP。
+        // 场景：别人分享的 JSON / 精简 TOML 里 `"ip":""` 或整个 ipv4 字段缺失——
+        // 这种情况核心启动时 TUN 没有地址，导入后用户在「本地 IP」栏看到空白，以为没识别成功。
+        // 处理：直接开启 DHCP，让核心自己分配地址（比硬塞一个固定 IP 更安全，不会和组网内其他设备撞）。
+        var finalCfg = cfg
+        if (finalCfg.ipAddress.isBlank() && !finalCfg.dhcp) {
+            finalCfg = finalCfg.copy(dhcp = true)
+            warnings.add("文件里没写本地 IP，已自动开启 DHCP（由 EasyTier 核心自动分配地址）")
+        } else if (finalCfg.ipAddress.isNotBlank() && finalCfg.ipPrefix.isBlank()) {
+            finalCfg = finalCfg.copy(ipPrefix = "24")
+        }
+
+        return ImportResult(finalCfg, finalCfg.nodes.size, describeFields(finalCfg), warnings)
     }
 
     private class ScanOut(val state: ConfigState, val unknownLines: Int)
@@ -738,7 +793,8 @@ object TomlUtils {
                     "network_secret", "networksecret", "secret", "password", "passwd", "network_key" -> {
                         cfg = cfg.copy(secret = value); consumed = true
                     }
-                    "ipv4", "ip", "ip_address", "ip_addr", "ipv4_addr", "tun_ip" -> {
+                    "ipv4", "ip", "ip_address", "ip_addr", "ipv4_addr", "ipv4_address",
+                    "tun_ip", "tun_address", "ipaddress", "ipaddr" -> {
                         cfg = applyIp(cfg, value, warnings); consumed = true
                     }
                     "ip_prefix", "ipv4_prefix", "prefix", "netmask", "subnet" -> {
@@ -1002,11 +1058,27 @@ object TomlUtils {
     }
 
     private fun applyIp(cfg: ConfigState, rawValue: String, warnings: MutableList<String>): ConfigState {
-        val v = rawValue.trim()
-        val ip = v.substringBefore('/').trim()
-        val prefix = if (v.contains('/')) v.substringAfter('/').trim().filter { it.isDigit() } else ""
-        if (!looksLikeIp(ip)) warnings.add("IP 字段格式可疑: $v")
-        return cfg.copy(ipAddress = ip, ipPrefix = prefix.ifEmpty { cfg.ipPrefix })
+        // 宽容解析（导入别人的配置时格式千奇百怪）：
+        //  - 多地址 `1.2.3.4/24,1.2.3.5/24` → 只取第一个
+        //  - `1.2.3.4 /24`、`1.2.3.4/ 24` 之类的空格 → 容忍
+        //  - 没写 /prefix → 用已有的 prefix，再没有就回落 24（不再留空）
+        //  - 纯 IPv6 落到这里 → 忽略，不污染 IPv4 栏
+        val first = rawValue.trim()
+            .substringBefore(',')
+            .substringBefore(' ')
+            .substringBefore('\t')
+            .trim()
+        if (first.isEmpty()) return cfg
+        if (first.contains(':') && !first.contains('.')) return cfg
+
+        val ip = first.substringBefore('/').trim()
+        if (ip.isEmpty()) return cfg
+        val explicit = if (first.contains('/'))
+            first.substringAfter('/').trim().filter { it.isDigit() }
+        else ""
+        val prefix = explicit.ifEmpty { cfg.ipPrefix.ifEmpty { "24" } }
+        if (!looksLikeIp(ip)) warnings.add("IP 字段格式可疑: $rawValue")
+        return cfg.copy(ipAddress = ip, ipPrefix = prefix)
     }
 
     private fun looksLikeIp(s: String): Boolean =

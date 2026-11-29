@@ -178,14 +178,18 @@ fun SettingsSubPage(
             }
         }
         if (rememberOrbitGlassActive()) {
-            OrbitGlassSurface(
-                material = GlassMaterial.Regular,
-                modifier = topBarModifier,
-                radius = GlassRadius.md,
-                accent = glassColors().accent,
-                // 本项目有独立的深色开关，不能用 isSystemInDarkTheme()
-                dark = LocalIsDarkTheme.current,
-                contentPadding = topBarPadding,
+            // 用与设置页卡片**完全相同**的入口（orbitGlassCard + GlassTier.SECONDARY）。
+            //
+            // 原来这里走的是 glass 模块的 OrbitGlassSurface：它内部是
+            //   `val spec = material.spec`  —— 直接用原始 spec
+            //   `shadowColor = Black.copy(alpha = 0.16f/0.55f)`  —— 阴影硬编码
+            // 而 orbitGlassCard 走 `GlassMaterialConfig.resolve(material.spec)`。
+            // 结果：用户拖「材质」页的滑块时，设置页卡片会跟着变、这个标题栏不变，
+            // 看起来就不是同一套材质。统一到 orbitGlassCard 后两端同源。
+            Box(
+                modifier = topBarModifier
+                    .orbitGlassCard(tier = GlassTier.SECONDARY)
+                    .padding(topBarPadding),
                 content = topBarContent
             )
         } else {

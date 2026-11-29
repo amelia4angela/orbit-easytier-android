@@ -94,6 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.easytier.ui.glass.GlassTier
+import com.easytier.ui.glass.components.GlassDialog
 
 /**
  * 配置 Tab（从 MainScreen.kt 拆出，EasyTier Next 阶段 A-2）。
@@ -256,79 +257,58 @@ internal fun ConfigTab(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // 更多：与导入/导出同一行横排（三键等宽），不再独占一行。
-                    // 「管理/编辑器/删除」三个次要操作收在这个菜单里，功能零删除。
+                    // 更多：与导入/导出同一行横排（三键等宽）
                     Box(modifier = Modifier.weight(1f)) {
-                    ActionBtn(
-                        text = T("更多", "More", langZh),
+                        ActionBtn(
+                            text = T("更多", "More", langZh),
                             icon = Icons.Outlined.MoreHoriz,
-                        onClick = { showMoreMenu = true },
-                        colors = colors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    // 轻量玻璃下拉菜单：
-                    // M3 的 DropdownMenu 内部自带一个 Surface 会盖住玻璃材质，这里把
-                    // colorScheme.surface 覆写为 Transparent，让 orbitGlassCard 的玻璃透上来。
-                    // 动画沿用 M3 自带的 fade + scale-in（即要求的「淡入 + 缩放」）；
-                    // 外部点击 / 返回键 / 边界不超屏 全部由 DropdownMenu 自身保证。
-                    MaterialTheme(
-                        colorScheme = MaterialTheme.colorScheme.copy(
-                            surface = Color.Transparent
+                            onClick = { showMoreMenu = true },
+                            colors = colors,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }   // ← 关闭三个按钮所在的 Row
+
+                // 「更多」操作面板：独立弹层（GlassDialog 自带遮罩 / 外部点击关闭 / 返回键关闭）。
+                // 原来用的是锚定在按钮下方的 DropdownMenu —— 尺寸被按钮宽度限制，三项挤在一起，
+                // 且 M3 还叠了一层自己的 Surface。改成弹层后空间充裕、层次清楚，
+                // 危险操作（删除）也更容易一眼分辨。
+                GlassDialog(
+                    visible = showMoreMenu,
+                    onDismiss = { showMoreMenu = false },
+                    title = T("更多操作", "More actions", langZh)
+                ) {
+                    ConfigMoreActionRow(
+                        icon = Icons.Outlined.List,
+                        text = T("管理配置", "Manage configs", langZh),
+                        colors = colors,
+                        enabled = !locked
                     ) {
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            modifier = Modifier.orbitGlassCard(tier = GlassTier.POPUP),
-                            // 单层玻璃：M3 的 DropdownMenu 自带 Surface（containerColor +
-                            // tonalElevation + shadowElevation），叠在 orbitGlassCard 上就成了
-                            // 「玻璃后面还有一张卡」。这里把 M3 那层全部归零，只留玻璃。
-                            shape = glassShape(GlassRadius.md),
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 0.dp,
-                            border = null
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        T("管理配置", "Manage configs", langZh),
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.List, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.textSecondary) },
-                                onClick = { showMoreMenu = false; onManageConfigs() },
-                                enabled = !locked
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        T("配置编辑器", "Config editor", langZh),
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.textSecondary) },
-                                onClick = { showMoreMenu = false; onLaunchConfigEditor() },
-                                enabled = !locked
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        T("删除配置", "Delete config", langZh),
-                                        fontSize = 13.sp,
-                                        color = colors.statusBad
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(17.dp), tint = colors.statusBad) },
-                                // 危险操作：不直接删，先弹二次确认
-                                onClick = { showMoreMenu = false; showDeleteConfirm = true },
-                                enabled = !locked
-                            )
-                        }
+                        showMoreMenu = false
+                        onManageConfigs()
+                    }
+                    ConfigMoreActionRow(
+                        icon = Icons.Outlined.Edit,
+                        text = T("配置编辑器", "Config editor", langZh),
+                        colors = colors,
+                        enabled = !locked
+                    ) {
+                        showMoreMenu = false
+                        onLaunchConfigEditor()
+                    }
+                    HorizontalDivider(color = colors.surfaceBorder, thickness = GlassSize.hairline)
+                    ConfigMoreActionRow(
+                        icon = Icons.Outlined.Delete,
+                        text = T("删除配置", "Delete config", langZh),
+                        colors = colors,
+                        enabled = !locked,
+                        danger = true
+                    ) {
+                        // 危险操作：不直接删，先弹二次确认
+                        showMoreMenu = false
+                        showDeleteConfirm = true
                     }
                 }
-                }   // ← 关闭三个按钮所在的 Row
             }
         }
 
@@ -414,6 +394,46 @@ internal fun ConfigTab(
                 }
             )
         }
+    }
+}
+
+/**
+ * 弹层里的一行操作：图标 + 文字，整行可点。
+ * 左对齐（不用 GlassButton）是为了让三项读起来像一组动作，而不是三个按钮。
+ */
+@Composable
+private fun ConfigMoreActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    colors: com.easytier.ui.theme.AppColors,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (danger) colors.statusBad else colors.textSecondary
+    val textColor = if (danger) colors.statusBad else colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(glassShape(GlassRadius.sm))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = text,
+            color = if (enabled) textColor else textColor.copy(alpha = 0.35f),
+            fontSize = 14.sp,
+            fontWeight = if (danger) FontWeight.Medium else FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

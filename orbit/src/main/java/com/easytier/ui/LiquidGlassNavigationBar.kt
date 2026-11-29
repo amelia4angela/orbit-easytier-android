@@ -545,7 +545,9 @@ private fun SelectedLiquidPill(
     }
 
     val colors = glassColors()
-    val paint = remember(colors.isDark, accent) { LiquidPillPaint(colors.isDark, accent) }
+    val paint = remember(colors.isDark, accent, hazeState != null) {
+        LiquidPillPaint(colors.isDark, accent, hazeBacked = hazeState != null)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -614,22 +616,33 @@ private fun SelectedLiquidPill(
  */
 private class LiquidPillPaint(
     private val dark: Boolean,
-    private val accent: Color
+    private val accent: Color,
+    /**
+     * 是否由 Haze 提供真背景模糊。
+     *
+     * 有 Haze 时底色必须压薄（约减半）—— 否则 68% 的乳白底会把模糊完全盖住，
+     * 肉眼看起来和「没接模糊」一样。这正是 iOS 26 的做法：玻璃之所以透，
+     * 是因为底色足够薄、靠模糊和折射撑质感，而不是靠半透明白色硬顶。
+     */
+    private val hazeBacked: Boolean = false
 ) {
     private var lastW = Float.NaN
     private var lastH = Float.NaN
 
-    /** 1) 淡蓝底：#DCEEFF 半透明（浅色 68%→54%，深色 30%→20%）。 */
+    /** 有 Haze 时底色压薄，让下方模糊透出来。 */
+    private fun a(full: Float): Float = if (hazeBacked) full * 0.5f else full
+
+    /** 1) 淡蓝底：#DCEEFF 半透明（浅色 68%→54%，深色 30%→20%；有 Haze 时各减半）。 */
     val base: Brush = Brush.verticalGradient(
         listOf(
-            PillBlue.copy(alpha = if (dark) 0.30f else 0.68f),
-            PillBlue.copy(alpha = if (dark) 0.20f else 0.54f)
+            PillBlue.copy(alpha = a(if (dark) 0.30f else 0.68f)),
+            PillBlue.copy(alpha = a(if (dark) 0.20f else 0.54f))
         )
     )
 
     /** 2) 白 sheen：上沿提亮，55% 处收干，形成「白 → 淡蓝」的柔和竖向渐变。 */
     val sheen: Brush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = if (dark) 0.20f else 0.55f),
+        0f to Color.White.copy(alpha = a(if (dark) 0.20f else 0.55f)),
         0.55f to Color.Transparent,
         1f to Color.Transparent
     )

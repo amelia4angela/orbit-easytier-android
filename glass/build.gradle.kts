@@ -41,7 +41,7 @@ kotlin {
 
 dependencies {
     // api(): the app consumes these types directly (Shape, Brush, Modifier extensions).
-    api(platform("androidx.compose:compose-bom:2026.09.00"))
+    api(platform("androidx.compose:compose-bom:2026.11.01"))
 
     api("androidx.compose.ui:ui")
     api("androidx.compose.foundation:foundation")

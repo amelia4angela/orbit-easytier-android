@@ -238,19 +238,12 @@ internal fun ConfigTab(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ActionBtn(
-                        text = T("保存", "Save", langZh),
-                        icon = Icons.Outlined.Save,
-                        onClick = onSaveConfig,
-                        colors = colors,
-                        accent = true,
-                        enabled = !locked,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ActionBtn(
                         text = T("导入", "Import", langZh),
                         icon = Icons.Outlined.FileDownload,
                         onClick = onImportToml,
                         colors = colors,
+                        // 保存已移除（配置本来就 3 秒防抖自动保存），导入升为唯一强调操作
+                        accent = true,
                         enabled = !locked,
                         modifier = Modifier.weight(1f)
                     )
@@ -287,7 +280,15 @@ internal fun ConfigTab(
                         DropdownMenu(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
-                            modifier = Modifier.orbitGlassCard(radius = GlassRadius.md)
+                            modifier = Modifier.orbitGlassCard(radius = GlassRadius.md),
+                            // 单层玻璃：M3 的 DropdownMenu 自带 Surface（containerColor +
+                            // tonalElevation + shadowElevation），叠在 orbitGlassCard 上就成了
+                            // 「玻璃后面还有一张卡」。这里把 M3 那层全部归零，只留玻璃。
+                            shape = glassShape(GlassRadius.md),
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            border = null
                         ) {
                             DropdownMenuItem(
                                 text = {

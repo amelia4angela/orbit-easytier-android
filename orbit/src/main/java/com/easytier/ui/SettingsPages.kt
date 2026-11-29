@@ -618,34 +618,6 @@ fun ThemePage(
             )
         }
 
-        // 预留位：以后的主题卡片（配色包 / 图标风格）挂在这里
-        // 占位观感只靠内容卡玻璃材质本身（稳定填充 + 发丝描边，低对比），不再叠第二层灰罩
-        // —— 两层材质圆角/填充不一致会在边缘露白。
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .orbitGlassCard(radius = GlassRadius.md)
-                .padding(14.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "🎨 " + T("更多主题", "More themes", langZh),
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    T(
-                        "主题市场与自定义配色开发中，后续会在这里以卡片形式选择。",
-                        "Theme gallery and custom palettes are in progress; they will show up here as cards.",
-                        langZh
-                    ),
-                    color = colors.textTertiary,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-            }
-        }
 
         // ── 动效 ──
         // 材质参数（透明度/模糊/阴影/描边/高光/圆角/染色）统一在下方「外观与材质」区，

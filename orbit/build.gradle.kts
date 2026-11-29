@@ -109,4 +109,7 @@ dependencies {
 
     // Existing deps
     implementation("androidx.appcompat:appcompat:1.6.1")
+
+    // Orbit Glass Design System (pure-Canvas, minSdk 23, no third-party glass AAR).
+    implementation(project(":glass"))
 }

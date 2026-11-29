@@ -1,0 +1,30 @@
+This module contains code adapted from the following Apache-2.0 licensed projects:
+
+- AndroidLiquidGlass / Capsule / Shapes, Copyright Kyant and contributors
+  https://github.com/Kyant0/AndroidLiquidGlass  https://github.com/Kyant0/Capsule  https://github.com/Kyant0/Shapes
+  Used for: continuous rounded corner (squircle) geometry, glass optics math.
+
+- liquid-glass, Copyright ntvien and contributors
+  https://github.com/ntvien/liquid-glass
+  Used for: multi-layer highlight / edge stroke / inner-outer shadow composition, glass quality tiers.
+
+- Glasmio, Copyright 2026 NEORUAA
+  https://github.com/NEORUAA/Glasmio
+  Used for: component composition reference (glass preference / sheet / dialog).
+
+- androidx.graphics.shapes (RoundedPolygon corner smoothing), Copyright The Android Open Source Project
+  https://cs.android.com/androidx/platform/frameworks/support
+  Used for: the flanking-curve construction that joins a straight edge to the corner arc
+  with zero curvature at the join (the concrete math behind ContinuousRoundedShape).
+
+All adaptations are modified for Jetpack Compose 1.12 / minSdk 23 compatibility.
+
+Every ported source file carries a header naming its origin project and the modification.
+The full Apache License 2.0 text is in LICENSE-APACHE-2.0 (same directory).
+
+-------------------------------------------------------------------------------
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+See LICENSE-APACHE-2.0 for the complete license text.

@@ -18,7 +18,7 @@ android {
         applicationId = "com.easytier.easytiervpn"
         minSdk = 23
         targetSdk = 34
-        versionCode = 9
+        versionCode = 12
         versionName = appVersionName
     }
 

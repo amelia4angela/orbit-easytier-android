@@ -27,6 +27,9 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -110,6 +113,8 @@ internal fun ConfigTab(
     val scrollState = rememberScrollState()
     var hasUnsaved by remember { mutableStateOf(false) }
     var lastConfig by remember { mutableStateOf(config) }
+    // 阶段 C：次要操作（管理/编辑器/删除）收进「更多」菜单后的展开状态
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     // 运行中 / 启动中：配置字段全部锁定。NO_TUN 也是「内核在跑、只是没建 TUN」，
     // 同样属于运行态，一起锁。
@@ -229,33 +234,53 @@ internal fun ConfigTab(
                     )
                 }
 
-                // Row 3: Secondary actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                // Row 3: 次要操作收进「更多」菜单
+                // EasyTier Next 阶段 C：管理/编辑器/删除原本平铺三个按钮，
+                // 现收拢为一个「更多」入口 —— 功能零删除，首屏视觉噪声降低。
+                Box(modifier = Modifier.fillMaxWidth()) {
                     ActionBtn(
-                        text = T("📋 管理", "📋 Manage", langZh),
-                        onClick = onManageConfigs,
+                        text = T("⋯ 更多操作", "⋯ More", langZh),
+                        onClick = { showMoreMenu = true },
                         colors = colors,
-                        enabled = !locked,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    ActionBtn(
-                        text = T("✏️ 编辑器", "✏️ Editor", langZh),
-                        onClick = onLaunchConfigEditor,
-                        colors = colors,
-                        enabled = !locked,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ActionBtn(
-                        text = T("🗑 删除", "🗑 Delete", langZh),
-                        onClick = onDeleteConfig,
-                        colors = colors,
-                        danger = true,
-                        enabled = !locked,
-                        modifier = Modifier.weight(1f)
-                    )
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    T("📋 管理配置", "📋 Manage configs", langZh),
+                                    fontSize = 13.sp
+                                )
+                            },
+                            onClick = { showMoreMenu = false; onManageConfigs() },
+                            enabled = !locked
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    T("✏️ 配置编辑器", "✏️ Config editor", langZh),
+                                    fontSize = 13.sp
+                                )
+                            },
+                            onClick = { showMoreMenu = false; onLaunchConfigEditor() },
+                            enabled = !locked
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    T("🗑 删除配置", "🗑 Delete config", langZh),
+                                    fontSize = 13.sp,
+                                    color = colors.statusBad
+                                )
+                            },
+                            onClick = { showMoreMenu = false; onDeleteConfig() },
+                            enabled = !locked
+                        )
+                    }
                 }
             }
         }

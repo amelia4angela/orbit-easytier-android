@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.easytier.AppLogger
+import com.easytier.ui.logs.LogEntry
 
 /**
  * 仪表盘 Tab（从 `MainScreen.kt` 拆出，EasyTier Next 阶段 A-2 架构地基）。
@@ -63,6 +65,16 @@ internal fun StatusTab(
     // active 只决定刷新频率：运行中 60s，未运行时 180s；切网/切前后台会立即重查。
     val networkInfo = rememberProxyNetworkInfo(active = isConnected)
 
+    // 诊断数据（阶段 D）：从 AppLogger 的真实日志解析，与日志页共用同一套 LogEntry 解析器。
+    // 运行中 5s 刷一次，未运行 15s —— 比日志页(2s)慢，避免仪表盘常驻时无谓开销。
+    var diagEntries by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
+    LaunchedEffect(isConnected) {
+        while (true) {
+            diagEntries = LogEntry.parse(AppLogger.getLogs())
+            kotlinx.coroutines.delay(if (isConnected) 5000L else 15000L)
+        }
+    }
+
     // 隐藏 IP（只影响显示）：启动时从 prefs 读一次，拨动开关即落盘；面板与卡片共用这份状态。
     val context = LocalContext.current
     var hideIp by remember { mutableStateOf(IpMask.isHidden(context)) }
@@ -91,6 +103,15 @@ internal fun StatusTab(
                 onIpClick = { showIpSheet = true }
             )
 
+            // 快捷诊断卡（阶段 D）：连接状态 / 虚拟 IP / 在线节点 / 最近问题
+            QuickDiagnosticsCard(
+                connectionLabel = connectionState.subLabel,
+                myIp = myNodeItem?.ip.orEmpty(),
+                peerCount = peerItems.size,
+                entries = diagEntries,
+                langZh = langZh
+            )
+
             PeerInfoSection(
                 myNode = myNodeItem,
                 peers = peerItems,
@@ -98,6 +119,9 @@ internal fun StatusTab(
                 onToggle = {},
                 langZh = langZh
             )
+
+            // 最近事件卡（阶段 D）：只显示真实的 WARN/ERROR，没有事件则不渲染
+            RecentEventsCard(entries = diagEntries, langZh = langZh)
 
             Spacer(Modifier.height(80.dp))
         }

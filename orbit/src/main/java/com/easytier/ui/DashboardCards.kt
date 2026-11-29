@@ -1,0 +1,195 @@
+package com.easytier.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.easytier.ui.glass.components.glassCard
+import com.easytier.ui.logs.LogEntry
+import com.easytier.ui.logs.LogLevel
+import com.easytier.ui.logs.isProblemCategory
+import com.easytier.ui.logs.titleZh
+import com.easytier.ui.logs.titleEn
+import com.easytier.ui.theme.currentColors
+
+/**
+ * 快捷诊断卡（EasyTier Next 阶段 D）。
+ *
+ * 四项全部来自**已有真实数据**，没有任何估算或伪造：
+ *  - 连接状态：由上层传入的 [connectionLabel]（来自 ConnectionButtonState）
+ *  - 虚拟 IP：[myIp]（来自 PeerInfoItem.ip，即核心上报的本机隧道地址）
+ *  - 在线节点：`peerItems.size`（来自核心对等体列表）
+ *  - 问题数：日志里真实出现的 `[CATEGORY]` 中命中 isProblem 口径的条数
+ *
+ * 用户已明确：本轮**不恢复上下行实时速率**，所以这里不显示带宽。
+ */
+@Composable
+internal fun QuickDiagnosticsCard(
+    connectionLabel: String,
+    myIp: String,
+    peerCount: Int,
+    entries: List<LogEntry>,
+    langZh: Boolean
+) {
+    val colors = currentColors()
+    val problemCount = entries.count { it.diagCategory?.isProblemCategory() == true }
+    val worstCategory = entries
+        .mapNotNull { it.diagCategory }
+        .filter { it.isProblemCategory() }
+        .lastOrNull()
+
+    Box(modifier = Modifier.fillMaxWidth().glassCard(radius = 16.dp).padding(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    T("快捷诊断", "Quick Diagnostics", langZh),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (problemCount == 0) colors.statusGood else colors.statusWarn
+                            )
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (problemCount == 0) T("正常", "OK", langZh)
+                        else T("$problemCount 项待查", "$problemCount issue(s)", langZh),
+                        color = if (problemCount == 0) colors.statusGood else colors.statusWarn,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            // 连接状态
+            DiagRow(
+                label = T("连接状态", "Connection", langZh),
+                value = connectionLabel,
+                valueColor = colors.textPrimary
+            )
+            // 虚拟 IP（没有就显示 —，不编造）
+            DiagRow(
+                label = T("虚拟 IP", "Virtual IP", langZh),
+                value = myIp.ifBlank { "—" },
+                valueColor = colors.textPrimary,
+                mono = true
+            )
+            // 在线节点
+            DiagRow(
+                label = T("在线节点", "Peers online", langZh),
+                value = peerCount.toString(),
+                valueColor = colors.textPrimary
+            )
+            // 最近的问题分类（有才显示）
+            if (worstCategory != null) {
+                DiagRow(
+                    label = T("最近问题", "Latest issue", langZh),
+                    value = if (langZh) worstCategory.titleZh() else worstCategory.titleEn(),
+                    valueColor = colors.statusWarn
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagRow(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    mono: Boolean = false
+) {
+    val colors = currentColors()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = colors.textTertiary, fontSize = 12.sp)
+        Text(
+            value,
+            color = valueColor,
+            fontSize = 12.sp,
+            fontFamily = if (mono) FontFamily.Monospace else null,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * 最近事件卡（EasyTier Next 阶段 D）。
+ *
+ * 只取**真实发生过的 WARN / ERROR 日志**（最近 3 条），按时间从新到旧。
+ * 没有事件就整卡不渲染 —— 不做「暂无事件」的空壳占位。
+ *
+ * 注意：这里显式判断 `== WARN || == ERROR`，不能用 `>=` 比较 enum ordinal，
+ * 因为 [LogLevel.UNKNOWN] 排在枚举末尾，用 `>=` 会把无法解析的行也算成事件。
+ */
+@Composable
+internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
+    val colors = currentColors()
+    val recent = entries
+        .filter { it.level == LogLevel.WARN || it.level == LogLevel.ERROR }
+        .takeLast(3)
+        .reversed()
+
+    if (recent.isEmpty()) return
+
+    Box(modifier = Modifier.fillMaxWidth().glassCard(radius = 16.dp).padding(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                T("最近事件", "Recent Events", langZh),
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            recent.forEach { e ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        e.time.ifBlank { "--:--:--" },
+                        color = colors.textTertiary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        // 去掉 NetworkDiagnostics 的 [CATEGORY] 前缀，展示更干净；
+                        // 前缀本身已在诊断卡里体现，不算丢失信息
+                        e.message.replace(Regex("""^\[[A-Z_]+\]\s*"""), "")
+                            .substringBefore('\n'),
+                        color = if (e.level == LogLevel.ERROR) colors.statusBad else colors.statusWarn,
+                        fontSize = 11.sp,
+                        maxLines = 2
+                    )
+                }
+            }
+        }
+    }
+}

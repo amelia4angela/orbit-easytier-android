@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "com.easytier.easytiervpn"
-        minSdk = 33
+        minSdk = 23
         targetSdk = 34
         versionCode = 9
         versionName = appVersionName

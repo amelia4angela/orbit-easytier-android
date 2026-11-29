@@ -85,7 +85,7 @@ import java.io.File
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
 /** Settings sub-pages, pushed onto a small back stack (never exits the app). */
-private enum class SettingsPage { GENERAL, PERMISSIONS, THEME, ABOUT, PRIVACY, SHOWCASE }
+private enum class SettingsPage { GENERAL, PERMISSIONS, THEME, ABOUT, PRIVACY }
 
 // ═══════════════════════════════════════════════════
 //  MainScreen — 3-tab layout with bottom navigation
@@ -410,13 +410,6 @@ fun MainScreen(
                                         privacyAgreeMode = false
                                         closePage()
                                     }
-                                )
-                                // 临时入口：液态玻璃设计系统演示页（阶段 3-5）。返回走 pageStack。
-                                SettingsPage.SHOWCASE -> com.easytier.ui.glass.GlassShowcase(
-                                    langZh = langZh,
-                                    isDarkTheme = isDarkTheme,
-                                    onToggleTheme = onToggleTheme,
-                                    onBack = { closePage() }
                                 )
                             }
                         } else {
@@ -1235,7 +1228,6 @@ private fun MoreTab(
 
         // Glass Showcase 入口已移除：玻璃/通用两套外观现在由
         // 「设置 → 主题 → 外观 → Liquid Glass 效果」开关控制（ThemeMode）。
-        // GlassShowcase.kt 文件与 SettingsPage.SHOWCASE 路由保留但不再有入口。
 
         // About Card (clickable → navigates to AboutPage)
         Box(

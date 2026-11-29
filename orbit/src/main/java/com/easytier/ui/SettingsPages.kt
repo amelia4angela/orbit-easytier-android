@@ -34,15 +34,21 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.easytier.AppLogger
+import com.easytier.glass.GlassMaterial
+import com.easytier.glass.GlassSwitch
+import com.easytier.glass.OrbitGlassSurface
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassShapes
+import com.easytier.ui.glass.OrbitGlassSetting
 import com.easytier.ui.glass.components.GlassSurface
-import com.easytier.ui.glass.components.glassCard
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
+import com.easytier.ui.glass.orbitGlassCard
+import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.AppThemeManager
+import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.LocalSetThemeMode
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
@@ -140,15 +146,14 @@ fun SettingsSubPage(
         )
 
         // Floating glass top bar (overlay layer) — back glyph + centered title, unchanged.
-        GlassSurface(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            radius = GlassRadius.md,
-            shadowElevation = 8.dp,
-            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-        ) {
+        // 阶段四：材质改由新玻璃体系绘制（同一块面板：同样的圆角、内边距、高度、按钮位置），
+        // 关掉「使用新版玻璃」调试开关即逐字回退到旧的 GlassSurface（含背景模糊）。
+        val topBarModifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+        val topBarPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+        val topBarContent: @Composable BoxScope.() -> Unit = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,6 +172,26 @@ fun SettingsSubPage(
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
+        }
+        if (rememberOrbitGlassActive()) {
+            OrbitGlassSurface(
+                material = GlassMaterial.Regular,
+                modifier = topBarModifier,
+                radius = GlassRadius.md,
+                accent = glassColors().accent,
+                // 本项目有独立的深色开关，不能用 isSystemInDarkTheme()
+                dark = LocalIsDarkTheme.current,
+                contentPadding = topBarPadding,
+                content = topBarContent
+            )
+        } else {
+            GlassSurface(
+                modifier = topBarModifier,
+                radius = GlassRadius.md,
+                shadowElevation = 8.dp,
+                contentPadding = topBarPadding,
+                content = topBarContent
+            )
         }
     }
 }
@@ -208,7 +233,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 // 分组卡片：稳定玻璃材质（高不透明度填充 + 发丝描边，无背景模糊）
-                .glassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(radius = GlassRadius.sm)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Column {
@@ -278,7 +303,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(radius = GlassRadius.sm)
                 .clickable {
                     val next = !logEnabled
                     logEnabled = next
@@ -322,7 +347,7 @@ fun GeneralPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = GlassRadius.sm)
+                .orbitGlassCard(radius = GlassRadius.sm)
                 .clickable { onRestartCore() }
                 .padding(16.dp)
         ) {
@@ -428,7 +453,7 @@ fun ThemePage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = GlassRadius.md)
+                .orbitGlassCard(radius = GlassRadius.md)
                 .padding(vertical = 6.dp, horizontal = 6.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -474,7 +499,7 @@ fun ThemePage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = GlassRadius.md)
+                .orbitGlassCard(radius = GlassRadius.md)
                 .then(
                     if (glassCapable) {
                         Modifier.clickable {
@@ -596,7 +621,7 @@ fun ThemePage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard(radius = GlassRadius.md)
+                .orbitGlassCard(radius = GlassRadius.md)
                 .padding(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -618,6 +643,48 @@ fun ThemePage(
                 )
             }
         }
+
+        // ── 调试开关：新版玻璃（Orbit Glass）──
+        // 阶段四的临时开关，默认开启：关掉后二级页卡片 / 顶栏 / 首页启动卡片立刻回退旧的
+        // glassCard / GlassSurface 材质，用来一键对比新旧效果（出问题也能自救）。
+        // 持久化复用 easytier_theme SharedPreferences，key = orbit_glass_enabled。
+        val orbitCtx = LocalContext.current
+        val orbitOn = OrbitGlassSetting.enabled()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .orbitGlassCard(radius = GlassRadius.md)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SettingsRowIcon("◐")
+            Spacer(Modifier.width(SettingsIconGap))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    T("使用新版玻璃（Orbit Glass）", "Use new Orbit Glass", langZh),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    T(
+                        "调试开关：关闭后二级页卡片与首页启动卡片回退到旧玻璃材质，便于对比新旧效果",
+                        "Debug switch: turning this off falls back to the legacy glass material on settings cards and the launch card, so the two can be compared",
+                        langZh
+                    ),
+                    color = colors.textTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            GlassSwitch(
+                checked = orbitOn,
+                onCheckedChange = { OrbitGlassSetting.set(orbitCtx, it) },
+                accent = glassColors().accent
+            )
+        }
     }
 }
 
@@ -638,7 +705,7 @@ private fun BgRefreshRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .glassCard(radius = GlassRadius.sm)
+            .orbitGlassCard(radius = GlassRadius.sm)
             .clickable(enabled = !busy) { onClick() }
             .padding(16.dp)
     ) {
@@ -963,7 +1030,7 @@ private fun PermissionRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .glassCard(radius = 12.dp)
+            .orbitGlassCard(radius = 12.dp)
             .padding(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

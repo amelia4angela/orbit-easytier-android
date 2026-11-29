@@ -68,11 +68,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easytier.glass.GlassMaterial
+import com.easytier.glass.orbitGlass
 import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.glassColors
+import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.LocalThemeMode
@@ -286,29 +289,46 @@ fun ProxyLaunchCard(
     val nodeTypeLabel = ipTypeLabel(networkInfo.ipType, langZh)
     val levelLabel = networkInfo.level?.let { T("质量 $it", "Level $it", langZh) }
 
+    // 阶段四：卡片材质改由新玻璃体系绘制（[GlassMaterial.Tinted] = 主视觉卡片档）。
+    // 尺寸、三区域布局、84dp 按钮、IP 展示与点击逻辑全部不动；关掉「使用新版玻璃」调试开关
+    // 即逐字回退到旧的「阴影 + 乳白填充 + glassSurface」链路。
+    val useOrbitGlass = rememberOrbitGlassActive()
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { if (it != cardSize) cardSize = it }
-            .shadow(
-                // UNIVERSAL：轻阴影 ≤6dp；玻璃模式也收着力，不要重投影。
-                elevation = when {
-                    universal -> 4.dp
-                    isDark -> 14.dp
-                    else -> 10.dp
-                },
-                shape = shape,
-                clip = false,
-                ambientColor = if (universal) glass.universalShadow else glass.shadow,
-                spotColor = if (universal) glass.universalShadow else glass.shadow
+            .then(
+                if (useOrbitGlass) {
+                    Modifier.orbitGlass(
+                        material = GlassMaterial.Tinted,
+                        shape = shape,
+                        accent = glass.accent,
+                        dark = isDark
+                    )
+                } else {
+                    Modifier
+                        .shadow(
+                            // UNIVERSAL：轻阴影 ≤6dp；玻璃模式也收着力，不要重投影。
+                            elevation = when {
+                                universal -> 4.dp
+                                isDark -> 14.dp
+                                else -> 10.dp
+                            },
+                            shape = shape,
+                            clip = false,
+                            ambientColor = if (universal) glass.universalShadow else glass.shadow,
+                            spotColor = if (universal) glass.universalShadow else glass.shadow
+                        )
+                        .clip(shape)
+                        .background(milkyFill, shape)
+                        // 玻璃统一走 glassSurface：档位由 LocalGlassLevel 决定，API 33 以下自动降级 LITE（不模糊）。
+                        // intensity 按「文字对比度优先」调高（浅色 0.94 / 深色 0.52）。
+                        // specular = false：HIGH 档的彩虹色散描边（1.5dp 暖/冷边）按规格禁用，
+                        // 顶部高光改由 CardOptics 自己画；0.5–1dp 白色 rim 仍由 rimGradient 提供（上沿更亮）。
+                        .glassSurface(shape = shape, intensity = if (isDark) 0.52f else 0.94f, specular = false)
+                }
             )
-            .clip(shape)
-            .background(milkyFill, shape)
-            // 玻璃统一走 glassSurface：档位由 LocalGlassLevel 决定，API 33 以下自动降级 LITE（不模糊）。
-            // intensity 按「文字对比度优先」调高（浅色 0.94 / 深色 0.52）。
-            // specular = false：HIGH 档的彩虹色散描边（1.5dp 暖/冷边）按规格禁用，
-            // 顶部高光改由 CardOptics 自己画；0.5–1dp 白色 rim 仍由 rimGradient 提供（上沿更亮）。
-            .glassSurface(shape = shape, intensity = if (isDark) 0.52f else 0.94f, specular = false)
     ) {
         // 玻璃光学层（右侧淡蓝光 + 顶部 specular）：静态 brush 一次 remember，
         // 画在填充之上、内容之下，不参与任何逐帧计算。

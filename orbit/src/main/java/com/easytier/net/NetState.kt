@@ -84,7 +84,9 @@ fun NetState.toUiLabel(langZh: Boolean): String = when (this) {
     is NetState.Reconnecting ->
         if (langZh) "重连中（第 $attempt 次）" else "Reconnecting (attempt $attempt)"
     NetState.NetworkUnavailable -> if (langZh) "网络不可用" else "Network unavailable"
-    NetState.VpnConflict -> if (langZh) "被其他 VPN 接管" else "Taken over by another VPN"
+    NetState.VpnConflict ->
+        if (langZh) "被其他 VPN 占用，请先关闭其他 VPN"
+        else "Another VPN is active — turn it off first"
     is NetState.CoreFailed -> if (langZh) "启动失败: $reason" else "Start failed: $reason"
     is NetState.StartTimeout ->
         if (langZh) "启动超时（${afterMs / 1000}s）" else "Start timed out (${afterMs / 1000}s)"

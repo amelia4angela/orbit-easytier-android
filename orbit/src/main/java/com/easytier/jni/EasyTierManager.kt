@@ -3,8 +3,10 @@ package com.easytier.jni
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.os.SystemClock
 import com.easytier.AppLogger
 import com.easytier.vpn.EasyTierVpnService
+import com.easytier.vpn.TunEstablishError
 import org.json.JSONObject
 
 /** 解析 IPv4 int32 为字符串 */
@@ -52,6 +54,14 @@ enum class TunEnsureResult {
     NO_TUN_MODE,
     /** 没有 VPN 授权：裸调 startService 会静默失败，必须先让用户授权。 */
     NEED_PERMISSION,
+    /**
+     * TUN 被**明确拒绝**：被其他 VPN 占用（`establish()` 返回 null 但 `prepare()` 为 null）、
+     * 失去授权、或 `startService` 根本发不出去。
+     *
+     * 关键区别：这不是「还在起」。[STARTING] 会让上层等满 `TUN_ESTABLISH_TIMEOUT_MS`(10s)，
+     * 而 [TUN_BLOCKED] 必须被立刻当成失败处理（否则 UI 永久停在「正在启动」）。
+     */
+    TUN_BLOCKED,
     /** 参数不合法 / 内部异常，本次没发起。 */
     FAILED
 }
@@ -225,24 +235,30 @@ class EasyTierManager private constructor(
 
     // ── VpnService 生命周期 ──
 
-    /** 重启 VpnService（IP/CIDR 变化时） */
-    fun restartVpnService(ipv4: String, proxyCidrs: List<String>) {
+    /** 重启 VpnService（IP/CIDR 变化时）。@return false = startService 没发出去 */
+    fun restartVpnService(ipv4: String, proxyCidrs: List<String>): Boolean {
         try {
             if (currentNoTunMode) {
                 AppLogger.i(TAG, "No-TUN mode, skipping VpnService restart")
-                return
+                return true
             }
             stopVpnService()
-            startVpnService(ipv4, proxyCidrs)
+            return startVpnService(ipv4, proxyCidrs)
         } catch (e: Exception) {
             AppLogger.e(TAG, "Exception in restartVpnService", e)
+            return false
         }
     }
 
-    /** 启动 VpnService — 使用 applicationContext */
+    /**
+     * 启动 VpnService — 使用 applicationContext
+     *
+     * @return false = `startService` 本身失败（后台启动限制 / SecurityException 等）——
+     * 这种情况不会有 `onStartCommand`，必须让调用方立刻知道，不能白等 establish 超时。
+     */
     @Synchronized
-    fun startVpnService(ipv4: String, proxyCidrs: List<String>) {
-        try {
+    fun startVpnService(ipv4: String, proxyCidrs: List<String>): Boolean {
+        return try {
             val intent = Intent(appContext, EasyTierVpnService::class.java)
             intent.putExtra("ipv4_address", ipv4)
             intent.putStringArrayListExtra("proxy_cidrs", ArrayList(proxyCidrs))
@@ -250,8 +266,10 @@ class EasyTierManager private constructor(
             currentDnsServer?.let { intent.putExtra("dns_server", it) }
             appContext.startService(intent)
             AppLogger.i(TAG, "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, DNS: $currentDnsServer")
+            true
         } catch (e: Exception) {
             AppLogger.e(TAG, "Exception in startVpnService", e)
+            false
         }
     }
 
@@ -267,6 +285,7 @@ class EasyTierManager private constructor(
      * - 参数没变 + 已发起但还没起来 → [TunEnsureResult.STARTING]，**不重复 startService**
      * - 参数变了（IP/CIDR/实例）    → `restartVpnService`（先 stop 再 start）
      * - 参数没变但服务已不在        → 重新 `startVpnService`
+     * - establish 已明确失败         → [TunEnsureResult.TUN_BLOCKED]（**立刻**报失败，绝不白等超时）
      *
      * 授权前置检查：[VpnService.prepare] 不为 null 时**绝不**裸调 startService
      * （那会静默失败或抛 SecurityException），改为返回 [TunEnsureResult.NEED_PERMISSION]，
@@ -301,27 +320,69 @@ class EasyTierManager private constructor(
                 AppLogger.d(TAG, "ensureTun: already up for $ipv4")
                 return TunEnsureResult.ALREADY_UP
             }
+            // 第四批：这一组参数此前 establish() **明确失败过**（lastEstablishError 只在成功时清 NONE）
+            // → 不能再走 STARTING 让上层白等 10s，直接报 TUN_BLOCKED，并作废参数记忆，
+            //   否则下一轮还会因为 key == tunStartedFor && serviceAlive 落回这个分支。
+            blockedError()?.let { err ->
+                tunStartedFor = ""
+                AppLogger.w(TAG, "ensureTun: establish already failed ($err) for $ipv4 — blocked")
+                return TunEnsureResult.TUN_BLOCKED
+            }
             // 已经发起过、establish 还没完成：不能再发一次 startService（会重复 establish 顶掉 fd）
             AppLogger.d(TAG, "ensureTun: already starting for $ipv4")
             return TunEnsureResult.STARTING
         }
 
+        val callStartedAt = SystemClock.elapsedRealtime()
         val hadPrevious = tunStartedFor.isNotEmpty()
         return try {
-            if (hadPrevious) {
+            val startedOk = if (hadPrevious) {
                 AppLogger.i(TAG, "ensureTun: params changed ($tunStartedFor -> $key), restarting service")
                 restartVpnService(ipv4, proxyCidrs)
             } else {
                 AppLogger.i(TAG, "ensureTun: first start for $ipv4")
                 startVpnService(ipv4, proxyCidrs)
             }
+            if (!startedOk) {
+                // startService 自己就失败了：不会有 onStartCommand，也不会有 establish ——
+                // 立刻报 blocked（等 establish 超时是纯白等）
+                tunStartedFor = ""
+                AppLogger.e(TAG, "ensureTun: startService failed for $ipv4 — blocked")
+                return TunEnsureResult.TUN_BLOCKED
+            }
             tunStartedFor = key
+            // 第四批：startService 之后**立即**看一眼 establish 是否已经失败（同进程里
+            // onStartCommand 跑在服务线程，可能在返回前就完成了 establish）。
+            // 命中就马上返回 TUN_BLOCKED，把「失败原因」送到状态机，而不是留给它 10s 超时。
+            val freshErr = establishErrorSince(callStartedAt)
+            if (freshErr != null) {
+                tunStartedFor = ""
+                AppLogger.w(TAG, "ensureTun: establish failed right away ($freshErr) — blocked")
+                return TunEnsureResult.TUN_BLOCKED
+            }
             TunEnsureResult.STARTING
         } catch (t: Throwable) {
             AppLogger.e(TAG, "ensureTun: failed", t)
             TunEnsureResult.FAILED
         }
     }
+
+    /**
+     * 最近一次 establish 失败（NONE → null）。
+     * **只在 establish 成功后才被清空**，所以「非 null」= 这一组 TUN 的最后一次尝试是失败的。
+     */
+    private fun blockedError(): TunEstablishError? =
+        EasyTierVpnService.lastEstablishError.takeIf { it != TunEstablishError.NONE }
+
+    /**
+     * 供状态机轮询：`sinceMs`（`SystemClock.elapsedRealtime()`）之后是否出现过新的 establish 失败。
+     *
+     * 为什么需要它：`startService` 是异步的，失败可能在本调用返回之后才发生。状态机在等
+     * `isTunUp()` 的循环里用这个方法**提前跳出**，从而把 10s 的超时白等压缩到 ≤200ms。
+     * 只读静态字段，不发起任何动作，可在任意线程调用。
+     */
+    fun establishErrorSince(sinceMs: Long): TunEstablishError? =
+        blockedError()?.takeIf { EasyTierVpnService.lastEstablishErrorAt >= sinceMs }
 
     /** 当前 TUN 是否为「这一组 ipv4 + CIDR」而建（供状态机做快路径判断）。 */
     fun isTunTrackedFor(ipv4: String, proxyCidrs: List<String>): Boolean {

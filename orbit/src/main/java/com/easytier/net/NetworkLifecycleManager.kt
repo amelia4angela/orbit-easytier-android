@@ -1,6 +1,8 @@
 package com.easytier.net
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.easytier.AppLogger
 import com.easytier.jni.EasyTierJNI
@@ -8,6 +10,7 @@ import com.easytier.jni.EasyTierManager
 import com.easytier.jni.NetworkProbe
 import com.easytier.jni.TunEnsureResult
 import com.easytier.vpn.EasyTierVpnService
+import com.easytier.vpn.TunEstablishError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,14 @@ import java.util.concurrent.atomic.AtomicLong
  * - 状态链固定为 `Connecting → EstablishingTun → Connected`，
  *   [NetState.Connected] 只在 `EasyTierVpnService.isTunUp()` 为 true 时才发。
  * - [runRecovery] 除了重建核心，还必须等到 TUN 建起来才算这次恢复成功（超时算失败）。
+ *
+ * 第四批（establish() 失败必须反馈 —— 修「一直在启动」）：
+ * - 其他 VPN（Clash TUN 等）占着 VpnService 时 `establish()` 返回 null，但 `prepare()`
+ *   仍是 null（系统认为我们有授权），第二批的 [VpnEnvMonitor] 拦不住这条路。
+ *   现在失败原因由 `EasyTierVpnService.lastEstablishError` 暴露 →
+ *   `EasyTierManager` 翻译成 [TunEnsureResult.TUN_BLOCKED] → 本类 [TunReadiness.BLOCKED]
+ *   → [onTunBlocked] 立刻归因到 [NetState.VpnConflict] / [NetState.CoreFailed]，
+ *   **不再**傻等 `TUN_ESTABLISH_TIMEOUT_MS`(10s) 然后 5 次白等 + 无限重试。
  *
  * 四条硬约束（改动前请先读）：
  * 1. **串行化**：start / stop 全部过 [gate]（Mutex），不会有两个 native 启动并发。
@@ -169,6 +180,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
 
     /** VPN 授权 / 占用真检测（对外只给 VpnAuthState）。 */
     private val vpnEnv = VpnEnvMonitor(appContext, networkMonitor)
+
+    /** 第四批：TUN 失败归因要用「默认网络是不是 VPN」，直接问 ConnectivityManager。 */
+    private val connectivityManager: ConnectivityManager? =
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
     /** 指数退避策略：1s→30s，±20% 抖动，上限 8 次。 */
     private val policy = RecoveryPolicy()
@@ -728,6 +743,16 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     TunReadiness.COOLDOWN -> {
                         // 冷却中：本轮什么都没做，不计数（否则 5s 冷却会被算成 2~3 次失败）
                     }
+                    // 第四批：TUN 被明确拒绝 —— 状态已在 ensureTunReady/onTunBlocked 里
+                    // 置成 VpnConflict / CoreFailed，这里只负责退出循环，**不进退避、不重试**。
+                    TunReadiness.BLOCKED -> {
+                        NetworkDiagnostics.trace(
+                            "monitor:stop-tun-blocked",
+                            mapOf("generation" to gen, "state" to _state.value.toUiLabel(false))
+                        )
+                        monitorJob = null
+                        return@launch
+                    }
                     TunReadiness.RETRY -> {
                         if (++tunFailStreak >= TUN_MAX_FAILED_ATTEMPTS) {
                             monitorJob = null
@@ -862,7 +887,15 @@ class NetworkLifecycleManager private constructor(app: Context) {
         /** 上一次刚失败，冷却中 —— 本轮没发起任何动作，**不算一次失败**。 */
         COOLDOWN,
         /** 本次真的失败了（超时 / 异常 / 参数非法）—— 不能报 Connected，计入失败次数。 */
-        RETRY
+        RETRY,
+        /**
+         * `establish()` 被**明确拒绝**（被其他 VPN 占用 / 失去授权 / startService 发不出去）。
+         *
+         * 与 [RETRY] 的区别是不重试：状态已经在 [onTunBlocked] 里置成
+         * [NetState.VpnConflict] 或 [NetState.CoreFailed]，监控/恢复循环都必须退出，
+         * 否则就会变成「5 次白等 + 无限重试 + UI 永久正在启动」。
+         */
+        BLOCKED
     }
 
     /**
@@ -886,6 +919,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
         if (SystemClock.elapsedRealtime() - lastTunFailAt < TUN_RETRY_COOLDOWN_MS) return TunReadiness.COOLDOWN
 
         emit(gen, NetState.EstablishingTun)
+        // 第四批：以本次调用为界，只认这条界之后新产生的 establish 失败
+        val tunCallStartedAt = SystemClock.elapsedRealtime()
         val result = runCatching { core.ensureTunEstablished(ipv4, cidrs) }
             .onFailure { AppLogger.w(TAG, "ensureTun failed: ${it.message}") }
             .getOrNull() ?: TunEnsureResult.FAILED
@@ -900,6 +935,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 emit(gen, NetState.WaitingVpnPermission)
                 return TunReadiness.WAITING_PERMISSION
             }
+            // 第四批：establish 已被明确拒绝 —— 立刻给终态，不做任何等待
+            TunEnsureResult.TUN_BLOCKED -> return onTunBlocked(gen, ipv4, "ensureTunEstablished")
             TunEnsureResult.FAILED -> {
                 lastTunFailAt = SystemClock.elapsedRealtime()
                 return TunReadiness.RETRY
@@ -923,6 +960,13 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 )
                 return TunReadiness.READY
             }
+            // 第四批（修「一直在启动」）：establish 已经明确失败 → **立刻**结束等待。
+            // 旧实现只能等满 TUN_ESTABLISH_TIMEOUT_MS(10s) 再进冷却/重试，5 次之后
+            // 监控协程自己退出但状态仍停在 EstablishingTun —— UI 于是永久「正在启动」。
+            val establishError = core.establishErrorSince(tunCallStartedAt)
+            if (establishError != null) {
+                return onTunBlocked(gen, ipv4, "establishError=$establishError")
+            }
             delay(TUN_POLL_INTERVAL_MS)
         }
 
@@ -937,6 +981,64 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
         )
         return TunReadiness.RETRY
+    }
+
+    /**
+     * TUN 被**明确拒绝**之后的统一收尾（第四批）：归因 → 诊断 → 终态，然后**停止**监控/恢复。
+     *
+     * 归因规则（顺序不能反）：
+     * 1. 默认网络带 `TRANSPORT_VPN` 且我们自己的 TUN 没起来
+     *    （`EasyTierVpnService.self == null || !isTunUp()`）→ [NetState.VpnConflict]
+     *    （别人的 VPN 占着 VpnService，`establish()` 必然失败）。
+     * 2. 其它情况 → [NetState.CoreFailed]，原因带上 VpnService 报的 establish 错误码。
+     *
+     * 为什么不能转身进 [enterRecovery]：VPN 占用是**环境问题**，只能等环境变化
+     * （第二批规则：这一类不进指数退避），无脑重试只会让 UI 在「正在启动」和「正在重连」之间抖。
+     */
+    private fun onTunBlocked(gen: Long, ipv4: String, why: String): TunReadiness {
+        val vpnNetworkHeld = vpnHoldsDefaultNetwork()
+        val ownTunUp = EasyTierVpnService.isTunUp()
+        val establishError: TunEstablishError = EasyTierVpnService.lastEstablishError
+        val takenByOtherVpn = vpnNetworkHeld && !ownTunUp
+        NetworkDiagnostics.log(
+            "tun:blocked", DiagCategory.VPN_TAKEOVER,
+            mapOf(
+                "generation" to gen,
+                "ipv4" to ipv4,
+                "why" to why,
+                "establishError" to establishError.name,
+                "vpnNetworkHeld" to vpnNetworkHeld,
+                "ownTunUp" to ownTunUp,
+                "ownServiceAlive" to (EasyTierVpnService.self != null),
+                "verdict" to if (takenByOtherVpn) "vpn-takeover" else "establish-failed"
+            )
+        )
+        // 建 TUN 已确定失败：监控循环不该再跑（下一次用户启动会重建）
+        monitorJob = null
+        if (takenByOtherVpn) {
+            emit(gen, NetState.VpnConflict)
+        } else {
+            emit(gen, NetState.CoreFailed("TUN establish failed (${establishError.name})"))
+        }
+        return TunReadiness.BLOCKED
+    }
+
+    /**
+     * 默认网络是否是 VPN（**不判断是不是我们自己的**，调用点再用 `isTunUp()` 排除）。
+     * 取不到时回落到 [NetworkMonitor] 的 `TRANSPORT_VPN` 跟踪结果。
+     */
+    @Suppress("DEPRECATION") // activeNetwork：minSdk 23 上这是可用入口（默认网络回调要 API 24）
+    private fun vpnHoldsDefaultNetwork(): Boolean {
+        return try {
+            val cm = connectivityManager ?: return networkMonitor.snapshot().isVpn
+            // activeNetwork 已废弃但仍返回「当前默认网络」，minSdk 23 上没有 API 24 的替代
+            val net = cm.activeNetwork ?: return networkMonitor.snapshot().isVpn
+            val caps = cm.getNetworkCapabilities(net) ?: return networkMonitor.snapshot().isVpn
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "vpnHoldsDefaultNetwork probe failed: ${t.message}")
+            networkMonitor.snapshot().isVpn
+        }
     }
 
     // ── 恢复流程（指数退避） ──
@@ -1118,6 +1220,22 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     recoveryAborted(gen, "new-generation")
                     return
                 }
+                // 第四批：TUN 被明确拒绝（其他 VPN 占用 / establish 失败）时终态已经给出，
+                // 恢复流程必须收手 —— 否则下一轮会把终态覆盖成 Reconnecting，
+                // UI 就永远在「正在重连」里打转。
+                val terminal = _state.value
+                if (terminal is NetState.VpnConflict || terminal is NetState.CoreFailed) {
+                    NetworkDiagnostics.log(
+                        "recovery:stop-tun-blocked", DiagCategory.VPN_TAKEOVER,
+                        mapOf(
+                            "generation" to gen,
+                            "attempt" to attempt,
+                            "state" to terminal.toUiLabel(false),
+                            "establishError" to EasyTierVpnService.lastEstablishError.name
+                        )
+                    )
+                    return
+                }
                 // 超时算一次失败：继续下一轮（不清 policy / 不跳号）
                 NetworkDiagnostics.log(
                     "recovery:tun-not-ready", DiagCategory.STALE_CONNECTION,
@@ -1165,6 +1283,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     TunReadiness.READY -> return true
                     // 缺授权：不在这里空转，交回 runRecovery 走 WaitingVpnPermission 分支
                     TunReadiness.WAITING_PERMISSION -> return false
+                    // 第四批：TUN 被明确拒绝，终态已由 onTunBlocked 给出 → 让 runRecovery 收手
+                    TunReadiness.BLOCKED -> return false
                     TunReadiness.COOLDOWN, TunReadiness.RETRY -> Unit
                 }
             }

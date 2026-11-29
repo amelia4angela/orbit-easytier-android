@@ -1280,13 +1280,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is NetState.VpnConflict -> {
-                AppLogger.w("MainActivity", "VPN externally revoked by another app")
+                AppLogger.w("MainActivity", "VPN conflict: another VPN holds VpnService (establish failed)")
                 isRunning = true
                 stopPolling()
+                val reason = s.toUiLabel(langZh)
                 updateConnectionState(
                     ConnectionStatus.REVOKED,
-                    subLabel = tr("VPN 被其他应用中断", "Interrupted by another VPN app")
+                    subLabel = reason
                 )
+                // 第四批：冲突现在也可能来自「establish() 失败」而不是系统 onRevoke，
+                // 卡片状态位只显示「已中断」，所以原因必须再用 Toast 明确说一次
+                // （`ConnectionButton.subLabel` 那条渲染路径当前无调用点）。
+                Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
             }
             // 断线自动恢复：按钮仍是「停止 VPN」，子标签说明正在第几次重试
             is NetState.Reconnecting -> {
@@ -1320,10 +1325,13 @@ class MainActivity : ComponentActivity() {
                 peerItems = emptyList()
                 getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
                     .putBoolean("is_running", false).apply()
+                val reason = s.toUiLabel(langZh)
                 updateConnectionState(
                     ConnectionStatus.ERROR,
-                    subLabel = s.toUiLabel(langZh)
+                    subLabel = reason
                 )
+                // 第四批：establish 失败（非 VPN 占用）也走这里，原因要能看见
+                Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
             }
             // 其余（检测网络 / 启动核心 / 连接中 / 超时…）：只刷子标签，按钮仍是「停止 VPN」
             else -> updateConnectionState(

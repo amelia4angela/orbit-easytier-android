@@ -1,5 +1,7 @@
 package com.easytier.ui.glass.components
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,7 +50,7 @@ fun GlassTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
-                GlassIconButton(icon = "‹", onClick = onBack, level = level)
+                GlassIconButton(icon = Icons.Outlined.ArrowBack, onClick = onBack, level = level)
             } else {
                 androidx.compose.foundation.layout.Spacer(Modifier.width(38.dp))
             }

@@ -12,14 +12,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Subject
-import androidx.compose.material.icons.automirrored.rounded.Subject
-import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntOffset
@@ -263,18 +266,18 @@ fun MainScreen(
                 label = T("仪表盘", "Dashboard", langZh)
             ),
             LiquidGlassNavItem(
-                icon = Icons.Outlined.Description,
-                selectedIcon = Icons.Rounded.Description,
+                icon = Icons.Outlined.Article,
+                selectedIcon = Icons.Rounded.Article,
                 label = T("配置", "Config", langZh)
             ),
             LiquidGlassNavItem(
-                icon = Icons.AutoMirrored.Outlined.Subject,
-                selectedIcon = Icons.AutoMirrored.Rounded.Subject,
+                icon = Icons.Outlined.Notes,
+                selectedIcon = Icons.Rounded.Notes,
                 label = T("日志", "Logs", langZh)
             ),
             LiquidGlassNavItem(
-                icon = Icons.Outlined.Build,
-                selectedIcon = Icons.Rounded.Build,
+                icon = Icons.Outlined.Settings,
+                selectedIcon = Icons.Rounded.Settings,
                 label = T("设置", "Settings", langZh)
             )
         )
@@ -685,25 +688,30 @@ private fun DrawScope.drawImageBackdrop(bmp: Bitmap, canvasSize: Size, dark: Boo
 val SettingsIconBoxSize = 24.dp
 val SettingsIconGap = 12.dp
 
+/**
+ * 设置行左侧图标位（24dp 固定容器，保证所有行的文字起点精确对齐）。
+ *
+ * **接收 ImageVector 而不是字符串**：此前签名是 `icon: String?` + `Text(fontSize = 18.sp)`，
+ * 于是 ☁ / ⚙ / A / ○ / ◇ / ▤ / ✦ 这些字符被当图标用 —— 字宽不一、描边无法统一、
+ * 深浅色下粗细也不稳，是「图标看起来像拼凑」的主要来源。
+ * 改成矢量图标后：尺寸固定 20dp（[AppIconSize.Row]）、线性风格统一、随主题自动取色。
+ */
 @Composable
 fun SettingsRowIcon(
-    icon: String?,
-    color: Color = Color.Unspecified
+    icon: ImageVector,
+    contentDescription: String? = null,
+    tint: Color? = null
 ) {
     Box(
         modifier = Modifier.size(SettingsIconBoxSize),
         contentAlignment = Alignment.Center
     ) {
-        if (!icon.isNullOrEmpty()) {
-            Text(
-                text = icon,
-                color = color,
-                fontSize = 18.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+        AppIcon(
+            icon = icon,
+            contentDescription = contentDescription,
+            size = AppIconSize.Row,
+            tint = tint
+        )
     }
 }
 
@@ -713,7 +721,7 @@ fun SettingsRowIcon(
  */
 @Composable
 fun SettingsNavRow(
-    icon: String,
+    icon: ImageVector,
     title: String,
     colors: AppColors,
     subtitle: String? = null,
@@ -746,7 +754,13 @@ fun SettingsNavRow(
                 Spacer(Modifier.width(6.dp))
             }
             if (showChevron) {
-                Text("›", color = colors.textTertiary, fontSize = 18.sp)
+                // chevron 也用矢量图标：字符 "›" 在不同字体/字号下粗细与基线都不稳，
+                // 和矢量图标并排时会露馅。
+                AppIcon(
+                    icon = Icons.Outlined.ChevronRight,
+                    size = AppIconSize.Inline,
+                    tint = colors.textTertiary
+                )
             }
         }
     }
@@ -1016,7 +1030,7 @@ fun AboutPage(
                     // ── 更新通道：开发版（含 prerelease）/ 稳定版（只认正式发布）──
                     HmDropdownField(
                         label = T("更新通道", "Update channel", langZh),
-                        icon = "⇅",
+                        icon = Icons.Outlined.SwapVert,
                         options = listOf(
                             HmDropdownOption(
                                 label = T("开发版", "Dev", langZh),

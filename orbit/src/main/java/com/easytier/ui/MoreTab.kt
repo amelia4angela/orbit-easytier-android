@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.outlined.Subject
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.outlined.Build
@@ -38,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -156,7 +162,7 @@ internal fun MoreTab(
     ) {
         // Config Server — lifted out of General, sits at the very top
         SettingsNavRow(
-            icon = "☁",
+            icon = Icons.Outlined.Dns,
             title = T("配置服务器", "Config Server", langZh),
             subtitle = T("从远端 URL 一键拉取 TOML 配置", "Fetch TOML config from URL", langZh),
             colors = colors,
@@ -165,7 +171,7 @@ internal fun MoreTab(
 
         // General → core / logs / permissions (moved to its own sub-page)
         SettingsNavRow(
-            icon = "⚙",
+            icon = Icons.Outlined.Tune,
             title = T("常规", "General", langZh),
             colors = colors,
             onClick = { onNavigateToGeneral() }
@@ -174,7 +180,7 @@ internal fun MoreTab(
         // Language — 当前值 + 三角指示，点开行下方弹层（简体中文 / English）
         HmDropdownField(
             label = T("语言", "Language", langZh),
-            icon = "A",
+            icon = Icons.Outlined.Language,
             options = listOf(
                 HmDropdownOption(label = "简体中文", value = "zh"),
                 HmDropdownOption(label = "English", value = "en")
@@ -190,7 +196,7 @@ internal fun MoreTab(
 
         // Theme — current value + chevron, enters the theme sub-page
         SettingsNavRow(
-            icon = if (isDarkTheme) "●" else "○",
+            icon = Icons.Outlined.Palette,
             title = T("主题", "Theme", langZh),
             value = themeValue,
             colors = colors,
@@ -210,7 +216,7 @@ internal fun MoreTab(
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsRowIcon("◇")
+                SettingsRowIcon(Icons.Outlined.Info)
                 Spacer(Modifier.width(SettingsIconGap))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

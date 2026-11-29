@@ -18,6 +18,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -213,7 +222,7 @@ fun GeneralPage(
     SettingsSubPage(title = T("常规", "General", langZh), onBack = onBack) {
         // 1. 权限管理 — top of General
         SettingsNavRow(
-            icon = "🛡",
+            icon = Icons.Outlined.Shield,
             title = T("权限管理", "Permissions", langZh),
             subtitle = T("通知、VPN、电池优化与安装", "Notifications, VPN, battery & install", langZh),
             colors = colors,
@@ -232,7 +241,7 @@ fun GeneralPage(
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SettingsRowIcon("🔋")
+                    SettingsRowIcon(Icons.Outlined.BatteryFull)
                     Spacer(Modifier.width(SettingsIconGap))
                     Text(
                         T("省电模式", "Power Saving", langZh),
@@ -257,7 +266,7 @@ fun GeneralPage(
         // 2. 内存限制 — log buffer / polling profile, picked from an anchored dropdown
         HmDropdownField(
             label = T("内存限制", "Memory Limit", langZh),
-            icon = "💾",
+            icon = Icons.Outlined.Memory,
             options = listOf(
                 HmDropdownOption(
                     label = T("标准", "Standard", langZh),
@@ -309,7 +318,7 @@ fun GeneralPage(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                SettingsRowIcon("≡")
+                SettingsRowIcon(Icons.Outlined.Tune)
                 Spacer(Modifier.width(SettingsIconGap))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -346,7 +355,7 @@ fun GeneralPage(
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsRowIcon("↻")
+                SettingsRowIcon(Icons.Outlined.RestartAlt)
                 Spacer(Modifier.width(SettingsIconGap))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -508,7 +517,7 @@ fun ThemePage(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SettingsRowIcon("✦")
+            SettingsRowIcon(Icons.Outlined.AutoAwesome)
             Spacer(Modifier.width(SettingsIconGap))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -560,7 +569,7 @@ fun ThemePage(
 
         HmDropdownField(
             label = T("背景模式", "Background", langZh),
-            icon = "🖼",
+            icon = Icons.Outlined.Wallpaper,
             options = listOf(
                 HmDropdownOption(
                     label = T("渐变（默认）", "Gradient (default)", langZh),
@@ -647,7 +656,7 @@ fun ThemePage(
 
         HmDropdownField(
             label = T("交互动画", "Animations", langZh),
-            icon = "🎞",
+            icon = Icons.Outlined.Animation,
             options = listOf(
                 HmDropdownOption(
                     label = T("开启（默认）", "On (default)", langZh),
@@ -686,7 +695,7 @@ fun ThemePage(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SettingsRowIcon("▤")
+            SettingsRowIcon(Icons.Outlined.Wallpaper)
             Spacer(Modifier.width(SettingsIconGap))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -742,7 +751,7 @@ private fun BgRefreshRow(
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsRowIcon("↻")
+            SettingsRowIcon(Icons.Outlined.RestartAlt)
             Spacer(Modifier.width(SettingsIconGap))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

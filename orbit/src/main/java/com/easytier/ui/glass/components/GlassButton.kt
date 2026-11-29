@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -193,7 +194,7 @@ fun GlassButton(
  */
 @Composable
 fun GlassIconButton(
-    icon: String,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     level: GlassLevel = LocalGlassLevel.current,
@@ -212,6 +213,12 @@ fun GlassIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(icon, color = colors.textPrimary, fontSize = 15.sp)
+        // 矢量图标而非字符 "‹"：字符的粗细/基线随字体变化，和矢量图标并排会露馅。
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.textPrimary
+        )
     }
 }

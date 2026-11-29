@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -86,7 +87,7 @@ data class HmDropdownOption(
 @Composable
 fun HmDropdownField(
     label: String,
-    icon: String? = null,
+    icon: ImageVector? = null,
     options: List<HmDropdownOption>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -164,11 +165,17 @@ fun HmDropdownField(
                 if (card) {
                     // Same 24dp + 12dp icon slot as SettingsNavRow so the label
                     // column starts at the exact same x in every settings row.
-                    SettingsRowIcon(
-                        icon = icon,
-                        color = if (enabled) colors.textSecondary
-                        else colors.textTertiary.copy(alpha = 0.7f)
-                    )
+                    // icon 可空：没有图标时也保留 24dp 槽位 + 12dp 间距，
+                    // 这样所有设置行的文字起点仍然对齐（不然会左右跳）。
+                    if (icon != null) {
+                        SettingsRowIcon(
+                            icon = icon,
+                            tint = if (enabled) colors.textSecondary
+                            else colors.textTertiary.copy(alpha = 0.7f)
+                        )
+                    } else {
+                        Spacer(Modifier.width(SettingsIconBoxSize))
+                    }
                     Spacer(Modifier.width(SettingsIconGap))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

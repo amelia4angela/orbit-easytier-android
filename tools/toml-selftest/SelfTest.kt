@@ -274,11 +274,33 @@ fun main() {
     }
     run {
         val (ip6, _) = ipOf("ipv6 = \"fd00::5/64\"")
-        check(ip6.isEmpty(), "lenient 纯 IPv6 不污染 IP 栏 (${ip6})")
+        // 兜底逻辑会给空 IP 填默认值，所以这里判定的重点是「IPv6 地址没被塞进 IPv4 栏」，
+        // 而不是「IP 栏必须为空」。
+        check(!ip6.contains("::") && ip6 != "fd00::5", "lenient 纯 IPv6 不污染 IP 栏 (${ip6})")
     }
     run {
         val st = TomlUtils.parseLenient("dhcp = true # 自动").state
         check(st.dhcp, "lenient 布尔值带注释 → true")
+    }
+
+    // ── 9) 真实样本：用户分享的「不标准」JSON（ip / prefix 都是空串）——
+    //        要求：字段全部要能进，本地 IP 用兜底值补上并给出提示。
+    run {
+        val userJson = """
+            {"networkName":"nas-net","secret":"0e8f6dd53780c5fbe801165b3c9f6484","server":"74.82.201.241","port":"11011","ip":"","prefix":"","instanceName":"iqoo","hostname":"","dhcp":false,"disableIpv6":false,"noTun":false,"bindDevice":"","disableP2p":false,"p2pOnly":false,"lazyP2p":false,"aggressiveP2p":true,"disableTcpHp":false,"disableUdpHp":false,"disableSymHp":false,"enableKcpProxy":false,"disableKcpInput":false,"enableQuicProxy":false,"disableQuicInput":false,"proxyForwardBySystem":false,"relayAllRpc":false,"exitNode":false,"latencyFirst":false,"multiThread":false,"useSmoltcp":false,"mtu":"","disableEncrypt":false,"privateMode":false,"acceptDns":false,"socks5":"","portForward":"","encryptAlgo":"","compression":"","proxyNetworks":"","exitNodes":"","dnsServer":"10.144.144.1","dnsEnabled":false,"extraServers":["tcp://[2607:8700:3400:da5a::2]:11011"],"nodes":[{"protocol":"tcp","address":"74.82.201.241","port":"11011"},{"protocol":"tcp","address":"[2607:8700:3400:da5a::2]","port":"11011"}],"powerSaving":false,"memoryLimit":"standard"}
+        """.trimIndent()
+        val res = TomlUtils.parseLenient(userJson)
+        check(res.state.networkName == "nas-net", "user JSON: networkName (${res.state.networkName})")
+        check(res.state.secret.isNotEmpty(), "user JSON: secret")
+        check(res.state.server == "74.82.201.241", "user JSON: server (${res.state.server})")
+        check(res.state.port == "11011", "user JSON: port (${res.state.port})")
+        check(res.state.nodes.size == 2, "user JSON: nodes 两个地址 (${res.state.nodes.size})")
+        check(res.state.instanceName == "iqoo", "user JSON: instanceName")
+        check(res.state.dnsServer == "10.144.144.1", "user JSON: dnsServer (${res.state.dnsServer})")
+        check(res.state.aggressiveP2p, "user JSON: aggressiveP2p")
+        check(res.state.ipAddress == "10.144.144.2", "user JSON: 空 IP 自动兜底 (${res.state.ipAddress})")
+        check(res.state.ipPrefix == "24", "user JSON: 空 prefix 兜底 (${res.state.ipPrefix})")
+        check(res.warnings.any { it.contains("本地 IP") }, "user JSON: 兜底要有提示")
     }
 
     println()

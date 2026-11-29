@@ -771,7 +771,8 @@ object TomlUtils {
                     "network_secret", "networksecret", "secret", "password", "passwd", "network_key" -> {
                         cfg = cfg.copy(secret = value); consumed = true
                     }
-                    "ipv4", "ip", "ip_address", "ip_addr", "ipv4_addr", "tun_ip" -> {
+                    "ipv4", "ip", "ip_address", "ip_addr", "ipv4_addr", "ipv4_address",
+                    "tun_ip", "tun_address", "ipaddress", "ipaddr" -> {
                         cfg = applyIp(cfg, value, warnings); consumed = true
                     }
                     "ip_prefix", "ipv4_prefix", "prefix", "netmask", "subnet" -> {
@@ -1035,11 +1036,27 @@ object TomlUtils {
     }
 
     private fun applyIp(cfg: ConfigState, rawValue: String, warnings: MutableList<String>): ConfigState {
-        val v = rawValue.trim()
-        val ip = v.substringBefore('/').trim()
-        val prefix = if (v.contains('/')) v.substringAfter('/').trim().filter { it.isDigit() } else ""
-        if (!looksLikeIp(ip)) warnings.add("IP 字段格式可疑: $v")
-        return cfg.copy(ipAddress = ip, ipPrefix = prefix.ifEmpty { cfg.ipPrefix })
+        // 宽容解析（导入别人的配置时格式千奇百怪）：
+        //  - 多地址 `1.2.3.4/24,1.2.3.5/24` → 只取第一个
+        //  - `1.2.3.4 /24`、`1.2.3.4/ 24` 之类的空格 → 容忍
+        //  - 没写 /prefix → 用已有的 prefix，再没有就回落 24（不再留空）
+        //  - 纯 IPv6 落到这里 → 忽略，不污染 IPv4 栏
+        val first = rawValue.trim()
+            .substringBefore(',')
+            .substringBefore(' ')
+            .substringBefore('\t')
+            .trim()
+        if (first.isEmpty()) return cfg
+        if (first.contains(':') && !first.contains('.')) return cfg
+
+        val ip = first.substringBefore('/').trim()
+        if (ip.isEmpty()) return cfg
+        val explicit = if (first.contains('/'))
+            first.substringAfter('/').trim().filter { it.isDigit() }
+        else ""
+        val prefix = explicit.ifEmpty { cfg.ipPrefix.ifEmpty { "24" } }
+        if (!looksLikeIp(ip)) warnings.add("IP 字段格式可疑: $rawValue")
+        return cfg.copy(ipAddress = ip, ipPrefix = prefix)
     }
 
     private fun looksLikeIp(s: String): Boolean =

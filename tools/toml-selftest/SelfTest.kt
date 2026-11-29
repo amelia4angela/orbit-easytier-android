@@ -239,6 +239,48 @@ fun main() {
     check(ls.powerSaving, "parseLenient: disable_upnp → powerSaving")
     check(ls.nodes.size == 2, "parseLenient: peers")
 
+    // ── 8) 导入宽容化：IP 字段的各种「脏」写法都要认出来 ──
+    // 背景：导入别人的配置时，最常见的是值后面跟 # 注释、键名不叫 ipv4、缺 /prefix。
+    fun ipOf(toml: String): Pair<String, String> {
+        val st = TomlUtils.parseLenient(toml).state
+        return st.ipAddress to st.ipPrefix
+    }
+    run {
+        val (ip1, p1) = ipOf(
+            """
+            [network_identity]
+            network_name = "n"
+            network_secret = "s"
+            ipv4 = "10.144.144.5/24" # 家里这台
+            """.trimIndent()
+        )
+        check(ip1 == "10.144.144.5" && p1 == "24", "lenient ipv4 + 行内注释 (${ip1}/${p1})")
+    }
+    run {
+        val (ip2, p2) = ipOf("[network_identity]\nip = 10.144.144.6")
+        check(ip2 == "10.144.144.6" && p2 == "24", "lenient 键名 ip + 无前缀回落 (${ip2}/${p2})")
+    }
+    run {
+        val (ip3, p3) = ipOf("[network_identity]\nipv4_address = '10.0.0.5/16'")
+        check(ip3 == "10.0.0.5" && p3 == "16", "lenient ipv4_address + 单引号 (${ip3}/${p3})")
+    }
+    run {
+        val (ip4, p4) = ipOf("ipv4 = \"10.1.1.1/24,10.1.1.2/24\"")
+        check(ip4 == "10.1.1.1" && p4 == "24", "lenient 多地址取首个 (${ip4}/${p4})")
+    }
+    run {
+        val (ip5, p5) = ipOf("ipv4 = 192.168.9.9")
+        check(ip5 == "192.168.9.9" && p5 == "24", "lenient 裸值无引号 (${ip5}/${p5})")
+    }
+    run {
+        val (ip6, _) = ipOf("ipv6 = \"fd00::5/64\"")
+        check(ip6.isEmpty(), "lenient 纯 IPv6 不污染 IP 栏 (${ip6})")
+    }
+    run {
+        val st = TomlUtils.parseLenient("dhcp = true # 自动").state
+        check(st.dhcp, "lenient 布尔值带注释 → true")
+    }
+
     println()
     if (failures == 0) println("ALL CHECKS PASSED") else println("FAILURES: $failures")
 }

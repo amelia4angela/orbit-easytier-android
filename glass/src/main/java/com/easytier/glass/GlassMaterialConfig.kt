@@ -99,11 +99,21 @@ object GlassMaterialConfig {
 
     // ── 取值范围（UI 滑块与 resolve 共用，避免两处各写一套 clamp）───────────
 
+    /** 倍率下限：0.4 已经足够淡，再低就接近无材质 */
     val MUL_MIN = 0.4f
-    val MUL_MAX = 1.8f
 
-    /** 圆角倍率的额外上限：太大时连续圆角的 smoothing 会算出负控制点。 */
-    private const val CORNER_MUL_MAX = 1.6f
+    /** 倍率上限：3.0（原 1.8，按需求放开）。alpha 类字段在 resolve 里仍 clamp 到 0..1。 */
+    val MUL_MAX = 3f
+
+    /**
+     * 圆角倍率的额外上限。
+     *
+     * 和 [MUL_MAX] 分开是有原因的：圆角倍率乘的是**实际 dp**（sm=12dp × 3 = 36dp），
+     * 而连续圆角（squircle）的 smoothing 是固定值，半径过大时控制点会被推到形状外，
+     * 极端值下 Curve 会出现自交或负控制点。3.0 实测可用（36dp 圆角在常见卡高下仍合法），
+     * 再往上没有收益，所以卡在 3.0 而不是跟着 alpha 倍率无限开。
+     */
+    private const val CORNER_MUL_MAX = 3f
 
     // ── 解析 ──────────────────────────────────────────────────────────────────
 
@@ -202,7 +212,7 @@ object GlassMaterialConfig {
         highlightMul = s.highlightMul.coerceIn(MUL_MIN, MUL_MAX)
         cornerMul = s.cornerMul.coerceIn(MUL_MIN, CORNER_MUL_MAX)
         tintColor = Color(s.tintColorArgb)
-        tintMul = s.tintMul.coerceIn(0f, 2f)
+        tintMul = s.tintMul.coerceIn(0f, 3f)
     }
 
     /** 恢复出厂材质（不影响主题模式 / 深浅色 / 壁纸延伸）。 */

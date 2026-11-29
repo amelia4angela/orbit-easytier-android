@@ -144,7 +144,7 @@ internal fun GlassMaterialSettingsSection(
             label = T("材质染色（0 = 完全中性）", "Material tint (0 = fully neutral)", langZh),
             value = tintMul,
             colors = colors,
-            range = 0f..2f,
+            range = 0f..3f,
             onValueChange = { tintMul = it; push() }
         )
 

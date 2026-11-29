@@ -48,7 +48,6 @@ import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.AppThemeManager
-import com.easytier.ui.theme.GlassIntensity
 import com.easytier.ui.theme.PerformanceMode
 import com.easytier.ui.theme.ThemePreferencesRepository
 import com.easytier.ui.theme.LocalIsDarkTheme
@@ -639,47 +638,12 @@ fun ThemePage(
             }
         }
 
-        // ── 玻璃强度 / 性能模式 / 动画（EasyTier Next 阶段 E）──
-        // 数据层在 ThemePreferencesRepository；本页直接读写，不改 ThemePage 签名，
-        // 避免波及 MainScreen 的调用点。三个键与旧代码同一 prefs 文件，可并存可回滚。
+        // ── 动效 ──
+        // 材质参数（透明度/模糊/阴影/描边/高光/圆角/染色）统一在下方「外观与材质」区，
+        // 这里只留动画开关。原来的「玻璃效果强度」三档已删除 —— 它和新材质区的倍率滑块
+        // 语义重复，而且滑块能调到更细，保留两套只会让人不知道该信哪个。
         val prefsCtx = LocalContext.current
-        var glassLevel by remember { mutableStateOf(ThemePreferencesRepository.glassIntensity(prefsCtx)) }
         var animOn by remember { mutableStateOf(ThemePreferencesRepository.isAnimationEnabled(prefsCtx)) }
-
-        HmDropdownField(
-            label = T("玻璃效果强度", "Glass intensity", langZh),
-            icon = "✨",
-            options = listOf(
-                HmDropdownOption(
-                    label = T("克制（省电）", "Subtle", langZh),
-                    value = GlassIntensity.SUBTLE.name,
-                    hint = T("模糊半径 ×0.6，高光减半", "Blur radius ×0.6, weaker highlight", langZh)
-                ),
-                HmDropdownOption(
-                    label = T("标准（默认）", "Standard", langZh),
-                    value = GlassIntensity.STANDARD.name,
-                    hint = T("项目当前视觉", "Project default look", langZh)
-                ),
-                HmDropdownOption(
-                    label = T("浓郁", "Vivid", langZh),
-                    value = GlassIntensity.VIVID.name,
-                    hint = T("模糊 ×1.35，高光加强", "Blur ×1.35, stronger highlight", langZh)
-                )
-            ),
-            selectedIndex = GlassIntensity.entries.indexOf(glassLevel),
-            onSelect = { idx ->
-                val next = GlassIntensity.entries[idx]
-                glassLevel = next
-                ThemePreferencesRepository.setGlassIntensity(prefsCtx, next)
-            },
-            colors = colors,
-            hint = T(
-                "只影响玻璃材质的表现参数，不改变是否启用玻璃（那是上方的主题开关）。",
-                "Only affects glass material parameters, not whether glass is enabled (that is the theme switch above).",
-                langZh
-            ),
-            card = true
-        )
 
         HmDropdownField(
             label = T("交互动画", "Animations", langZh),

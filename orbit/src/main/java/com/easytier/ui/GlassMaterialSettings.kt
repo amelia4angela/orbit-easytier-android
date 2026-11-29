@@ -49,7 +49,6 @@ internal fun GlassMaterialSettingsSection(
     prefsCtx: Context
 ) {
     // 本地镜像：滑块要一个能立刻响应的 Float，同时写进全局 Config。
-    var glassOn by remember { mutableStateOf(GlassMaterialConfig.glassEnabled) }
     var blurOn by remember { mutableStateOf(GlassMaterialConfig.blurEnabled) }
     var opacity by remember { mutableFloatStateOf(GlassMaterialConfig.opacityMul) }
     var blurMul by remember { mutableFloatStateOf(GlassMaterialConfig.blurMul) }
@@ -61,7 +60,6 @@ internal fun GlassMaterialSettingsSection(
 
     /** 把当前六项 + 两开关写进全局引擎并落盘。 */
     fun push() {
-        GlassMaterialConfig.glassEnabled = glassOn
         GlassMaterialConfig.blurEnabled = blurOn
         GlassMaterialConfig.opacityMul = opacity
         GlassMaterialConfig.blurMul = blurMul
@@ -92,17 +90,6 @@ internal fun GlassMaterialSettingsSection(
         )
 
         // ── 两个开关 ──
-        MaterialSwitchRow(
-            title = T("玻璃材质", "Glass material", langZh),
-            hint = T(
-                "关闭后所有卡片切换为轻量实色材质，零玻璃绘制开销",
-                "Off switches every card to the lightweight solid material — zero glass drawing cost",
-                langZh
-            ),
-            checked = glassOn,
-            colors = colors,
-            onCheckedChange = { glassOn = it; push() }
-        )
         MaterialSwitchRow(
             title = T("导航栏背景模糊", "Navigation bar blur", langZh),
             hint = T(
@@ -202,7 +189,6 @@ internal fun GlassMaterialSettingsSection(
                             prefsCtx, GlassMaterialConfig.snapshot()
                         )
                         // 本地镜像同步回默认，否则滑块指针还停在旧位置
-                        glassOn = GlassMaterialConfig.glassEnabled
                         blurOn = GlassMaterialConfig.blurEnabled
                         opacity = 1f
                         blurMul = 1f

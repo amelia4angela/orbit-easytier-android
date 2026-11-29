@@ -47,6 +47,16 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * 配置表单是否可编辑（运行中 / 启动中为 false）。
@@ -130,7 +140,20 @@ fun ConfigForm(
                             .glassSurface(radius = GlassRadius.sm, shape = eyeShape, intensity = 0.8f),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (secretVisible) "🙈" else "👁", fontSize = 16.sp)
+                        Icon(
+                            imageVector = if (secretVisible) {
+                                Icons.Outlined.VisibilityOff
+                            } else {
+                                Icons.Outlined.Visibility
+                            },
+                            contentDescription = if (secretVisible) {
+                                T("隐藏密码", "Hide password", langZh)
+                            } else {
+                                T("显示密码", "Show password", langZh)
+                            },
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
 
@@ -233,11 +256,21 @@ fun ConfigForm(
                                         maxLines = 1,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    NodeActionButton("✎", colors.textTertiary, enabled = editable) {
+                                    NodeActionButton(
+                                        icon = Icons.Outlined.Edit,
+                                        tint = colors.textTertiary,
+                                        enabled = editable,
+                                        contentDescription = T("编辑节点", "Edit node", langZh)
+                                    ) {
                                         editingIndex = index
                                         nodeDialogVisible = true
                                     }
-                                    NodeActionButton("🗑", colors.dangerText, enabled = editable) {
+                                    NodeActionButton(
+                                        icon = Icons.Outlined.Delete,
+                                        tint = colors.dangerText,
+                                        enabled = editable,
+                                        contentDescription = T("删除节点", "Delete node", langZh)
+                                    ) {
                                         applyNodes(config.nodes.filterIndexed { i, _ -> i != index })
                                     }
                                 }
@@ -354,7 +387,12 @@ fun ConfigForm(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🛡", fontSize = 16.sp)
+                    Icon(
+                        imageVector = Icons.Outlined.Shield,
+                        contentDescription = null,
+                        tint = colors.accentLight,
+                        modifier = Modifier.size(17.dp)
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         T("DNS 配置", "DNS Config", langZh),
@@ -411,10 +449,15 @@ fun ConfigForm(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (advancedExpanded) "▲" else "▼",
-                            color = colors.textTertiary,
-                            fontSize = 12.sp
+                        Icon(
+                            imageVector = if (advancedExpanded) {
+                                Icons.Outlined.ExpandLess
+                            } else {
+                                Icons.Outlined.ExpandMore
+                            },
+                            contentDescription = null,
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -814,9 +857,10 @@ private fun SectionLabel(text: String, colors: AppColors) {
  */
 @Composable
 private fun NodeActionButton(
-    glyph: String,
+    icon: ImageVector,
     tint: ComposeColor,
     enabled: Boolean = true,
+    contentDescription: String? = null,
     onClick: () -> Unit
 ) {
     Box(
@@ -830,7 +874,14 @@ private fun NodeActionButton(
             modifier = Modifier.size(32.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(glyph, color = if (enabled) tint else tint.copy(alpha = 0.35f), fontSize = 14.sp)
+            // 原来是 "✎" / "🗑" 字符：字号 14sp 的字符和旁边 13sp 文本视觉重量不一致，
+            // 且 emoji 颜色由系统字体决定，跟玻璃材质对不上。统一成 17dp 线性图标。
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+                modifier = Modifier.size(17.dp)
+            )
         }
     }
 }

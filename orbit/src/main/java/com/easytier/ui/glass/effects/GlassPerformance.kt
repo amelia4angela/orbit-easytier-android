@@ -26,8 +26,8 @@ import com.easytier.ui.glass.LocalGlassLevel
  * @property effective the level actually used — forced down to LITE when the device asks for
  *   reduced motion *and* the caller opts into downgrading ([downgradeOnReducedMotion])
  * @property reducedMotion system animation scale is 0 or the device is in power-save mode
- * @property blurSupported `Modifier.blur` renders for real (API 31+); false means LITE-quality
- *   output no matter what level was requested
+ * @property blurSupported `Modifier.blur` actually renders (API 31+); false means LITE-quality
+ *   output no matter what level was requested (glass visuals still draw, just without blur)
  */
 @Immutable
 data class GlassPerformance(
@@ -98,8 +98,10 @@ fun rememberGlassPerformance(
         }
     }
 
-    // Glass质感只在 Android 13+ (API 33) 开启；以下设备一律原生材质（用户定的分级）。
-    val blurSupported = Build.VERSION.SDK_INT >= 33
+    // 背景模糊的真实能力线是 API 31（`Modifier.blur` 在 30 及以下是 no-op）。
+    // 以前这里卡 33，把 31/32 本可模糊的设备也压成了 LITE；现在按真实能力放行。
+    // 23–30 仍然走 LITE（无模糊），但玻璃的半透明/描边/阴影照常绘制。
+    val blurSupported = Build.VERSION.SDK_INT >= 31
     val effective = when {
         !blurSupported -> GlassLevel.LITE
         reduced && downgradeOnReducedMotion -> GlassLevel.LITE

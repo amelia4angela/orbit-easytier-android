@@ -16,10 +16,16 @@ import androidx.compose.ui.platform.LocalContext
  *
  * | 模式 | 何时可用 | 渲染 |
  * |------|----------|------|
- * | [LIQUID_GLASS] | Android 13 (API 33) 及以上 | 液态玻璃：背景模糊 + 高光/描边/折射 |
+ * | [LIQUID_GLASS] | **所有版本** | 液态玻璃：半透明 + 高光/描边，按能力叠加模糊/折射 |
  * | [UNIVERSAL] | 所有版本 | 通用现代 UI：实色/极浅渐变 + 清晰描边 + 轻阴影，零模糊 |
  *
- * [UNIVERSAL] 是**兜底**而不是「弱化版玻璃」：<33 的设备强制走它，33+ 的用户也可以主动关掉玻璃。
+ * 玻璃**不是** 33+ 专属：半透明填充、渐变、发丝描边都是纯 Compose 绘制，API 23 就能画。
+ * 版本差异只体现在**叠加效果**上（见 [isFullGlass] / `GlassLevel`）：
+ *  - API 33+：背景模糊 + AGSL 边缘折射/色散（完整效果）
+ *  - API 31–32：有背景模糊，无折射
+ *  - API 23–30：`Modifier.blur` 是 no-op，只有半透明 + 描边 + 阴影（"实验性"档）
+ *
+ * [UNIVERSAL] 因此不再是「老设备兜底」，而是用户主动选择的**省电/简洁**外观。
  */
 enum class ThemeMode {
     LIQUID_GLASS,
@@ -27,12 +33,12 @@ enum class ThemeMode {
 }
 
 /**
- * 主题管理：**全 App 唯一**判断「能不能上玻璃」的地方。
+ * 主题管理：**全 App 唯一**判断「玻璃长什么样」的地方。
  *
  * 约束（故意写死在这里，业务/组件代码不要再自己判断版本）：
- *  - 玻璃能力 = `SDK_INT >= 33`（`Modifier.blur` / `RuntimeShader` 的成本线）。
- *  - <33 一律 [ThemeMode.UNIVERSAL]，**忽略**存储值 —— 免得用户在 33 上关/开后换机出现怪状态。
- *  - 33+ 默认 [ThemeMode.LIQUID_GLASS]（本项目的主视觉），用户可选择关闭。
+ *  - 玻璃**对所有受支持版本开放** —— [isGlassAvailable] 恒为 true（minSdk 23 起）。
+ *  - [isFullGlass] 才是真正的能力线（`RuntimeShader` = API 33+），低版本据此标「实验性」。
+ *  - 所有版本默认 [ThemeMode.LIQUID_GLASS]，用户可随时关成 [ThemeMode.UNIVERSAL]。
  *  - 持久化复用既有的 `easytier_theme` SharedPreferences（与 dark_theme / bg_mode 同一个文件），
  *    不引入 DataStore。
  */
@@ -44,11 +50,35 @@ object AppThemeManager {
     /** 外观模式键：`LIQUID_GLASS` / `UNIVERSAL`（enum name）。 */
     const val KEY_MODE = "ui_theme_mode"
 
-    /** 33+ 且从未选择过的默认值。 */
+    /** 从未选择过时的默认值 —— 所有版本默认都上玻璃。 */
     val DEFAULT_MODE = ThemeMode.LIQUID_GLASS
 
-    /** 唯一的能力判断：`Modifier.blur` + AGSL 折射的可用线。 */
-    fun isGlassCapable(): Boolean = Build.VERSION.SDK_INT >= 33
+    /**
+     * 玻璃是否可用 —— **所有受支持版本都能用**（minSdk 23）。
+     *
+     * 半透明填充 / 渐变 / 描边 / 阴影全是纯 Compose 绘制，不依赖任何高版本 API；
+     * 降到 LITE 档时只是没有背景模糊，视觉语言仍然成立。
+     */
+    fun isGlassAvailable(): Boolean = true
+
+    /**
+     * **完整**玻璃能力 —— 真模糊 + AGSL 边缘折射，只有 API 33+ 有。
+     *
+     * 低版本渲染的是 LITE 档（无模糊无折射），设置页据此标「实验性」，让用户知道
+     * 自己看到的效果和老设备上别人看到的不一样。
+     */
+    fun isFullGlass(): Boolean = Build.VERSION.SDK_INT >= 33
+
+    /** 背景模糊能力（`Modifier.blur` 是 API 31+；以下为 no-op）。 */
+    fun supportsBackdropBlur(): Boolean = Build.VERSION.SDK_INT >= 31
+
+    /**
+     * 兼容旧调用点：语义 = 玻璃可用。
+     *
+     * 以前这里是 `SDK_INT >= 33` 的硬闸门，把 <33 的整条玻璃路径都掐掉了。
+     * 现在恒为 true，真正的分级交给 `GlassLevel.auto()` 与 [isFullGlass]。
+     */
+    fun isGlassCapable(): Boolean = isGlassAvailable()
 
     /** 动态取色（Android 8.1+ 的 accent_color）。只是取色的版本闸门，与玻璃无关。 */
     fun supportsDynamicColor(): Boolean = Build.VERSION.SDK_INT >= 27
@@ -58,7 +88,7 @@ object AppThemeManager {
      * 已存但解析不出来（跨版本改名/脏数据）时回落默认值。
      */
     fun readMode(ctx: Context): ThemeMode {
-        if (!isGlassCapable()) return ThemeMode.UNIVERSAL
+        if (!isGlassAvailable()) return ThemeMode.UNIVERSAL
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MODE, null) ?: return DEFAULT_MODE
         return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(DEFAULT_MODE)
@@ -74,7 +104,7 @@ object AppThemeManager {
 
     /** 真正生效的模式 = 能力闸门 + 存储值。 */
     fun effectiveMode(ctx: Context): ThemeMode =
-        if (!isGlassCapable()) ThemeMode.UNIVERSAL else readMode(ctx)
+        if (!isGlassAvailable()) ThemeMode.UNIVERSAL else readMode(ctx)
 }
 
 /**

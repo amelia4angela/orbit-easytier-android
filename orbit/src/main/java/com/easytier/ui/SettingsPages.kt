@@ -497,8 +497,10 @@ fun ThemePage(
 
         // ── 外观：Liquid Glass 开关 ──
         // 位置就在「主题」分组下面（设置 → 主题 → 外观），是整棵树唯一的外观开关：
-        //   · 33+：开关默认 ON（默认 LIQUID_GLASS），关掉立即全 App 切 Universal；
-        //   · <33：不显示开关（强制 Universal），只留一句说明。
+        //   · 所有版本都显示开关、都能开（玻璃的半透明/描边/阴影是纯 Compose 绘制）；
+        //   · 33+：完整效果（背景模糊 + AGSL 折射色散）；
+        //   · 31–32：有背景模糊，无折射；
+        //   · 23–30：无模糊（Modifier.blur 是 no-op），副标题标「实验性」说清差异。
         // 开关只调用 LocalSetThemeMode → 改 CompositionLocal 状态 → 重组；不重建 Activity。
         // 分组标题（卡片外）：比注释更粗更亮，否则浅灰细字贴在玻璃上读不清
         // 与「外观与材质」分组标题同一视觉语汇：textPrimary + 15sp + SemiBold。
@@ -512,7 +514,9 @@ fun ThemePage(
 
         val mode = LocalThemeMode.current
         val setMode = LocalSetThemeMode.current
-        val glassCapable = AppThemeManager.isGlassCapable()
+        // 「实验性」= 没有完整玻璃能力（无模糊/无折射），效果与 33+ 有肉眼差别，需告知用户。
+        val glassExperimental = !AppThemeManager.isFullGlass()
+        val glassCapable = AppThemeManager.isGlassAvailable()
         val glassOn = mode == ThemeMode.LIQUID_GLASS
         Row(
             modifier = Modifier
@@ -535,27 +539,46 @@ fun ThemePage(
             SettingsRowIcon(Icons.Outlined.AutoAwesome)
             Spacer(Modifier.width(SettingsIconGap))
             Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        T("玻璃质感界面", "Glass material UI", langZh),
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (glassExperimental) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            T("实验性", "Experimental", langZh),
+                            color = colors.accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(glassShape(GlassRadius.sm))
+                                .background(colors.accent.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 Text(
-                    T("玻璃质感界面", "Glass material UI", langZh),
-                    color = colors.textPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    if (glassCapable) {
-                        T(
+                    when {
+                        glassExperimental && AppThemeManager.supportsBackdropBlur() -> T(
+                            "实验性：本机可模糊背景，但没有边缘折射色散（Android 12）",
+                            "Experimental: backdrop blur works, but no rim refraction (Android 12)",
+                            langZh
+                        )
+                        glassExperimental -> T(
+                            "实验性：本系统无背景模糊，玻璃只呈现半透明与描边，观感与 Android 13+ 有差别",
+                            "Experimental: no backdrop blur on this Android version — translucency and rim only",
+                            langZh
+                        )
+                        else -> T(
                             "开启后界面使用半透明玻璃质感，可能增加图形渲染负载",
                             "Enables translucent glass materials; may increase GPU load",
                             langZh
                         )
-                    } else {
-                        T(
-                            "当前系统版本自动使用简洁实色界面",
-                            "This Android version always uses the solid-color UI",
-                            langZh
-                        )
                     },
-                    color = colors.textTertiary,
+                    color = if (glassExperimental) colors.accent.copy(alpha = 0.85f) else colors.textTertiary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 2.dp)

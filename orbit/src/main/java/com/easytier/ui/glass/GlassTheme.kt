@@ -53,10 +53,20 @@ enum class GlassLevel(val labelZh: String, val labelEn: String) {
 
     companion object {
         /**
-         * 设备默认质量档：能上玻璃就是 HIGH，否则 LITE（= Universal 同一条渲染路径）。
-         * 版本判断统一走 [AppThemeManager.isGlassCapable]，本文件不再自己看 SDK_INT。
+         * 设备默认质量档 —— 按**真实渲染能力**逐档映射，不再是「不是 HIGH 就 LITE」。
+         *
+         *  - API 33+：HIGH（背景模糊 + AGSL 折射）
+         *  - API 31–32：BALANCED（有 `Modifier.blur`，无折射）
+         *  - API 23–30：LITE（blur 是 no-op，只画半透明 + 描边 + 阴影）
+         *
+         * 版本判断统一走 [AppThemeManager]，本文件不自己看 SDK_INT。
+         * 注意 BALANCED 以前从没被 [auto] 选中过（只有 HIGH/LITE 两分支），现在补上。
          */
-        fun auto(): GlassLevel = if (AppThemeManager.isGlassCapable()) HIGH else LITE
+        fun auto(): GlassLevel = when {
+            AppThemeManager.isFullGlass() -> HIGH
+            AppThemeManager.supportsBackdropBlur() -> BALANCED
+            else -> LITE
+        }
     }
 }
 

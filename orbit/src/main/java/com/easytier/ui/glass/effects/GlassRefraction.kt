@@ -1,6 +1,7 @@
 package com.easytier.ui.glass.effects
 
 import android.graphics.RenderEffect
+import android.os.Build
 import android.graphics.RuntimeShader
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -80,8 +81,12 @@ object GlassRefractionSupport {
     /**
      * `RuntimeShader` + runtime-shader `RenderEffect` are both API 33+。
      * 版本判断统一收到 [com.easytier.ui.theme.AppThemeManager]，本文件不再自己看 SDK_INT。
+     *
+     * 注意必须是 [AppThemeManager.isFullGlass]（= API 33+）而不是 `isGlassCapable` ——
+     * 后者现在恒为 true（玻璃对所有版本开放），用它会让 lint 认为 `RuntimeShader`
+     * 在 API 23 上会被无条件调用，直接报 NewApi 错误。
      */
-    val isAvailable: Boolean get() = com.easytier.ui.theme.AppThemeManager.isGlassCapable()
+    val isAvailable: Boolean get() = com.easytier.ui.theme.AppThemeManager.isFullGlass()
 }
 
 /**
@@ -98,6 +103,7 @@ object GlassRefractionSupport {
  * @param spec refraction tunables
  * @param radius corner radius of the pane, so the rim band follows the actual shape
  */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 fun Modifier.glassRefractionLens(
     spec: GlassShaderSpec = LocalGlassRefraction.current,

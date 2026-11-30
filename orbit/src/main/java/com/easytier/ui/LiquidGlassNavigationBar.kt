@@ -246,10 +246,12 @@ fun LiquidGlassNavigationBar(
                 .height(LiquidGlassNavDimens.barHeight)
                 .clip(barShape)
                 .then(
-                    // 只有 API 33+ 才启用真·背景模糊 —— 与 GlassPerformance.blurSupported 同一口径。
-                    // 原来只判 hazeState != null，等于绕过了项目自己的分级：
-                    // Android 6~12 上会照常走 hazeBlur，可能绘制异常/掉帧/崩溃。
-                    if (hazeState != null && Build.VERSION.SDK_INT >= 33) {
+                    // 真·背景模糊的能力线 = API 31（`Modifier.blur` 从 31 起才真的渲染），
+                    // 与 GlassPerformance.blurSupported 同一口径。
+                    // 原来卡在 33，把 31/32 能模糊的设备也压掉了；
+                    // 而只判 hazeState != null 又会绕过分级，Android 6~11 上照走 hazeBlur
+                    // 可能绘制异常/掉帧 —— 两头的坑都要避开，所以钉在 31。
+                    if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
                         Modifier.hazeBlur(
                             input = HazeInput.Sources(hazeState),
                             style = remember { HazeBlurStyle { blurRadius(24.dp) } }

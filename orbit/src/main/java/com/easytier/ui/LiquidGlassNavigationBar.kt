@@ -754,7 +754,7 @@ private fun RowScope.NavTabItem(
  * 手势与形变完全一致（形变在调用处的 graphicsLayer 上，与材质无关）。
  */
 @Composable
-private fun SelectedLiquidPill(
+internal fun SelectedLiquidPill(
     shape: Shape,
     universal: Boolean,
     accent: Color

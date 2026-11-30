@@ -88,6 +88,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.rounded.Layers
+import com.easytier.ui.nav.GlassBottomBar
 
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
@@ -270,8 +273,8 @@ fun MainScreen(
                 label = T("仪表盘", "Dashboard", langZh)
             ),
             LiquidGlassNavItem(
-                icon = Icons.Outlined.Article,
-                selectedIcon = Icons.Rounded.Article,
+                icon = Icons.Outlined.Layers,
+                selectedIcon = Icons.Rounded.Layers,
                 label = T("配置", "Config", langZh)
             ),
             LiquidGlassNavItem(
@@ -505,12 +508,13 @@ fun MainScreen(
                 // Bottom Navigation（iOS 26 液态玻璃悬浮胶囊，组件见 LiquidGlassNavigationBar.kt）
                 // Tab 数量 / 名称 / 顺序 / 点击语义 / pageStack 全部不变：这里只是把枚举映射成下标。
                 if (subPage == null) {
-                    LiquidGlassNavigationBar(
+                    // 新组件：ui/nav/GlassBottomBar（按任务书第 8 节拆分）
+                    // 导航状态与回调口径与原实现完全一致，只是换了渲染层。
+                    GlassBottomBar(
                         items = navItems,
                         selectedIndex = navTabs.indexOf(currentTab).coerceAtLeast(0),
                         onSelect = { index -> navTabs.getOrNull(index)?.let { currentTab = it } },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        hazeState = hazeState
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
 

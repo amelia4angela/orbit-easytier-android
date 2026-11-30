@@ -543,11 +543,27 @@ class ConfigEditActivity : AppCompatActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
-                            else -> Toast.makeText(
-                                this@ConfigEditActivity,
-                                tr("重命名失败", "Rename failed"),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            else -> {
+                                // 源文件不存在（配置从未保存过，全新安装就是这个状态）：
+                                // 先把当前内容按原名落盘，再改名 —— 否则用户看到"重命名失败"
+                                // 却不知道原因，而实际只是还没保存过。
+                                onSaveConfig(configName, configState)
+                                if (renameConfigFile(configName, target)) {
+                                    configName = target
+                                    showRenameDialog = false
+                                    Toast.makeText(
+                                        this@ConfigEditActivity,
+                                        tr("已重命名为「$target」", "Renamed to '$target'"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        this@ConfigEditActivity,
+                                        tr("重命名失败", "Rename failed"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         }
                     }
                 )

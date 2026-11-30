@@ -452,18 +452,20 @@ private fun ActionBtn(
     val glass = glassColors()
     val shape = remember { glassShape(GlassRadius.sm) }
     val textColor = when {
-        !enabled -> (if (accent) Color.White else glass.textTertiary).copy(alpha = 0.6f)
-        accent -> Color.White
+        !enabled -> (if (accent) colors.accent else glass.textTertiary).copy(alpha = 0.6f)
+        accent -> colors.accent
         danger -> colors.dangerText
         else -> glass.textSecondary
     }
-    // 材质分层与 GlassButton 同一套：强调/危险 = 品牌色或状态色打底 + glassSurface 高光描边；
-    // 普通/禁用 = 玻璃填充（fillGradient）+ 0.5dp 描边，禁用再压一档透明度。
+    // 全部统一成**微玻璃**：半透明玻璃填充 + 0.5dp 语义色描边，强调只体现在
+    // 文字/图标与描边的颜色上。
+    // 原来 accent 走的是「实心品牌渐变 + 再补一层 glassSurface 高光」—— 实心色块上
+    // 叠玻璃高光，两种质感打架，看起来又重又花，这三个小按钮不该抢卡片的视觉重量。
     val bgMod = when {
         !enabled && accent -> Modifier.background(colors.accent.copy(alpha = 0.35f), shape)
         accent -> Modifier
-            .background(colors.accentGradient, shape)
-            .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.5f, paintFill = false)
+            .background(glass.fillGradient, shape)
+            .border(GlassSize.hairline, colors.accent.copy(alpha = 0.5f), shape)
         danger -> Modifier
             .background(colors.dangerBg, shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.35f, paintFill = false)

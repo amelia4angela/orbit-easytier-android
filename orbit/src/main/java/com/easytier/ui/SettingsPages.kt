@@ -66,6 +66,8 @@ import com.easytier.ui.theme.ThemeMode
 import com.easytier.ui.theme.currentColors
 import androidx.compose.ui.graphics.Color as ComposeColor
 import com.easytier.ui.glass.GlassTier
+import com.easytier.ui.glass.GlassSize
+import androidx.compose.ui.graphics.SolidColor
 
 /**
  * 二级页（常规/主题/权限/关于）的底色，跟随 [LocalBgSurface]：
@@ -373,17 +375,19 @@ fun GeneralPage(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
+                val restartGlass = glassColors()
                 Box(
                     modifier = Modifier
-                        // 状态红底 + 玻璃薄雾/描边（语义色不动，只叠材质；与弹窗主按钮同一手法）
+                        // 微玻璃 + 状态红描边：语义仍靠红色文字/描边表达，
+                        // 不再用实心红块（原来实心色上再叠玻璃高光，观感又重又花）。
                         .clip(restartShape)
-                        .background(colors.statusBad, restartShape)
-                        .glassSurface(radius = GlassRadius.sm, shape = restartShape, intensity = 0.45f, paintFill = false)
+                        .background(restartGlass.fillGradient, restartShape)
+                        .border(GlassSize.hairline, colors.statusBad.copy(alpha = 0.55f), restartShape)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text(
                         T("重启", "Restart", langZh),
-                        color = ComposeColor.White,
+                        color = colors.statusBad,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -742,17 +746,29 @@ private fun BgRefreshRow(
                 )
             }
             Spacer(Modifier.width(10.dp))
+            val shuffleGlass = glassColors()
             Box(
                 modifier = Modifier
-                    // 品牌色（或禁用态中性底）+ 玻璃薄雾/描边，与重启按钮同一手法
+                    // 微玻璃：半透明玻璃填充 + 语义色细描边。原来这里是实心品牌色上再补
+                    // 一层玻璃高光，两种质感叠在一起显得又重又花；动作按钮不该压过卡片本身。
                     .clip(glowShape)
-                    .background(if (busy) colors.inputBg else colors.accent, glowShape)
-                    .glassSurface(radius = GlassRadius.sm, shape = glowShape, intensity = 0.45f, paintFill = false)
+                    // 两支都必须给 Brush：一边 Color 一边 Brush 会让 if 表达式推断成 Any，
+                    // background() 找不到匹配重载。忙碌态用 SolidColor 包一层。
+                    .background(
+                        if (busy) SolidColor(colors.inputBg.copy(alpha = 0.6f))
+                        else shuffleGlass.fillGradient,
+                        glowShape
+                    )
+                    .border(
+                        GlassSize.hairline,
+                        if (busy) shuffleGlass.border else colors.accent.copy(alpha = 0.5f),
+                        glowShape
+                    )
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     T("换一张", "Shuffle", langZh),
-                    color = if (busy) colors.textTertiary else ComposeColor.White,
+                    color = if (busy) colors.textTertiary else colors.accent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )

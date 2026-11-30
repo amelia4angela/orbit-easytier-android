@@ -5,10 +5,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29" />
+    <!-- READ/WRITE_EXTERNAL_STORAGE 已移除：所有落盘路径都走 getExternalFilesDir()
+         （应用私有外部目录）或 SAF，两者都不需要存储权限。保留声明只会让
+         Android 6–10 用户在启动时被弹「允许访问你的存储」，而授权与否对功能毫无影响。 -->
     <!-- MANAGE_EXTERNAL_STORAGE 已移除：导入导出走 SAF、配置写应用私有目录、
          APK 走 DownloadManager，都不需要「所有文件访问」。保留它只会让
          Android 11+ 每次冷启动把用户拽到系统设置页（已实测），且 Play 上架受限。 -->

@@ -95,7 +95,6 @@ class MainActivity : ComponentActivity() {
         private const val REQUEST_EDIT_CONFIG = 1003
         /** 导出 .toml：ACTION_CREATE_DOCUMENT 的返回 */
         private const val REQUEST_EXPORT_TOML = 1004
-        private const val REQUEST_STORAGE = 2000
         private const val REQUEST_NOTIFICATION = 2001
 
         /** Shared prefs key — user accepted the privacy policy (first-launch gate). */
@@ -642,55 +641,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * 存储权限请求 —— **只在 Android 6~10 需要**。
-     *
-     * Android 11+ 已不再申请 MANAGE_EXTERNAL_STORAGE：所有落盘路径都改成了
-     * 应用私有目录或 SAF，继续申请只会每次冷启动把用户拦到系统设置页。
-     */
-    private fun requestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            // API 30+：无需任何存储权限（私有目录 + SAF + DownloadManager）
-            return
-        }
-        if (Build.VERSION.SDK_INT >= 23) {
-            // Android 6–10 (API 23–29): runtime READ/WRITE_EXTERNAL_STORAGE
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                if (ActivityCompat.shouldShowRequestPermissionRationale(
-                        this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                ) {
-                    Toast.makeText(this,
-                        tr("需要存储权限以读写配置文件", "Storage permission needed for config files"),
-                        Toast.LENGTH_LONG).show()
-                }
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    ),
-                    REQUEST_STORAGE
-                )
-            }
-        }
-        // API < 23: no runtime permissions needed
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_STORAGE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, tr("存储权限已获取", "Storage permission granted"), Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, tr("未获取存储权限，部分功能受限", "No storage permission, some features limited"),
-                    Toast.LENGTH_LONG).show()
-            }
-            return
-        }
         if (requestCode == REQUEST_NOTIFICATION) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 AppLogger.i("MainActivity", "POST_NOTIFICATIONS granted")
@@ -804,7 +758,6 @@ class MainActivity : ComponentActivity() {
 
     /** Request all runtime permissions in sequence (silent, no intro) */
     private fun requestAllPermissions() {
-        requestStoragePermission()
         requestNotificationPermission()
         requestBatteryOptimizationExemption()
     }

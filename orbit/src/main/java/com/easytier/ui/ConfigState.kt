@@ -50,6 +50,12 @@ data class ConfigState(
     val disableTcpHp: Boolean = false,
     val disableUdpHp: Boolean = false,
     val disableSymHp: Boolean = false,
+    /**
+     * 禁用 UPnP。核心字段 `[flags] disable_upnp`（默认 false）。
+     * 省电模式过去会顺带注入这个开关，现在拆成独立项：两者任一开启都会输出，
+     * 但用户能在不牺牲省电的情况下单独控制它。
+     */
+    val disableUpnp: Boolean = false,
 
     // Proxy / KCP / QUIC
     val enableKcpProxy: Boolean = false,
@@ -58,6 +64,8 @@ data class ConfigState(
     val disableQuicInput: Boolean = false,
     val proxyForwardBySystem: Boolean = false,
     val relayAllRpc: Boolean = false,
+    /** UDP 广播中继。核心字段 `[flags] enable_udp_broadcast_relay`（默认 false）。 */
+    val udpBroadcastRelay: Boolean = false,
     val exitNode: Boolean = false,
 
     // Performance

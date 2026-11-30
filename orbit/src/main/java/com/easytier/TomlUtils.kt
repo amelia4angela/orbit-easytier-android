@@ -52,6 +52,8 @@ object TomlUtils {
         j.put("disableEncrypt", s.disableEncrypt)
         j.put("privateMode", s.privateMode)
         j.put("acceptDns", s.acceptDns)
+        j.put("udpBroadcastRelay", s.udpBroadcastRelay)
+        j.put("disableUpnp", s.disableUpnp)
         j.put("socks5", s.socks5)
         j.put("portForward", s.portForward)
         j.put("encryptAlgo", s.encryptAlgo)
@@ -183,6 +185,10 @@ object TomlUtils {
             disableQuicInput = j.optBoolean("disableQuicInput"),
             proxyForwardBySystem = j.optBoolean("proxyForwardBySystem"),
             relayAllRpc = j.optBoolean("relayAllRpc"),
+            // 旧配置只有 powerSaving 写 disable_upnp，没有独立字段 → 用省电值兜底
+            udpBroadcastRelay = j.optBoolean("udpBroadcastRelay"),
+            disableUpnp = if (j.has("disableUpnp")) j.optBoolean("disableUpnp")
+                          else j.optBoolean("powerSaving"),
             exitNode = j.optBoolean("exitNode"),
             latencyFirst = j.optBoolean("latencyFirst"),
             multiThread = j.optBoolean("multiThread"),
@@ -255,7 +261,11 @@ object TomlUtils {
         BoolFlag("multi_thread", "multiThread", read = { it.multiThread }, write = { c, b -> c.copy(multiThread = b) }),
         BoolFlag("use_smoltcp", "useSmoltcp", read = { it.useSmoltcp }, write = { c, b -> c.copy(useSmoltcp = b) }),
         BoolFlag("private_mode", "privateMode", read = { it.privateMode }, write = { c, b -> c.copy(privateMode = b) }),
-        BoolFlag("accept_dns", "acceptDns", read = { it.acceptDns }, write = { c, b -> c.copy(acceptDns = b) })
+        BoolFlag("accept_dns", "acceptDns", read = { it.acceptDns }, write = { c, b -> c.copy(acceptDns = b) }),
+        BoolFlag(
+            "enable_udp_broadcast_relay", "udpBroadcastRelay",
+            read = { it.udpBroadcastRelay }, write = { c, b -> c.copy(udpBroadcastRelay = b) }
+        )
     )
 
     /** ConfigState / JSON 字段名 → 开关定义（导入时用）。 */
@@ -390,7 +400,8 @@ object TomlUtils {
         // 2.6.4 的 config.rs 里都没有 interval 类字段），能用且安全的是关掉 UPnP：
         // 否则核心会周期性做 SSDP 组播和 WANIPConnection 端口映射探测，每次都会
         // 唤醒无线电。stun_servers / lazy_p2p 会削弱 NAT 探测与打洞，这里刻意不动。
-        if (s.powerSaving) f["disable_upnp"] = "true"
+        // 省电模式与「禁用 UPnP」独立开关：任一开启都要关掉 UPnP
+        if (s.powerSaving || s.disableUpnp) f["disable_upnp"] = "true"
 
         return f
     }
@@ -562,7 +573,14 @@ object TomlUtils {
                 j.put("compression", if (value.filter { it.isDigit() } == "2") "zstd" else "none")
                 return
             }
-            "disable_upnp" -> { j.put("powerSaving", parseBool(rawValue)); return }
+            "disable_upnp" -> {
+                // 过去只有省电模式会写这个键；现在独立开关也写，导入时两个都置上，
+                // 保证旧配置（省电）和新配置（显式禁用 UPnP）都不会丢语义。
+                val on = parseBool(rawValue)
+                j.put("powerSaving", on)
+                j.put("disableUpnp", on)
+                return
+            }
         }
         BOOL_KEYS[key]?.let { j.put(it, parseBool(rawValue)); return }
 
@@ -853,9 +871,9 @@ object TomlUtils {
                         cfg = cfg.copy(compression = if (value.filter { it.isDigit() } == "2") "zstd" else "none")
                         consumed = true
                     }
-                    // 省电模式注入的 disable_upnp
+                    // disable_upnp：省电模式与独立开关都会写这个键，导入时两个都置上
                     "disable_upnp" -> {
-                        lenientBool(value)?.let { cfg = cfg.copy(powerSaving = it) }
+                        lenientBool(value)?.let { cfg = cfg.copy(powerSaving = it, disableUpnp = it) }
                         consumed = true
                     }
                     "dns", "dns_server", "dns_servers", "dns_server_list" -> {

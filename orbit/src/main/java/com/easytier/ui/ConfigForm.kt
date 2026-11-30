@@ -592,6 +592,17 @@ fun ConfigForm(
                             colors = colors,
                             hint = T("关闭对称 NAT 穿透", "Disable symmetric NAT punching", langZh)
                         )
+                        HmToggle(
+                            checked = config.disableUpnp,
+                            onCheckedChange = { onConfigChange(config.copy(disableUpnp = it)) },
+                            label = T("禁用 UPnP", "Disable UPnP", langZh),
+                            colors = colors,
+                            hint = T(
+                                "不做 SSDP 探测与端口映射（省电模式下自动开启）",
+                                "No SSDP probing or port mapping",
+                                langZh
+                            )
+                        )
 
                         // Proxy / KCP / QUIC
                         SectionLabel(T("代理 / KCP / QUIC", "Proxy / KCP / QUIC", langZh), colors)
@@ -644,6 +655,17 @@ fun ConfigForm(
                             label = T("中继所有节点 RPC", "Relay All RPC", langZh),
                             colors = colors,
                             hint = T("节点发现经中继，NAT 后发现失败时开", "Discover peers via relay", langZh)
+                        )
+                        HmToggle(
+                            checked = config.udpBroadcastRelay,
+                            onCheckedChange = { onConfigChange(config.copy(udpBroadcastRelay = it)) },
+                            label = T("UDP 广播中继", "UDP Broadcast Relay", langZh),
+                            colors = colors,
+                            hint = T(
+                                "经隧道转发局域网 UDP 广播（游戏联机发现常用）",
+                                "Relay LAN UDP broadcast over the tunnel",
+                                langZh
+                            )
                         )
                         HmToggle(
                             checked = config.exitNode,

@@ -28,6 +28,18 @@ import com.easytier.ui.logs.titleZh
 import com.easytier.ui.logs.titleEn
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import com.easytier.ui.glass.glassShape
+import com.easytier.ui.glass.GlassRadius
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.material3.Icon
 
 /**
  * 快捷诊断卡（EasyTier Next 阶段 D）。
@@ -162,15 +174,52 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
 
     if (recent.isEmpty()) return
 
-    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY).padding(16.dp)) {
+    // 默认折叠：与节点卡同档玻璃（SECONDARY），标题行可点开。
+    // 原来用 PRIMARY 且常驻展开 —— 一张辅助信息卡占了主卡才该有的视觉重量，
+    // 而且平时没告警时它只是空占高度。
+    var expanded by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .orbitGlassCard(tier = GlassTier.SECONDARY)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                T("最近事件", "Recent Events", langZh),
-                color = colors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            recent.forEach { e ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(glassShape(GlassRadius.sm))
+                    .clickable { expanded = !expanded }
+                    .heightIn(min = 32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    T("最近事件", "Recent Events", langZh),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                // 条数徽标：折叠时也能看出有几条，不用展开才知道
+                Text(
+                    "${recent.size}",
+                    color = colors.statusWarn,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (expanded) {
+                        T("收起", "Collapse", langZh)
+                    } else {
+                        T("展开", "Expand", langZh)
+                    },
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (expanded) recent.forEach { e ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

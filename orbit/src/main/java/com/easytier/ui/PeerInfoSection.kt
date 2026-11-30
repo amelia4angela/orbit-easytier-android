@@ -27,6 +27,10 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 
 data class PeerInfoItem(
     val isSelf: Boolean,
@@ -116,7 +120,15 @@ fun PeerInfoSection(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("◇", fontSize = 28.sp)
+                        // 原来用「◇」字符冒充图标：字体依赖、粗细不可控，和项目其他
+                        // Material 线性图标风格不一致。换成真正的 Hub 图标，
+                        // 空状态刻意压低不透明度，让它退到说明文字之后。
+                        Icon(
+                            imageVector = Icons.Outlined.Hub,
+                            contentDescription = null,
+                            tint = colors.textTertiary.copy(alpha = 0.55f),
+                            modifier = Modifier.size(32.dp)
+                        )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = T("启动 VPN 后自动显示节点信息",

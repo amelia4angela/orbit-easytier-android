@@ -55,7 +55,9 @@ internal fun QuickDiagnosticsCard(
         .filter { it.isProblemCategory() }
         .lastOrNull()
 
-    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY).padding(16.dp)) {
+    // 与节点卡（PeerInfoSection）同为 SECONDARY —— 原来这里是 PRIMARY，
+    // 和下方节点卡挨着放时一厚一薄，看着像两个不同层级的模块，其实都是仪表盘的辅助信息区。
+    Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.SECONDARY).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

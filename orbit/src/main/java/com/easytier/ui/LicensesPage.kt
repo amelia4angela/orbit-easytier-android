@@ -172,13 +172,17 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
         ) {
             LicenseEntry(
                 name = "EasyTier 原生核心（JNI .so）",
-                license = T("未核实", "Not verified", langZh),
+                // 已核实：上游 EasyTier/EasyTier 仓库根目录 LICENSE 正文为
+                // "GNU Lesser General Public License version 3"（LGPL-3.0）。
+                license = "LGPL-3.0",
                 note = T(
-                    "核心以预编译 so 形式随包分发，其许可证见上游 EasyTier 项目。本应用未修改其源码。",
-                    "Shipped as prebuilt .so; see the upstream EasyTier project for its license. Its source is not modified here.",
+                    "上游 EasyTier 采用 GNU 宽通用公共许可证第 3 版（LGPL-3.0）。" +
+                        "核心以预编译 so 形式随包分发，本应用未修改其源码。",
+                    "Upstream EasyTier is licensed under GNU Lesser General Public License v3.0 " +
+                        "(LGPL-3.0). Shipped as prebuilt .so; its source is not modified here.",
                     langZh
                 ),
-                warn = true
+                warn = false
             )
         }
 

@@ -1496,12 +1496,6 @@ private fun UpdateDialog(
             )
         }
 
-        HmDialogActionRow {
-            HmDialogTextButton(
-                text = T("关闭", "Close", langZh),
-                modifier = Modifier.weight(1f),
-                onClick = onDismiss
-            )
-        }
+        // 不再放「关闭」按钮：点空白处 / 返回键即可退出，弹窗里只留真正的动作
     }
 }

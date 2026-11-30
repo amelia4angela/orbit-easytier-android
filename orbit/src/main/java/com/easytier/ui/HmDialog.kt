@@ -50,6 +50,7 @@ import com.easytier.ui.theme.currentColors
 import com.easytier.ui.theme.motionMs
 import kotlinx.coroutines.delay
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.animation.core.MutableTransitionState
 
 /**
  * Orbit 的统一弹窗外壳。
@@ -79,24 +80,19 @@ fun HmDialog(
     val panelShape = remember { glassShape(GlassRadius.lg) }
     val glassTint = if (glass.isDark) 1.15f else 1.0f
 
-    // Keep the Dialog mounted until the exit animation finishes.
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            mounted = true
-        } else if (mounted) {
-            delay(240)
-            mounted = false
-        }
-    }
-    if (!mounted) return
+    // 窗口存在与否由退出动画的真实进度决定（原来 delay(240) 硬等，而退出动画是
+    // tween(motionMs(200))：玻璃模式 200ms 多等 40ms，UNIVERSAL 模式缩到 120ms
+    // —— 多等 120ms，那段时间窗口静止挂着、吞掉点击，就是「关弹窗顿一下」的来源）。
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = visible
+    if (!transitionState.currentState && !transitionState.targetState) return
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         AnimatedVisibility(
-            visible = visible,
+            visibleState = transitionState,
             enter = fadeIn(tween(motionMs(240), easing = LinearEasing)) +
                     scaleIn(initialScale = 0.96f, animationSpec = tween(motionMs(240), easing = LinearEasing)),
             exit = fadeOut(tween(motionMs(200), easing = LinearEasing)) +

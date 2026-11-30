@@ -268,14 +268,7 @@ fun NewConfigDialog(
                 enabled = true
             )
             GlassDialogActionRow {
-                GlassButton(
-                    text = T("关闭", "Close", langZh),
-                    tone = GlassButtonTone.SECONDARY,
-                    rounded = GlassRadius.md,
-                    minHeight = 44.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = onDismiss
-                )
+                // 不给「关闭」按钮：点空白 / 返回键即可退出，这里只留「保存」
                 GlassButton(
                     text = T("保存", "Save", langZh),
                     tone = GlassButtonTone.PRIMARY,
@@ -357,14 +350,7 @@ fun ConfigServerDialog(
         Spacer(Modifier.height(16.dp))
 
         GlassDialogActionRow {
-            GlassButton(
-                text = T("关闭", "Close", langZh),
-                tone = GlassButtonTone.SECONDARY,
-                rounded = GlassRadius.md,
-                minHeight = 44.dp,
-                modifier = Modifier.weight(1f),
-                onClick = onDismiss
-            )
+            // 不给「关闭」按钮：点空白 / 返回键即可退出，这里只留「获取」
             GlassButton(
                 text = T("获取", "Fetch", langZh),
                 tone = GlassButtonTone.PRIMARY,

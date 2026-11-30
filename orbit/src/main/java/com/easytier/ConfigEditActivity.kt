@@ -452,14 +452,7 @@ class ConfigEditActivity : AppCompatActivity() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GlassSpace.sm)
             ) {
-                GlassButton(
-                    text = tr("关闭", "Close"),
-                    tone = GlassButtonTone.SECONDARY,
-                    rounded = GlassRadius.md,
-                    minHeight = 44.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showNewConfigDialog = false }
-                )
+                // 不给「关闭」按钮：点空白 / 返回键即可退出，这里只留「保存」
                 GlassButton(
                     text = tr("保存", "Save"),
                     tone = GlassButtonTone.PRIMARY,

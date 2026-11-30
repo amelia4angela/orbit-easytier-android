@@ -41,6 +41,7 @@ import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.MutableTransitionState
 
 /**
  * Glass version of the app's `HmDialog` — new component, `HmDialog` itself is untouched.
@@ -63,16 +64,16 @@ fun GlassDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = glassColors()
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            mounted = true
-        } else if (mounted) {
-            delay(220)
-            mounted = false
-        }
-    }
-    if (!mounted) return
+    // 用 MutableTransitionState 精确同步「窗口存在」与「退出动画」。
+    //
+    // 原实现：visible 变 false 后 `delay(220)` 硬等再卸载，而退出动画只有 tween(160)
+    // —— 动画早就结束，Dialog 窗口还静止挂着 60ms，这段里的点击全被它吃掉，
+    // 手感就是「关闭时顿一下」。
+    // 现在：窗口在 currentState || targetState 期间存在；动画真正跑完 currentState
+    // 才翻 false，自动卸载。零硬等，且与动画时长解耦（改动画速度不用再改这里的数字）。
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = visible
+    if (!transitionState.currentState && !transitionState.targetState) return
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -89,7 +90,7 @@ fun GlassDialog(
             contentAlignment = Alignment.Center
         ) {
             AnimatedVisibility(
-                visible = visible,
+                visibleState = transitionState,
                 enter = fadeIn(GlassMotion.quickEase()) + scaleIn(
                     initialScale = 0.9f,
                     animationSpec = GlassMotion.appear()

@@ -63,9 +63,6 @@ import com.easytier.ui.theme.ThemeMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.os.Build
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 
 /*
  * iOS 26 风格的悬浮胶囊底栏 —— 外层乳白玻璃 + **可拖拽的淡蓝玻璃选中胶囊**。
@@ -97,8 +94,8 @@ data class LiquidGlassNavItem(
  * 不允许在别处再写 72dp / 56dp 之类的魔数。
  */
 object LiquidGlassNavDimens {
-    /** 悬浮胶囊高度。原 80dp 偏高，压到 72dp 让底栏更收敛（触发 Dock 时再放大）。 */
-    val barHeight: Dp = 72.dp
+    /** 悬浮胶囊高度（iOS 26 悬浮 bar 区间 76–88dp）。 */
+    val barHeight: Dp = 80.dp
 
     /** 胶囊左右边距。 */
     val horizontalMargin: Dp = 16.dp
@@ -110,7 +107,7 @@ object LiquidGlassNavDimens {
     val contentGap: Dp = 12.dp
 
     /** 胶囊内边距：选中胶囊与外层玻璃之间的缝隙。 */
-    val contentInset: Dp = 5.dp
+    val contentInset: Dp = 6.dp
 
     /** 图标统一 24dp。 */
     val iconSize: Dp = 24.dp
@@ -129,29 +126,6 @@ private val GRAB_TOLERANCE = 2.dp
 
 /** tab 中心的轻微吸附半径：±9dp 内拖动量打折（阻尼，不是硬吸附）。 */
 private val DETENT_RADIUS = 9.dp
-
-/** Dock 长按阈值（ms）。要求 300~400，取 350：比系统 longPress(500) 短，
- *  又不至于轻点就误触发；期间只要越过 touchSlop 就提前放弃，不影响横扫拖拽。 */
-
-/**
- * Dock 焦点移动时的液态拉伸增益。
- * 手指在底栏里每移动「一个图标宽度」，jelly 变化 1.0 * 本值（再夹到 ±1）。
- * 0.55 的效果是：跨一格时肉眼能看出底座被横向拉长，停手后立刻 spring 收回，
- * 但不至于像果冻一样甩。
- */
-private const val DOCK_JELLY_GAIN = 0.55f
-
-/** Dock 激活时底栏整体的放大比例（0.06 → 到 106%）。默认态是缩小的 72dp，触发才涨。 */
-private const val DOCK_BAR_GROW = 0.12f
-
-/** 按住多久算「长按触发」（ms）。滑动与点击之外的第三条触发路径。 */
-private const val DOCK_HOLD_MS = 320L
-
-/** 点击触发的脉冲时长（ms）。太长会显得粘滞，太短看不出来。 */
-private const val DOCK_PULSE_MS = 480L
-
-/** Dock 激活时选中指示器的放大幅度（0.28 → 最宽到 128%）。 */
-private const val DOCK_PILL_GROW = 0.34f
 
 /** 阻尼最深处：拖动量只剩 45%（手指要多走一点才能离开 tab 中心）。 */
 private const val DETENT_MIN_SCALE = 0.45f
@@ -234,48 +208,11 @@ fun LiquidGlassNavigationBar(
     // 里就不需要放 lambda（否则每次重组都会重启手势，正在进行的拖动会被打断）。
     val onSelectState = rememberUpdatedState(onSelect)
 
-    // ── Liquid Glass Dock 状态（批次2）──────────────────────────────
-    // dockActive：长按已成立，正在放大跟随；dockPointerX：手指在底栏内的 x（px）。
-    // 玻璃关闭（UNIVERSAL）时 dockEnabled=false，下面所有手势与计算都不注册。
-    val dockEnabled = !universal
-    var dockActive by remember { mutableStateOf(false) }
-    var dockPointerX by remember { mutableFloatStateOf(0f) }
-    // 点击触发的短脉冲：点一下也顶一下（用户要求滑动/点击/长按都能触发）。
-    // 和 dockActive 分开是为了让点击「闪一下就走」，不会因为没抬手而卡在放大态。
-    var dockPulse by remember { mutableStateOf(false) }
-    LaunchedEffect(dockPulse) {
-        if (dockPulse) {
-            kotlinx.coroutines.delay(DOCK_PULSE_MS)
-            dockPulse = false
-        }
-    }
-
-    // Dock 退出时图标要平滑缩回，用动画值而非直接跳变
-    val dockProgress by animateFloatAsState(
-        targetValue = if (dockActive || dockPulse) 1f else 0f,
-        // stiffness 380 太硬：一碰就窜到峰值又立刻弹回（实测峰值只存在 40ms，
-        // 肉眼和截图都抓不到）。降到 200 并降阻尼，让整个进出过程约 300~400ms，
-        // 既看得见又不会拖沓。
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 200f),
-        label = "dockProgress"
-    )
-
-    // 临时诊断：dockProgress 变化时打点（不是每帧，只在值变化时）
-    LaunchedEffect(dockProgress, dockActive, dockEnabled) {
-        android.util.Log.i(
-            "DockDebug",
-            "progress=%.3f active=%s enabled=%s pointerX=%.0f".format(
-                dockProgress, dockActive, dockEnabled, dockPointerX
-            )
-        )
-    }
-
     // 形状/常量缓存：底栏常驻，别每帧重新构造。
     val barShape: Shape = remember { GlassShapes.capsule }
-    // 圆角取「可能的最大高度的一半」再留余量：Dock 时指示器会涨到 88dp（72×1.22），
-    // 若仍按静止态算 31dp，涨起来就不是圆头而是圆角矩形了。
-    // 固定给 48dp —— 大于任何时刻的半高，任何状态下都渲染成完美胶囊，且无需每帧重建 Shape。
-    val pillShape: Shape = remember { RoundedCornerShape(48.dp) }
+    val pillShape: Shape = remember {
+        RoundedCornerShape(LiquidGlassNavDimens.barHeight / 2 - LiquidGlassNavDimens.contentInset)
+    }
     val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grabTolerancePx = with(density) { GRAB_TOLERANCE.toPx() }
     val detentRadiusPx = with(density) { DETENT_RADIUS.toPx() }
@@ -307,20 +244,7 @@ fun LiquidGlassNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(LiquidGlassNavDimens.barHeight)
-                // ── Dock 时底栏整体缩小（②）─────────────────────────────
-                // 放在最外层：连 Haze 模糊层一起缩，否则模糊区域会和可见轮廓错位。
-                // 走 graphicsLayer 的绘制期缩放，不改尺寸 → 不触发重新测量/布局。
-                .graphicsLayer {
-                    // 默认态底栏本身已经缩小（barHeight 72dp），触发 Dock 时再涨到 106%，
-                    // 形成"平时收着、碰一下顶起来"的对比。
-                    val s = 1f + DOCK_BAR_GROW * dockProgress
-                    scaleX = s
-                    scaleY = s
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                }
-                // 刻意不在这里 clip(barShape)：Dock 触发时选中指示器要「顶出」底栏上下沿，
-                // 一旦在这里裁切就会被切平。玻璃自身的圆角由下面 GlassSurface 的 shape 负责，
-                // 所以外观不受影响；代价是 Haze 模糊层（仅 API33+ 且启用 Haze 时）不再被圆角约束。
+                .clip(barShape)
                 .then(
                     // 只有 API 33+ 才启用真·背景模糊 —— 与 GlassPerformance.blurSupported 同一口径。
                     // 原来只判 hazeState != null，等于绕过了项目自己的分级：
@@ -350,16 +274,7 @@ fun LiquidGlassNavigationBar(
                 // N 等分：宽度只由栏宽和 items.size 决定。
                 val itemWidthPx = constraints.maxWidth.toFloat() / items.size
                 val maxOffsetPx = (constraints.maxWidth - itemWidthPx).coerceAtLeast(0f)
-                // ── 指示器在 Dock 时变大（③）───────────────────────────
-                // 宽度单独算一份给绘制用：pillLeft 仍是左边缘基准，这里再按放大量把
-                // 左边缘往回收半个增量，保证「围绕槽位中心放大」而不是向右长出去。
-                val pillScale = 1f + DOCK_PILL_GROW * dockProgress
-                val pillWidthDock = with(density) { (itemWidthPx * pillScale).toDp() }
-                val pillLeftInset = itemWidthPx * (pillScale - 1f) / 2f
-                // 指示器高度：Dock 时涨到比底栏还高（1 + 0.22 = 122%），视觉上「蓝球顶出胶囊」。
-                // 外层不能再 clip 到 barShape，否则超出的上下沿会被切掉 —— 见下方裁切改动。
-                val pillHeightDock = LiquidGlassNavDimens.barHeight * (1f + 0.30f * dockProgress)
-                val pillHeightInsetDock = (pillHeightDock - LiquidGlassNavDimens.barHeight) / 2f
+                val pillWidth = with(density) { itemWidthPx.toDp() }
 
                 // ── 胶囊状态（本文件私有，外部不可见）────────────────────────
                 // pillLeft: 胶囊左边缘（px）。拖动时直接写 → 只失效 layout，不重组页面。
@@ -367,18 +282,6 @@ fun LiquidGlassNavigationBar(
                 var pillLeft by remember { mutableFloatStateOf(itemWidthPx * safeIndex) }
                 var jelly by remember { mutableFloatStateOf(0f) }
                 var dragging by remember { mutableStateOf(false) }
-
-                // ── 全局玻璃开关联动（批次4）──────────────────────────────
-                // 从「玻璃开启」切到「关闭」时，如果正处在 Dock 交互中，必须把状态彻底清干净：
-                // dockActive 残留会让图标一直保持放大，dragging 残留会让胶囊再也不吸附回槽位。
-                // 这里不播动画直接复位 —— 用户已经关掉玻璃了，不该再看到 Dock 的收尾动画。
-                LaunchedEffect(dockEnabled) {
-                    if (!dockEnabled) {
-                        dockActive = false
-                        dragging = false
-                        dockPointerX = 0f
-                    }
-                }
                 // 手势协程写、帧循环消费：本帧内手指横向移动了多少 px（普通数组，不参与快照）。
                 val frameDrag = remember { floatArrayOf(0f) }
 
@@ -428,94 +331,6 @@ fun LiquidGlassNavigationBar(
                 // 吃掉，胶囊自己的 pointerInput 根本收不到。挂在祖先节点上，Main pass 里
                 // 子节点先拿到事件（因此短按=点击照旧），越过 slop 后我们 consume，
                 // 子 clickable 看到「事件已被消费」自动取消这次点击 → 点击与拖拽互斥。
-                // ── Dock 长按手势（批次2）──────────────────────────────
-                // 与下方 detectHorizontalDragGestures 的协调方式：
-                //   按住不动满 [DOCK_LONG_PRESS_MS] 且未越过 touchSlop → 长按成立，进入 Dock；
-                //   在这之前只要移动超 slop 或抬手 → 我们完全不消费事件，原样交给横扫拖拽 / 点击。
-                //   长按成立后我们 drag() 并 consume，横扫拖拽那边看到事件已被消费会自动取消。
-                // 这样「快速横扫切 Tab」的既有手感一点不变，只有「按住」才进 Dock。
-                val dockModifier = if (!dockEnabled) Modifier else {
-                    Modifier.pointerInput(itemWidthPx) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            // ── 滑动即触发（不再需要长按）──────────────────────
-                            // 手指一旦越过 touchSlop 就进入 Dock，抬手（没移动）仍然是一次普通点击，
-                            // 原样交给子 tab 的 clickable —— 点击导航不受影响。
-                            var slid = false
-                            var held = false
-                            val t0 = android.os.SystemClock.uptimeMillis()
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!ch.pressed) {
-                                    // 抬手：滑动过或按住够久都算触发过，走收尾；否则就是普通点击
-                                    if (!slid && !held) return@awaitEachGesture
-                                    break
-                                }
-                                if ((ch.position - down.position).getDistance() >
-                                    viewConfiguration.touchSlop
-                                ) { slid = true; break }
-                                // 按住不动也触发（用户要求：滑动 / 点击 / 长按都能触发）
-                                if (android.os.SystemClock.uptimeMillis() - t0 >= DOCK_HOLD_MS) {
-                                    held = true
-                                    break
-                                }
-                            }
-
-                            dockActive = true
-                            android.util.Log.i("DockDebug", "trigger: slid=$slid held=$held x=${down.position.x}")
-                            // 占住 dragging 闸门：既有 LaunchedEffect 里
-                            // `if (dragging) return` 会同时暂停「pillLeft spring 吸附」
-                            // 和「jelly 回收」。不占的话，我们逐帧写的 pillLeft 会被
-                            // spring 立刻拽回选中槽位，Dock 底座根本跟不动。
-                            dragging = true
-                            dockPointerX = down.position.x
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            // 进入 Dock 时底座先对到当前手指，避免从旧位置滑过来
-                            pillLeft = (dockPointerX - itemWidthPx / 2f)
-                                .coerceIn(0f, maxOffsetPx)
-                            var prevX = down.position.x
-                            try {
-                                // 跟随手指，直到抬起或取消
-                                drag(down.id) { change ->
-                                    val x = change.position.x
-                                    dockPointerX = x
-                                    // ── 液态底座跟随（批次3）──────────────────────
-                                    // pillLeft 走 layout 阶段（offset{}），jelly 走 draw 阶段
-                                    // （graphicsLayer），两者都不触发重组 —— 与既有拖拽同一套机制，
-                                    // 只是由手指绝对位置驱动，而不是拖拽增量。
-                                    pillLeft = (x - itemWidthPx / 2f).coerceIn(0f, maxOffsetPx)
-                                    // 位移速度 → 横向拉伸量：跨一个图标宽度 = 满额 gain
-                                    val dx = x - prevX
-                                    prevX = x
-                                    jelly = (jelly + (dx / itemWidthPx) * DOCK_JELLY_GAIN)
-                                        .coerceIn(-1f, 1f)
-                                    change.consume()
-                                }
-                            } finally {
-                                // 无论正常抬手、越界取消、还是被系统打断，都必须复位。
-                                // dockActive=false 之后，既有的 LaunchedEffect(safeIndex...)
-                                // 会把 pillLeft 用 spring 吸附回选中槽位，jelly 也由它回弹到 0，
-                                // 所以这里不需要手动复位这两者 —— 交给那一条动画，避免两处抢状态。
-                                dockActive = false
-                                // 释放闸门：既有的 spring 会把 pillLeft 吸附回 safeIndex、
-                                // jelly 回弹到 0 —— 这就是「底座平滑归位」的来源，不用另写动画。
-                                dragging = false
-                                val nearest = DockMagnificationEngine.focusIndex(
-                                    pointerXPx = dockPointerX,
-                                    itemCount = items.size,
-                                    itemWidthPx = itemWidthPx,
-                                    containerWidthPx = constraints.maxWidth.toFloat()
-                                )
-                                if (nearest >= 0) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectState.value(nearest)
-                                }
-                            }
-                        }
-                    }
-                }
-
                 val dragModifier = Modifier.pointerInput(itemWidthPx, maxOffsetPx, grabTolerancePx, detentRadiusPx) {
                     var grabbed = false
                     detectHorizontalDragGestures(
@@ -574,23 +389,14 @@ fun LiquidGlassNavigationBar(
                     )
                 }
 
-                // dockModifier 放前面：长按成立后它会 consume，横扫拖拽随之取消；
-                // 未成立时它一个字都不消费，拖拽与点击行为完全不变。
-                Box(Modifier.fillMaxSize().then(dockModifier).then(dragModifier)) {
+                Box(Modifier.fillMaxSize().then(dragModifier)) {
                     // 选中胶囊先声明 = 画在 tab 内容之下。位置走 offset{}（layout 阶段读 state），
                     // 形变走 graphicsLayer（draw 阶段读 state）：两者都不触发重组。
                     Box(
                         modifier = Modifier
-                            // x 方向按放大量回收半个增量；y 方向用负偏移把超出的高度平均分到上下，
-                            // 这样指示器是「围绕底栏中心涨大」，而不是只往一边长。
-                            .offset {
-                                IntOffset(
-                                    (pillLeft - pillLeftInset).roundToInt(),
-                                    (-pillHeightInsetDock).roundToPx()
-                                )
-                            }
-                            .width(pillWidthDock)
-                            .height(pillHeightDock)
+                            .offset { IntOffset(pillLeft.roundToInt(), 0) }
+                            .width(pillWidth)
+                            .fillMaxHeight()
                             .graphicsLayer {
                                 // 真实 scale 形变：scaleX ∈ [0.88, 1.12]，scaleY ∈ [0.94, 1.0]。
                                 // 形变不吃 Path / 不改胶囊宽度，绘制缓存（brush）完全不用重建。
@@ -607,39 +413,15 @@ fun LiquidGlassNavigationBar(
                     }
 
                     Row(Modifier.fillMaxSize()) {
-                        // Dock 倍率：只在 dock 模式且玻璃开启时才算，其余情况全是 1f
-                        // （关闭玻璃后这里连乘法都不做，避免无意义计算）。
-                        val dockScales: FloatArray = if (dockEnabled && dockProgress > 0.01f) {
-                            DockMagnificationEngine.scales(
-                                pointerXPx = dockPointerX,
-                                itemCount = items.size,
-                                itemWidthPx = itemWidthPx
-                            )
-                        } else {
-                            FloatArray(0)
-                        }
                         items.forEachIndexed { index, item ->
                             val active = index == safeIndex
-                            // 引擎算出的「目标倍率」按 dockProgress 线性插值回 1f，
-                            // 这样长按成立瞬间与松手退出都不会跳变。
-                            val raw = dockScales.getOrNull(index) ?: 1f
-                            val dockScale = 1f + (raw - 1f) * dockProgress
                             NavTabItem(
                                 item = item,
                                 active = active,
                                 accent = glass.accent,
                                 inactive = glass.textTertiary,
                                 haptics = haptics,
-                                onClick = {
-                                    onSelect(index)
-                                    // 点击也触发：把指针位置对到被点的那一格中心，
-                                    // 这样放大/蓝球变大落在正确的图标上，再闪一下自动收回。
-                                    if (dockEnabled) {
-                                        dockPointerX = itemWidthPx * (index + 0.5f)
-                                        dockPulse = true
-                                    }
-                                },
-                                dockScale = dockScale
+                                onClick = { onSelect(index) }
                             )
                         }
                     }
@@ -661,9 +443,7 @@ private fun RowScope.NavTabItem(
     accent: Color,
     inactive: Color,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    onClick: () -> Unit,
-    /** Dock 模式下的额外缩放倍率（1f = 未进入 Dock）。由 DockMagnificationEngine 算出。 */
-    dockScale: Float = 1f
+    onClick: () -> Unit
 ) {
     // 颜色渐变 + 图标轻微放大 + 文字淡入淡出，三条动画互相独立。
     val tint by animateColorAsState(
@@ -671,14 +451,11 @@ private fun RowScope.NavTabItem(
         animationSpec = GlassMotion.quickEase(),
         label = "liquidNavTint"
     )
-    val baseScale by animateFloatAsState(
+    val iconScale by animateFloatAsState(
         targetValue = if (active) LiquidGlassNavDimens.selectedIconScale else 1f,
         animationSpec = GlassMotion.settleSpring(),
         label = "liquidNavIconScale"
     )
-    // Dock 倍率由引擎逐帧算出，本身已是平滑曲线（高斯），再套一层 spring 会拖慢跟手感，
-    // 所以这里直接相乘；进入/退出的平滑由调用侧的 dockProgress 动画负责。
-    val iconScale = baseScale * dockScale
     val labelAlpha by animateFloatAsState(
         targetValue = if (active) 1f else 0.82f,
         animationSpec = GlassMotion.quickEase(),
@@ -714,9 +491,7 @@ private fun RowScope.NavTabItem(
                     label = "liquidNavGlyph"
                 ) { selected ->
                     Icon(
-                        // 统一用填充版图标：线性图标在这个尺寸下偏细，撑不起"重点"感。
-                        // Crossfade 仍保留 —— 选中/未选中靠颜色区分，不再靠线→面切换。
-                        imageVector = if (selected) item.selectedIcon else item.selectedIcon,
+                        imageVector = if (selected) item.selectedIcon else item.icon,
                         contentDescription = item.contentDescription,
                         tint = tint,
                         modifier = Modifier.fillMaxSize()
@@ -728,8 +503,7 @@ private fun RowScope.NavTabItem(
                 text = item.label,
                 color = tint,
                 fontSize = LiquidGlassNavDimens.labelSize,
-                // 全部 SemiBold：未选中也用半粗，整条底栏像"重点"而不是灰扑扑的辅助文字
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer { alpha = labelAlpha }
@@ -754,7 +528,7 @@ private fun RowScope.NavTabItem(
  * 手势与形变完全一致（形变在调用处的 graphicsLayer 上，与材质无关）。
  */
 @Composable
-internal fun SelectedLiquidPill(
+private fun SelectedLiquidPill(
     shape: Shape,
     universal: Boolean,
     accent: Color

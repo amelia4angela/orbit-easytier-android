@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自适应图标背景：纯黑，与启动插画的黑色底一致，前景边缘无缝融合 -->
+    <color name="ic_launcher_background">#000000</color>
+</resources>

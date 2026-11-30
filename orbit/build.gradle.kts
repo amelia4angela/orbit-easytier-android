@@ -20,6 +20,13 @@ android {
         targetSdk = 34
         versionCode = 20
         versionName = appVersionName
+
+        // 「检查更新」的默认通道 —— 跟随这个包本身的性质：
+        //   稳定版包（1.0.0）      → "stable"，默认只提示正式版
+        //   开发版包（1.1.0-beta） → "dev"，默认提示最新 prerelease
+        // 用户在设置里手动切换后以用户选择为准（存在 SharedPreferences）。
+        // **发不同性质的包时改这一行即可**，不用动 Kotlin 代码。
+        buildConfigField("String", "DEFAULT_UPDATE_CHANNEL", "\"stable\"")
     }
 
     signingConfigs {
@@ -54,6 +61,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

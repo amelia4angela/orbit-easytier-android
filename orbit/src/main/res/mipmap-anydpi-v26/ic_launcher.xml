@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  自适应图标（API 26+）。
+
+  前景 = mipmap/ic_launcher_foreground.png（108dp 画布，内容落在中间 72dp 安全区，
+        四角做了圆角，让它像一张卡片浮在背景上）
+  背景 = 浅蓝纯色（取自插画辅助色 #EFF1FE，加深一档避免和白色前景糊在一起）
+  monochrome = mipmap/ic_launcher_monochrome.png（Android 13+ 主题图标，系统会着色）
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>

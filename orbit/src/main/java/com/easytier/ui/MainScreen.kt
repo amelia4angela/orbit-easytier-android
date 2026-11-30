@@ -1179,15 +1179,18 @@ private fun AboutRow(label: String, value: String?, colors: AppColors) {
  * 国内直连 api.github.com 经常超时（用户报「连接不到网络」），必须像 PRIVACY.md 那样带镜像链。
  */
 /**
- * 单个 GitHub 端点（用户要求只用一个 URL）。
+ * 开发版通道端点。
  *
- * 关键：**不能用 `/releases/latest`** —— 该端点会跳过所有 prerelease，而本项目
- * 所有版本都标了「[开发版]」= prerelease，导致它永远返回 404（这才是「检查更新
- * 连接不到网络」的真正原因，跟网络无关）。
- * 改成 `/releases?per_page=1` 取列表第一项（含 prerelease）。
+ * 关键：**不能用 `/releases/latest`** —— 该端点会跳过所有 prerelease，
+ * 而开发版通道要的正是 prerelease，用它必然 404。
+ *
+ * 也不能用 `per_page=1`：那个只取「发布时间最新的一条」，**不看 prerelease 标志**。
+ * 以前所有版本都是 prerelease，恰好等价于「最新开发版」所以没暴露；一旦有了正式版
+ * （v1.0.0），首项就变成正式版，开发版通道会拿到稳定版，两个通道彻底重合。
+ * 现在拉 30 条回来由客户端筛 prerelease（GitHub API 没有服务端过滤参数）。
  */
 private const val UPDATE_API =
-    "https://api.github.com/repos/amelia4angela/orbit-easytier-android/releases?per_page=1"
+    "https://api.github.com/repos/amelia4angela/orbit-easytier-android/releases?per_page=30"
 
 /** 稳定版端点：只返回正式发布（prerelease 被跳过；没有正式版时 404）。 */
 private const val UPDATE_API_STABLE =
@@ -1196,6 +1199,14 @@ private const val UPDATE_API_STABLE =
 /** 更新通道：开发版（含 prerelease，默认）/ 稳定版（只认正式发布）。 */
 internal const val CHANNEL_DEV = "dev"
 internal const val CHANNEL_STABLE = "stable"
+
+/**
+ * 本包的默认更新通道 —— 由 `build.gradle.kts` 的 `buildConfigField` 决定。
+ *
+ * 稳定版包默认 "stable"、开发版包默认 "dev"，这样用户装上什么性质的包，
+ * 「检查更新」默认就提示同一性质的版本。用户手动切换后以用户选择为准。
+ */
+internal val DEFAULT_CHANNEL: String = com.easytier.BuildConfig.DEFAULT_UPDATE_CHANNEL
 
 /** 「自动检查更新」偏好：与 MainActivity 的其他状态放同一个 SharedPreferences 文件。 */
 private const val UPDATE_PREFS = "easytier_state"
@@ -1231,7 +1242,7 @@ data class UpdateInfo(
 /** 更新通道选择，默认开发版（当前所有发布都是开发版，稳定版会是空的）。 */
 internal fun readUpdateChannel(ctx: Context): String =
     ctx.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
-        .getString(KEY_UPDATE_CHANNEL, CHANNEL_DEV) ?: CHANNEL_DEV
+        .getString(KEY_UPDATE_CHANNEL, DEFAULT_CHANNEL) ?: DEFAULT_CHANNEL
 
 internal fun writeUpdateChannel(ctx: Context, channel: String) {
     ctx.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE).edit()
@@ -1243,7 +1254,7 @@ internal fun writeUpdateChannel(ctx: Context, channel: String) {
  *  - [CHANNEL_DEV]    → `/releases?per_page=1`（列表首项，含 prerelease）
  *  - [CHANNEL_STABLE] → `/releases/latest`（仅正式发布；无正式版则 404）
  */
-internal fun fetchLatestRelease(channel: String = CHANNEL_DEV): UpdateInfo =
+internal fun fetchLatestRelease(channel: String = DEFAULT_CHANNEL): UpdateInfo =
     if (channel == CHANNEL_STABLE) {
         fetchLatestReleaseFrom(UPDATE_API_STABLE, isList = false)
     } else {
@@ -1262,11 +1273,16 @@ private fun fetchLatestReleaseFrom(apiUrl: String, isList: Boolean): UpdateInfo 
         val code = conn.responseCode
         if (code != HttpURLConnection.HTTP_OK) throw IllegalStateException("HTTP $code")
         val text = conn.inputStream.bufferedReader().use { it.readText() }
-        // /releases 返回数组（首项=最新，含 prerelease）；/releases/latest 返回单个对象。
+        // 开发版通道：/releases 返回数组（按发布时间倒序），必须**筛出 prerelease 再取第一条**。
+        // 直接取 [0] 是错的 —— 那是「发布时间最新」，不是「最新开发版」。
+        // 稳定版通道：/releases/latest 返回单个对象，由 GitHub 保证是正式发布。
         val root = if (isList) {
             val releases = org.json.JSONArray(text)
             if (releases.length() == 0) throw IllegalStateException("no releases published")
-            releases.getJSONObject(0)
+            (0 until releases.length())
+                .mapNotNull { releases.optJSONObject(it) }
+                .firstOrNull { it.optBoolean("prerelease", false) }
+                ?: throw IllegalStateException("no dev release published")
         } else {
             JSONObject(text)
         }

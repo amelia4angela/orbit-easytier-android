@@ -492,7 +492,9 @@ private fun ActionBtn(
     Box(
         modifier = modifier
             // 按压 spring（0.955，GlassMotion）取代 Material 涟漪；禁用时不注册点击。
-            .glassPress(enabled = enabled, onClick = onClick)
+            // pressScale = 1f：只响应点击，不做按压缩放。
+            // 之前这里跟着整块缩小 0.955，点「更多」时整张配置卡看着"抽"一下，很干扰。
+            .glassPress(enabled = enabled, pressScale = 1f, onClick = onClick)
             .clip(shape)
             .then(bgMod)
             .padding(horizontal = 8.dp, vertical = 9.dp),

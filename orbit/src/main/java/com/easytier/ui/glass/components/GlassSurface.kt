@@ -52,6 +52,8 @@ import com.easytier.ui.theme.ThemeMode
 @Composable
 fun Modifier.glassPress(
     enabled: Boolean = true,
+    /** 按下时的缩放比例。传 1f 表示只保留点击、不缩放 —— 用于不希望整块「抽动」的按钮。 */
+    pressScale: Float = 0.955f,
     onClick: () -> Unit
 ): Modifier {
     if (!enabled) return this
@@ -68,7 +70,7 @@ fun Modifier.glassPress(
         }
     }
 
-    val target = if (pressed && !perf.reducedMotion) 0.955f else 1f
+    val target = if (pressed && !perf.reducedMotion) pressScale else 1f
     val scale by animateFloatAsState(
         targetValue = target,
         animationSpec = if (pressed) GlassMotion.pressSpring else GlassMotion.releaseSpring,

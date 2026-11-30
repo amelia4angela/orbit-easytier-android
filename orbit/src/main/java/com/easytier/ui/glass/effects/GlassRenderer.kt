@@ -40,6 +40,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 
+/**
+ * 镜头色散（chromatic aberration）模拟用的两个色相 —— **故意不随主题变**。
+ *
+ * 真实的玻璃/透镜边缘会把不同波长的光折射到不同角度，视觉上表现为
+ * 一侧偏暖（红）、另一侧偏冷（蓝）。这里用 18% 透明度的暖红 + 冷蓝描边
+ * 模拟这个物理现象。
+ *
+ * 它们**不是状态色**，也与 accent 无关 —— 深色/浅色主题下都应保持同样的暖冷关系，
+ * 所以走具名常量而不是 GlassColors。仅在没有 AGSL 折射（[lensActive] == false）时
+ * 才绘制这一层，否则会和真实色散叠加成脏边。
+ */
+private val LensChromaticWarm = Color(0x2EFF6B6B)
+private val LensChromaticCool = Color(0x2E5AC8FA)
+
+
 /*
  * Glass rendering.
  *
@@ -327,10 +342,10 @@ fun Modifier.glassSurface(
                                 width = 1.5.dp,
                                 brush = Brush.linearGradient(
                                     listOf(
-                                        Color(0x2EFF6B6B),
+                                        LensChromaticWarm,
                                         Color.Transparent,
                                         Color.Transparent,
-                                        Color(0x2E5AC8FA)
+                                        LensChromaticCool
                                     )
                                 ),
                                 shape = shape

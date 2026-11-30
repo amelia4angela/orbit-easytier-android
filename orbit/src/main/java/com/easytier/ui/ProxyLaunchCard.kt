@@ -88,6 +88,8 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sin
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 
 // ═══════════════════════════════════════════════════
 //  Liquid-Glass proxy launch card
@@ -173,7 +175,7 @@ fun ProxyLaunchCard(
     // ── Liquid outline phase ─────────────────────────────────────────────────
     // Quantised to PHASE_STEPS and advanced once every PHASE_PERIOD_MS while running, so the
     // silhouette morphs at ~0.4 Hz: the Path is rebuilt a handful of times, never per frame.
-    var phaseStep by remember { mutableStateOf(0) }
+    var phaseStep by remember { mutableIntStateOf(0) }
     LaunchedEffect(running) {
         if (!running) {
             phaseStep = 0
@@ -897,7 +899,7 @@ private fun LaunchButton(
 /** 呼吸值：未激活时不构建 InfiniteTransition（不空转），激活时 3.2 s 一个来回。 */
 @Composable
 private fun rememberLaunchBreath(active: Boolean): State<Float> {
-    if (!active) return remember { mutableStateOf(0f) }
+    if (!active) return remember { mutableFloatStateOf(0f) }
     val transition = rememberInfiniteTransition(label = "launchBreath")
     return transition.animateFloat(
         initialValue = 0f,

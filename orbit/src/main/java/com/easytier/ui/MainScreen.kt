@@ -88,6 +88,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import androidx.compose.runtime.mutableIntStateOf
 
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
@@ -181,7 +182,7 @@ fun MainScreen(
     var bgMode by remember { mutableStateOf(BgImageRepository.readMode(ctx)) }
     var bgBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var bgLoading by remember { mutableStateOf(false) }
-    var bgRefreshKey by remember { mutableStateOf(0) }
+    var bgRefreshKey by remember { mutableIntStateOf(0) }
 
     fun setBgMode(mode: BgMode) {
         if (mode == bgMode) return

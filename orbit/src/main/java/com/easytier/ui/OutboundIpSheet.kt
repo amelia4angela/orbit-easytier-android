@@ -58,6 +58,7 @@ import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.runtime.mutableIntStateOf
 
 /**
  * 出站 IP 详情面板（90% 高的 Liquid Glass Bottom Sheet）。
@@ -93,7 +94,7 @@ fun OutboundIpSheet(
     var info by remember { mutableStateOf(seed) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableStateOf(0) }
+    var refreshTick by remember { mutableIntStateOf(0) }
 
     // 启动卡片在面板打开后拿到 IP 时补进来（只在面板自己还没有 IP 时，不覆盖明细）。
     LaunchedEffect(seed) {

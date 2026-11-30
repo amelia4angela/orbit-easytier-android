@@ -46,8 +46,11 @@ android {
     compileOptions {
         // AGP 9 defaults to Java 11 (was 8); AndroidX/Compose 1.12 artifacts are compiled to
         // JVM target 11, so Kotlin cannot inline their bytecode while targeting 1.8.
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        // 与 :glass 模块保持一致（那边是 17）。两模块 jvmTarget 不一致时，
+        // :orbit 消费 :glass 的 17 字节码要依赖 AGP 的 desugar 兜底，
+        // 一旦 :glass 用到 Java 17 语言特性就可能出现校验错误。
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     buildFeatures {
@@ -72,7 +75,7 @@ androidComponents {
 // KGP 2.x: `android.kotlinOptions.jvmTarget` (String) is a hard error, use the compilerOptions DSL.
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_11)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

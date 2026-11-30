@@ -1,7 +1,10 @@
 package com.easytier.ui
 
+// 原文件名 FlClashDashboard.kt —— 那个名字有误导性：Dashboard 早就不在这里了，
+// 文件里实际只剩 NodeEditDialog + 两个遗留 Modifier。
+// HarmonyEasing 已提取到 Easing.kt（被 5 个文件引用，不该寄生在页面文件里）。
+
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -67,10 +70,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
-
-/** HarmonyOS-style emphasized easing: fast start, long gentle settle. */
-val HarmonyEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
 /**
  * FlClash glass card: the shared content-card glass material (stable fill + low-intensity
  * sheen/rim) with the soft 6dp lift this screen has always used.

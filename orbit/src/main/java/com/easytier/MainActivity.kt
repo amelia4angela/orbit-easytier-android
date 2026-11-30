@@ -77,6 +77,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import androidx.compose.runtime.mutableLongStateOf
 
 /**
  * Main activity using Jetpack Compose UI.
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
     /** 网络生命周期统一入口（串行 + 超时 + 状态机，JNI 全在 IO 协程里跑） */
     private val netLifecycle: NetworkLifecycleManager
         get() = NetworkLifecycleManager.getInstance(this)
-    private var startedAt by mutableStateOf(0L)
+    private var startedAt by mutableLongStateOf(0L)
     private var peerStatsTime: Long = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var notificationHelper: NotificationHelper? = null

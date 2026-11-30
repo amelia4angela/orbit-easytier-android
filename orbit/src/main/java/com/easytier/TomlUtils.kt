@@ -431,6 +431,14 @@ object TomlUtils {
      * 顶层标量必须在任何表头之前，否则 TOML 会把它们并入上一个表；
      * 所有 flag 类开关进 `[flags]`。
      */
+    /**
+     * 生成 TOML 文本。
+     *
+     * 关于 `network_secret`：**明文写出，不做脱敏**。
+     * EasyTier 的 network_secret 是网络共享密钥（性质等同 Wi-Fi 密码），
+     * 官方 TOML 就是明文，导出的配置要能被其他节点直接用，脱敏会破坏互操作性。
+     * 密钥保护应由「不要随便分享配置文件」这层约定承担，不由序列化层做手脚。
+     */
     fun buildToml(s: ConfigState): String {
         val sb = StringBuilder()
 

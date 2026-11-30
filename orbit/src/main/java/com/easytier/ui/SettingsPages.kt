@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import com.easytier.ui.glass.GlassTier
 import com.easytier.ui.glass.GlassSize
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.mutableIntStateOf
 
 /**
  * 二级页（常规/主题/权限/关于）的底色，跟随 [LocalBgSurface]：
@@ -856,7 +857,7 @@ fun PermissionsPage(langZh: Boolean, onBack: () -> Unit) {
 
     // Permissions live in system state, not in Compose state: re-read them every time
     // the page returns to the foreground (system settings / dialogs return via ON_RESUME).
-    var refreshKey by remember { mutableStateOf(0) }
+    var refreshKey by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) refreshKey++

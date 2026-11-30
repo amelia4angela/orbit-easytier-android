@@ -28,6 +28,7 @@ import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
+import androidx.compose.runtime.mutableFloatStateOf
 
 /**
  * Minimal glass slider — custom track so the fill/thumbs match the glass palette.
@@ -47,7 +48,8 @@ fun GlassSlider(
 ) {
     val colors = glassColors()
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
-    var widthPx by remember { mutableStateOf(0f) }
+    // mutableFloatStateOf 避免每帧读状态时把 Float 装箱
+    var widthPx by remember { mutableFloatStateOf(0f) }
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(

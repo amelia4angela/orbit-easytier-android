@@ -59,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableIntStateOf
 
 /**
  * 配置表单是否可编辑（运行中 / 启动中为 false）。
@@ -161,7 +162,7 @@ fun ConfigForm(
 
                 // Server nodes (rounded sub-card: list + add)
                 var nodeDialogVisible by remember { mutableStateOf(false) }
-                var editingIndex by remember { mutableStateOf(-1) }
+                var editingIndex by remember { mutableIntStateOf(-1) }
 
                 // Keep legacy server/port/extraServers in sync so existing paths
                 // (start validation, peer label, TOML export) keep working.

@@ -89,7 +89,14 @@ data class ConfigState(
     val bindDevice: Boolean = true,
     val mtu: String = "",
     val socks5: String = "",
+    /** 旧的单条端口转发（`proto://bind/dst`）。仅用于读取老配置，新数据走 [portForwards]。 */
     val portForward: String = "",
+    /**
+     * 端口转发列表，每条 `proto://bind/dst`。
+     * 官方 TOML 支持多个 `[[port_forward]]` 段，所以这里用列表；
+     * 旧配置的 [portForward] 会在读取时迁移进本字段的第一条。
+     */
+    val portForwards: List<String> = emptyList(),
     val encryptAlgo: String = "",
     val compression: String = "",
     val proxyNetworks: String = "",

@@ -56,6 +56,7 @@ object TomlUtils {
         j.put("disableUpnp", s.disableUpnp)
         j.put("socks5", s.socks5)
         j.put("portForward", s.portForward)
+        j.put("portForwards", org.json.JSONArray(s.portForwards))
         j.put("encryptAlgo", s.encryptAlgo)
         j.put("compression", s.compression)
         j.put("proxyNetworks", s.proxyNetworks)
@@ -205,6 +206,15 @@ object TomlUtils {
             acceptDns = j.optBoolean("acceptDns"),
             socks5 = j.optString("socks5"),
             portForward = j.optString("portForward"),
+            portForwards = run {
+                val arr = j.optJSONArray("portForwards")
+                if (arr != null && arr.length() > 0) {
+                    (0 until arr.length()).mapNotNull { arr.optString(it).ifBlank { null } }
+                } else {
+                    // 旧配置只有单条字符串 → 迁移成一条
+                    j.optString("portForward").ifBlank { null }?.let { listOf(it) } ?: emptyList()
+                }
+            },
             encryptAlgo = j.optString("encryptAlgo"),
             compression = j.optString("compression"),
             proxyNetworks = j.optString("proxyNetworks"),
@@ -462,11 +472,19 @@ object TomlUtils {
         }
 
         // ── [[port_forward]] ── 官方字段 bind_addr / dst_addr / proto
-        parsePortForward(s.portForward)?.let { (proto, bind, dst) ->
-            sb.append("\n[[port_forward]]\n")
-            sb.append("bind_addr = \"${escapeToml(bind)}\"\n")
-            sb.append("dst_addr = \"${escapeToml(dst)}\"\n")
-            sb.append("proto = \"${escapeToml(proto)}\"\n")
+        // 官方允许任意多个 [[port_forward]] 段，逐条输出。
+        // 旧配置只有单条 portForward，这里作为兜底并在前面优先。
+        val pfSources = buildList {
+            if (s.portForwards.isNotEmpty()) addAll(s.portForwards)
+            else if (s.portForward.isNotBlank()) add(s.portForward)
+        }
+        for (raw in pfSources) {
+            parsePortForward(raw)?.let { (proto, bind, dst) ->
+                sb.append("\n[[port_forward]]\n")
+                sb.append("bind_addr = \"${escapeToml(bind)}\"\n")
+                sb.append("dst_addr = \"${escapeToml(dst)}\"\n")
+                sb.append("proto = \"${escapeToml(proto)}\"\n")
+            }
         }
 
         // ── [flags] ── 只能写在这里；顶层裸 flag 会被 serde 静默忽略
@@ -499,10 +517,12 @@ object TomlUtils {
         var pfProto = ""
         var pfBind = ""
         var pfDst = ""
+        // 支持多个 [[port_forward]]：每遇到新 section 或结尾就把攒齐的一条 push 进来
+        val pfArr = org.json.JSONArray()
         fun flushPortForward() {
             if (pfBind.isNotEmpty() && pfDst.isNotEmpty()) {
                 val proto = pfProto.ifEmpty { "tcp" }
-                j.put("portForward", "$proto://$pfBind/$pfDst")
+                pfArr.put("$proto://$pfBind/$pfDst")
             }
             pfProto = ""; pfBind = ""; pfDst = ""
         }
@@ -561,6 +581,11 @@ object TomlUtils {
             }
         }
         flushPortForward()
+        // 多条 [[port_forward]] 落到 JSON 数组；单条老格式仍写 portForward 兼容旧版本
+        if (pfArr.length() > 0) {
+            j.put("portForwards", pfArr)
+            if (pfArr.length() == 1) j.put("portForward", pfArr.getString(0))
+        }
         return j
     }
 
@@ -774,6 +799,14 @@ object TomlUtils {
         var pfProto = ""
         var pfBind = ""
         var pfDst = ""
+        // 支持多个 [[port_forward]]
+        val pfList = mutableListOf<String>()
+        fun flushPf() {
+            if (pfBind.isNotEmpty() && pfDst.isNotEmpty()) {
+                pfList.add("${pfProto.ifEmpty { "tcp" }}://$pfBind/$pfDst")
+            }
+            pfProto = ""; pfBind = ""; pfDst = ""
+        }
 
         // Peers first: every URI in the whole text counts, structure ignored.
         for (m in URI_REGEX.findAll(text)) {
@@ -785,6 +818,8 @@ object TomlUtils {
             val line = stripInlineComment(rawLine).trim()
             if (line.isEmpty() || line.startsWith("//")) continue
             if (line.startsWith("[") && line.endsWith("]")) {          // [section] / [[peer]]
+                // 离开 [[port_forward]] 段时把攒齐的一条入栈，下一段重新开始
+                if (section == "port_forward") flushPf()
                 section = line.trimStart('[').trimEnd(']').trim()
                 continue
             }
@@ -917,8 +952,14 @@ object TomlUtils {
             if (!consumed && !URI_REGEX.containsMatchIn(line)) unknownLines++
         }
 
-        if (pfBind.isNotEmpty() && pfDst.isNotEmpty() && cfg.portForward.isEmpty())
-            cfg = cfg.copy(portForward = "${pfProto.ifEmpty { "tcp" }}://$pfBind/$pfDst")
+        flushPf()
+        if (pfList.isNotEmpty() && cfg.portForward.isEmpty()) {
+            cfg = cfg.copy(
+                portForwards = pfList,
+                // 首条也写回旧字段，保持向后兼容
+                portForward = pfList.first()
+            )
+        }
 
         // Fallback: no URI anywhere → build nodes from server/host (+port) values.
         if (nodes.isEmpty()) {

@@ -707,13 +707,72 @@ fun ConfigForm(
                             )
                         }
 
-                        HmTextField(
-                            value = config.portForward,
-                            onValueChange = { onConfigChange(config.copy(portForward = it)) },
-                            label = T("端口转发", "Port Forward", langZh),
-                            placeholder = "udp://0.0.0.0:12345/10.126.126.1:23456",
-                            colors = colors,
-                            hint = T("把本机端口映射给组网设备", "Forward local ports to the mesh", langZh)
+                        // 端口转发：官方 TOML 允许任意多个 [[port_forward]] 段，
+                        // 所以这里做成可增删的列表。第一条固定显示，避免空列表时无处输入。
+                        var pfList = config.portForwards
+                        if (pfList.isEmpty()) pfList = listOf(config.portForward)
+                        pfList.forEachIndexed { pfIndex, pfValue ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HmTextField(
+                                    value = pfValue,
+                                    onValueChange = { v ->
+                                        val list = pfList.toMutableList()
+                                        list[pfIndex] = v
+                                        onConfigChange(
+                                            config.copy(
+                                                portForwards = list,
+                                                portForward = list.firstOrNull().orEmpty()
+                                            )
+                                        )
+                                    },
+                                    label = T(
+                                        if (pfIndex == 0) "端口转发" else "端口转发 ${pfIndex + 1}",
+                                        if (pfIndex == 0) "Port Forward" else "Port Forward ${pfIndex + 1}",
+                                        langZh
+                                    ),
+                                    placeholder = "udp://0.0.0.0:12345/10.126.126.1:23456",
+                                    modifier = Modifier.weight(1f),
+                                    colors = colors,
+                                    hint = if (pfIndex == 0)
+                                        T("把本机端口映射给组网设备，可添加多条", "Forward local ports to the mesh; add several", langZh)
+                                    else null
+                                )
+                                if (pfList.size > 1) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = T("删除这条转发", "Delete this forward", langZh),
+                                        tint = colors.statusBad,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(glassShape(GlassRadius.sm))
+                                            .clickable {
+                                                val list = pfList.toMutableList().also { it.removeAt(pfIndex) }
+                                                onConfigChange(
+                                                    config.copy(
+                                                        portForwards = list,
+                                                        portForward = list.firstOrNull().orEmpty()
+                                                    )
+                                                )
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "+ " + T("添加端口转发", "Add Port Forward", langZh),
+                            color = colors.accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(glassShape(GlassRadius.sm))
+                                .clickable {
+                                    onConfigChange(config.copy(portForwards = pfList + ""))
+                                }
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
 
                         // Performance

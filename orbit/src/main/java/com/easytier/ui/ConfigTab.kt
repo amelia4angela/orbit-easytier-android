@@ -93,7 +93,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.easytier.ui.glass.GlassTier
 import com.easytier.ui.glass.components.GlassDialog
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 
 /**
@@ -261,10 +260,12 @@ internal fun ConfigTab(
                     Box(modifier = Modifier.weight(1f)) {
                         ActionBtn(
                             text = T("更多", "More", langZh),
-                            // 向下展开的箭头：收起时朝下、展开时翻成朝上，
-                            // 与菜单在按钮下方展开的方向一致（原来是三个点的 MoreHoriz）。
-                            icon = if (showMoreMenu) Icons.Outlined.ExpandLess
-                            else Icons.Outlined.ExpandMore,
+                            // 图标固定用 ExpandMore，**不随菜单开合切换**。
+                            // 原来在 ExpandMore/ExpandLess 之间切换：两者是不同的 ImageVector，
+                            // path 边界不一样，Icon 未固定尺寸时会按内容缩放，
+                            // 造成按钮行高度出现亚像素差 —— 整张配置卡看着「被拉长一下」。
+                            // 展开状态由弹出的菜单本身表达，按钮不必再翻箭头。
+                            icon = Icons.Outlined.ExpandMore,
                             onClick = { showMoreMenu = !showMoreMenu },
                             colors = colors,
                             modifier = Modifier.fillMaxWidth()

@@ -57,7 +57,6 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 
@@ -550,17 +549,18 @@ fun ConfigForm(
                             )
                         )
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应。
+                            // 之前用 height(IntrinsicSize.Min) 想让两卡等高，但 IntrinsicSize.Min
+                            // 取的是子项「较小」的固有高度（而且 Text 的固有高度不换算行），
+                            // 结果 hint 长的那个被压扁、文字被裁 —— 现在不再强制等高。
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.disableP2p,
                                 onCheckedChange = { onConfigChange(config.copy(disableP2p = it)) },
                                 label = T("禁用 P2P", "Disable P2P", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("全部走中继，穿透差时保连通", "Relay everything when punching fails", langZh)
                             )
@@ -568,7 +568,7 @@ fun ConfigForm(
                                 checked = config.p2pOnly,
                                 onCheckedChange = { onConfigChange(config.copy(p2pOnly = it)) },
                                 label = T("仅 P2P", "P2P Only", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("只允许直连不中继", "Direct links only, no relay", langZh)
                             )
@@ -603,17 +603,15 @@ fun ConfigForm(
                         // NAT / Hole Punch
                         SectionLabel(T("NAT / 打洞", "NAT / Hole Punch", langZh), colors)
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应（强制等高会裁掉 hint，见上方说明）
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.disableTcpHp,
                                 onCheckedChange = { onConfigChange(config.copy(disableTcpHp = it)) },
                                 label = T("禁用 TCP 打洞", "Disable TCP HP", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("关闭 TCP NAT 穿透", "Disable TCP hole punching", langZh)
                             )
@@ -621,7 +619,7 @@ fun ConfigForm(
                                 checked = config.disableUdpHp,
                                 onCheckedChange = { onConfigChange(config.copy(disableUdpHp = it)) },
                                 label = T("禁用 UDP 打洞", "Disable UDP HP", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("关闭 UDP NAT 穿透", "Disable UDP hole punching", langZh)
                             )
@@ -665,17 +663,15 @@ fun ConfigForm(
                         // Proxy / KCP / QUIC
                         SectionLabel(T("代理 / KCP / QUIC", "Proxy / KCP / QUIC", langZh), colors)
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应（强制等高会裁掉 hint，见上方说明）
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.enableKcpProxy,
                                 onCheckedChange = { onConfigChange(config.copy(enableKcpProxy = it)) },
                                 label = "KCP Proxy",
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("为组网提供 KCP 加速", "KCP acceleration for the mesh", langZh)
                             )
@@ -683,7 +679,7 @@ fun ConfigForm(
                                 checked = config.disableKcpInput,
                                 onCheckedChange = { onConfigChange(config.copy(disableKcpInput = it)) },
                                 label = T("禁用 KCP 入站", "Disable KCP In", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("不接受 KCP 加速连接", "Refuse KCP inbound", langZh)
                             )
@@ -706,17 +702,15 @@ fun ConfigForm(
                             )
                         }
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应（强制等高会裁掉 hint，见上方说明）
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.enableQuicProxy,
                                 onCheckedChange = { onConfigChange(config.copy(enableQuicProxy = it)) },
                                 label = "QUIC Proxy",
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("为组网提供 QUIC 加速", "QUIC acceleration for the mesh", langZh)
                             )
@@ -724,7 +718,7 @@ fun ConfigForm(
                                 checked = config.disableQuicInput,
                                 onCheckedChange = { onConfigChange(config.copy(disableQuicInput = it)) },
                                 label = T("禁用 QUIC 入站", "Disable QUIC In", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("不接受 QUIC 加速连接", "Refuse QUIC inbound", langZh)
                             )
@@ -903,17 +897,15 @@ fun ConfigForm(
                         // Performance
                         SectionLabel(T("性能", "Performance", langZh), colors)
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应（强制等高会裁掉 hint，见上方说明）
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.latencyFirst,
                                 onCheckedChange = { onConfigChange(config.copy(latencyFirst = it)) },
                                 label = T("延迟优先", "Latency First", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("优先选低延迟链路", "Prefer low-latency paths", langZh)
                             )
@@ -921,7 +913,7 @@ fun ConfigForm(
                                 checked = config.multiThread,
                                 onCheckedChange = { onConfigChange(config.copy(multiThread = it)) },
                                 label = T("多线程", "Multi-Thread", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
                             )
@@ -954,17 +946,15 @@ fun ConfigForm(
                         // Security
                         SectionLabel(T("安全", "Security", langZh), colors)
                         Row(
-                            // IntrinsicSize.Min：两个卡取较高者的高度，左右对齐等高。
-                            // 不能用固定高度，否则 hint 文字会被裁掉。
-                            modifier = Modifier.height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
+                            // 顶部对齐、各自高度自适应（强制等高会裁掉 hint，见上方说明）
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HmToggle(
                                 checked = config.disableEncrypt,
                                 onCheckedChange = { onConfigChange(config.copy(disableEncrypt = it)) },
                                 label = T("禁用加密", "Disable Encrypt", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("关闭隧道加密，更快但不安全", "No tunnel encryption (insecure)", langZh)
                             )
@@ -972,7 +962,7 @@ fun ConfigForm(
                                 checked = config.privateMode,
                                 onCheckedChange = { onConfigChange(config.copy(privateMode = it)) },
                                 label = T("私密模式", "Private Mode", langZh),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier.weight(1f),
                                 colors = colors,
                                 hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
                             )

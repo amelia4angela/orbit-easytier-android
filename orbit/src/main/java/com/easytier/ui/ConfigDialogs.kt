@@ -68,7 +68,10 @@ fun ConfigManagerDialog(
     GlassDialog(
         visible = true,
         onDismiss = onDismiss,
-        title = T("配置管理器", "Config Manager", langZh)
+        title = T("配置管理器", "Config Manager", langZh),
+        // 轻量列表弹窗：不压暗背景（与「连接配置服务器」一致）。
+        // 透明点击层仍在，点空白关闭照常可用。
+        dimBackground = false
     ) {
         Text(
             text = T("当前: $currentName", "Current: $currentName", langZh),

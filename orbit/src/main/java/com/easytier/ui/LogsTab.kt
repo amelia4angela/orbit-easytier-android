@@ -66,6 +66,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import com.easytier.ui.glass.glassShape
+import com.easytier.ui.glass.GlassRadius
 
 /**
  * 日志页面（EasyTier Next 阶段 B + 性能重构）。
@@ -100,6 +107,9 @@ import com.easytier.ui.glass.GlassTier
  */
 @Composable
 internal fun LogsTab(langZh: Boolean) {
+    // 顶部信息卡（统计/搜索/筛选/操作）默认折叠：日志页主体是列表，
+    // 那一整块常驻会把列表挤到很短。
+    var metaExpanded by remember { mutableStateOf(false) }
     val colors = currentColors()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -195,9 +205,15 @@ internal fun LogsTab(langZh: Boolean) {
             // ── 顶部信息卡（玻璃：统计 / 搜索 / 筛选 / 操作）──
             Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.SECONDARY).padding(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // 标题 + 运行状态
+                    // 标题 + 运行状态 —— 整行即折叠开关。
+                    // 搜索框 / 筛选 / 统计 / 操作全部收进展开区：日志量大的时候
+                    // 顶部那一整块常驻很占地方，而它们并非常看的信息。
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(glassShape(GlassRadius.sm))
+                            .clickable { metaExpanded = !metaExpanded }
+                            .heightIn(min = 32.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -222,20 +238,40 @@ internal fun LogsTab(langZh: Boolean) {
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Text(
-                            when {
-                                !collectionOn -> T("采集已关闭", "Collection off", langZh)
-                                paused -> T("已暂停", "Paused", langZh)
-                                else -> T("实时", "Live", langZh)
-                            },
-                            color = when {
-                                !collectionOn -> colors.textTertiary
-                                paused -> colors.statusWarn
-                                else -> colors.statusGood
-                            },
-                            fontSize = 11.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // 运行状态常显：折叠时也要能一眼看出是实时/暂停/已关闭
+                            Text(
+                                when {
+                                    !collectionOn -> T("采集已关闭", "Collection off", langZh)
+                                    paused -> T("已暂停", "Paused", langZh)
+                                    else -> T("实时", "Live", langZh)
+                                },
+                                color = when {
+                                    !collectionOn -> colors.textTertiary
+                                    paused -> colors.statusWarn
+                                    else -> colors.statusGood
+                                },
+                                fontSize = 11.sp
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (metaExpanded) {
+                                    Icons.Outlined.ExpandLess
+                                } else {
+                                    Icons.Outlined.ExpandMore
+                                },
+                                contentDescription = if (metaExpanded) {
+                                    T("收起", "Collapse", langZh)
+                                } else {
+                                    T("展开", "Expand", langZh)
+                                },
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
+
+                    if (metaExpanded) {
 
                     if (!collectionOn) {
                         Text(
@@ -381,6 +417,7 @@ internal fun LogsTab(langZh: Boolean) {
                                     }
                             }
                         }
+                    }
                     }
                 }
             }

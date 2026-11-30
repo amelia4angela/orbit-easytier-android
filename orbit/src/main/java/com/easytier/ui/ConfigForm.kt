@@ -496,16 +496,7 @@ fun ConfigForm(
 
                         // Network
                         SectionLabel(T("网络", "Network", langZh), colors)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HmToggle(
-                                checked = config.disableIpv6,
-                                onCheckedChange = { onConfigChange(config.copy(disableIpv6 = it)) },
-                                label = T("禁用 IPv6", "Disable IPv6", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("隧道内不传 IPv6 流量", "No IPv6 traffic inside the tunnel", langZh)
-                            )
-                        
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             HmToggle(
                                 checked = config.disableIpv6,
                                 onCheckedChange = { onConfigChange(config.copy(disableIpv6 = it)) },
@@ -569,23 +560,6 @@ fun ConfigForm(
                                 colors = colors,
                                 hint = T("只允许直连不中继", "Direct links only, no relay", langZh)
                             )
-                        
-                            HmToggle(
-                                checked = config.disableP2p,
-                                onCheckedChange = { onConfigChange(config.copy(disableP2p = it)) },
-                                label = T("禁用 P2P", "Disable P2P", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("全部走中继，穿透差时保连通", "Relay everything when punching fails", langZh)
-                            )
-                            HmToggle(
-                                checked = config.p2pOnly,
-                                onCheckedChange = { onConfigChange(config.copy(p2pOnly = it)) },
-                                label = T("仅 P2P", "P2P Only", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("只允许直连不中继", "Direct links only, no relay", langZh)
-                            )
                         }
                         // 「需要 P2P」已合并进「激进 P2P」：两者都只是 need_p2p，留着会重复
                         HmToggle(
@@ -604,23 +578,6 @@ fun ConfigForm(
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HmToggle(
-                                checked = config.disableTcpHp,
-                                onCheckedChange = { onConfigChange(config.copy(disableTcpHp = it)) },
-                                label = T("禁用 TCP 打洞", "Disable TCP HP", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("关闭 TCP NAT 穿透", "Disable TCP hole punching", langZh)
-                            )
-                            HmToggle(
-                                checked = config.disableUdpHp,
-                                onCheckedChange = { onConfigChange(config.copy(disableUdpHp = it)) },
-                                label = T("禁用 UDP 打洞", "Disable UDP HP", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("关闭 UDP NAT 穿透", "Disable UDP hole punching", langZh)
-                            )
-                        
                             HmToggle(
                                 checked = config.disableTcpHp,
                                 onCheckedChange = { onConfigChange(config.copy(disableTcpHp = it)) },
@@ -680,46 +637,12 @@ fun ConfigForm(
                                 colors = colors,
                                 hint = T("不接受 KCP 加速连接", "Refuse KCP inbound", langZh)
                             )
-                        
-                            HmToggle(
-                                checked = config.enableKcpProxy,
-                                onCheckedChange = { onConfigChange(config.copy(enableKcpProxy = it)) },
-                                label = "KCP Proxy",
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("为组网提供 KCP 加速", "KCP acceleration for the mesh", langZh)
-                            )
-                            HmToggle(
-                                checked = config.disableKcpInput,
-                                onCheckedChange = { onConfigChange(config.copy(disableKcpInput = it)) },
-                                label = T("禁用 KCP 入站", "Disable KCP In", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("不接受 KCP 加速连接", "Refuse KCP inbound", langZh)
-                            )
                         }
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HmToggle(
-                                checked = config.enableQuicProxy,
-                                onCheckedChange = { onConfigChange(config.copy(enableQuicProxy = it)) },
-                                label = "QUIC Proxy",
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("为组网提供 QUIC 加速", "QUIC acceleration for the mesh", langZh)
-                            )
-                            HmToggle(
-                                checked = config.disableQuicInput,
-                                onCheckedChange = { onConfigChange(config.copy(disableQuicInput = it)) },
-                                label = T("禁用 QUIC 入站", "Disable QUIC In", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("不接受 QUIC 加速连接", "Refuse QUIC inbound", langZh)
-                            )
-                        
                             HmToggle(
                                 checked = config.enableQuicProxy,
                                 onCheckedChange = { onConfigChange(config.copy(enableQuicProxy = it)) },
@@ -779,28 +702,10 @@ fun ConfigForm(
                             hint = T("只代理这些网段，留空全部", "Proxy only these subnets; empty = all", langZh)
                         )
 
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HmTextField(
-                                value = config.socks5,
-                                onValueChange = { onConfigChange(config.copy(socks5 = it)) },
-                                label = "SOCKS5",
-                                placeholder = "1080",
-                                modifier = Modifier.fillMaxWidth(),
-                                keyboardType = KeyboardType.Number,
-                                colors = colors,
-                                hint = T("为组网提供 SOCKS5 代理端口", "SOCKS5 proxy for the mesh", langZh)
-                            )
-                            HmTextField(
-                                value = config.mtu,
-                                onValueChange = { onConfigChange(config.copy(mtu = it)) },
-                                label = "MTU",
-                                placeholder = T("0=自动", "0=Auto", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                keyboardType = KeyboardType.Number,
-                                colors = colors,
-                                hint = T("隧道最大包长，0=自动", "Max packet size; 0 = auto", langZh)
-                            )
-                        
+                        // 竖排：原来是 Row 里两个 HmTextField 各 weight(1f) 平分；
+                        // 一旦两边都变成 fillMaxWidth 就会争宽度、排版炸掉。
+                        // 竖排后每张占满整行，也和上面各分组的排版一致。
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             HmTextField(
                                 value = config.socks5,
                                 onValueChange = { onConfigChange(config.copy(socks5 = it)) },
@@ -832,6 +737,8 @@ fun ConfigForm(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                // weight(1f) 而非 fillMaxWidth：右侧还有删除按钮，
+                                // 输入框只能吃掉剩余宽度，不能独占整行。
                                 HmTextField(
                                     value = pfValue,
                                     onValueChange = { v ->
@@ -850,7 +757,9 @@ fun ConfigForm(
                                         langZh
                                     ),
                                     placeholder = "udp://0.0.0.0:12345/10.126.126.1:23456",
-                                    modifier = Modifier.fillMaxWidth(),
+                                    // weight(1f) 而非 fillMaxWidth：这一行是 Row，
+                                    // 右侧还有删除按钮，输入框只能吃掉剩余宽度。
+                                    modifier = Modifier.weight(1f),
                                     colors = colors,
                                     hint = if (pfIndex == 0)
                                         T("把本机端口映射给组网设备，可添加多条", "Forward local ports to the mesh; add several", langZh)
@@ -914,23 +823,6 @@ fun ConfigForm(
                                 colors = colors,
                                 hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
                             )
-                        
-                            HmToggle(
-                                checked = config.latencyFirst,
-                                onCheckedChange = { onConfigChange(config.copy(latencyFirst = it)) },
-                                label = T("延迟优先", "Latency First", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("优先选低延迟链路", "Prefer low-latency paths", langZh)
-                            )
-                            HmToggle(
-                                checked = config.multiThread,
-                                onCheckedChange = { onConfigChange(config.copy(multiThread = it)) },
-                                label = T("多线程", "Multi-Thread", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
-                            )
                         }
                         HmToggle(
                             checked = config.useSmoltcp,
@@ -947,23 +839,6 @@ fun ConfigForm(
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HmToggle(
-                                checked = config.disableEncrypt,
-                                onCheckedChange = { onConfigChange(config.copy(disableEncrypt = it)) },
-                                label = T("禁用加密", "Disable Encrypt", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("关闭隧道加密，更快但不安全", "No tunnel encryption (insecure)", langZh)
-                            )
-                            HmToggle(
-                                checked = config.privateMode,
-                                onCheckedChange = { onConfigChange(config.copy(privateMode = it)) },
-                                label = T("私密模式", "Private Mode", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
-                            )
-                        
                             HmToggle(
                                 checked = config.disableEncrypt,
                                 onCheckedChange = { onConfigChange(config.copy(disableEncrypt = it)) },

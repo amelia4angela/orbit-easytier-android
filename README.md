@@ -6,29 +6,11 @@
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/amelia4angela/orbit-easytier-android/total?color=success)](https://github.com/amelia4angela/orbit-easytier-android/releases)
 
-
----
-
-## 📱 按你的系统选版本（先看这里）
-
-| 你的 Android 版本 | 安装哪个 | 下载 |
-|:---|:---|:---|
-| **Android 13 及以上** | **1.0.x 液态玻璃分支**（视觉重构主线） | [⬇ 前往 Releases](https://github.com/amelia4angela/orbit-easytier-android/releases) |
-| **Android 6.0 ~ 12** | **0.1.x 老设备分支**（当前最新 v0.1.8，长期维护） | **➡️ [直接下载 Orbit-v0.1.8.apk](https://github.com/amelia4angela/orbit-easytier-android/releases/download/v0.1.8/Orbit-v0.1.8.apk)** |
-
-> ⚠️ **安卓 6 ~ 12 请留在 0.1.x 分支**
-> 从 **v1.0.0** 起项目专注 iOS 26 Liquid Glass 渲染（`minSdk` 提升到 **33**），安卓 6~12 安装会直接失败（提示「应用未安装」）。**0.1.x 是老设备的长期支持分支**，会继续维护修 bug，请跟随这一支更新。
->
-> ✅ **网络体验完全一致，两条分支只差视觉**
-> **1.0.x** 只是把界面重做成液态玻璃质感（玻璃折射、色散、弹性动效、可拖拽胶囊导航），**不会让网络更快，也不会更慢**。EasyTier 组网、P2P 打洞、节点管理、DNS 下发、配置导入导出、通知栏快捷开关——与 0.1.x 一模一样。
->
-> 📌 **一句话**：老设备锁定 **0.1.x（当前 v0.1.8）**，功能上零损失。
-
 ---
 
 [EasyTier](https://github.com/EasyTier/EasyTier) 的 Android 客户端，**不是简单套壳** —— 界面从头重做，补上官方版本缺的几块实用功能，网络核心仍是官方那套 Rust 引擎。
 
-> **关于版本**：本项目**没有 2.0 计划**，不要在等 2.0。所有开发都在 1.0.x（稳定版）和 0.1.x（开发版）上持续进行。
+> **关于版本**：本项目**没有 2.0 计划**，不用等 2.0。所有开发都在 1.0.x（稳定版）和 0.1.x（开发版）上持续进行。
 >
 > **关于 Android 6**：**会一直更新 Android 6（API 23）支持**。不会为了追新特性把老设备踢下车，minSdk 长期保持 23。
 

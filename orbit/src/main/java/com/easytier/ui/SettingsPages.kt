@@ -458,7 +458,8 @@ fun ThemePage(
                 "Pick a look. \"System\" follows the device's dark/light setting.",
                 langZh
             ),
-            color = colors.textTertiary,
+            // 这是注释不是标题：不加粗，只把颜色提一档保证可读
+            color = colors.textSecondary,
             fontSize = 12.sp
         )
 
@@ -498,10 +499,12 @@ fun ThemePage(
         //   · 33+：开关默认 ON（默认 LIQUID_GLASS），关掉立即全 App 切 Universal；
         //   · <33：不显示开关（强制 Universal），只留一句说明。
         // 开关只调用 LocalSetThemeMode → 改 CompositionLocal 状态 → 重组；不重建 Activity。
+        // 分组标题（卡片外）：比注释更粗更亮，否则浅灰细字贴在玻璃上读不清
         Text(
             T("外观", "Appearance", langZh),
-            color = colors.textTertiary,
-            fontSize = 12.sp
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
         )
 
         val mode = LocalThemeMode.current
@@ -572,8 +575,9 @@ fun ThemePage(
         // 关闭 = 纯色。选择即写 SharedPreferences(easytier_theme/bg_mode)，MainScreen 直接生效。
         Text(
             T("背景壁纸", "Background wallpaper", langZh),
-            color = colors.textTertiary,
-            fontSize = 12.sp
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
         )
 
         HmDropdownField(

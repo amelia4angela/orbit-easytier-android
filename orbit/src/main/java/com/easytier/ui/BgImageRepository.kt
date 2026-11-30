@@ -328,11 +328,6 @@ object BgImageRepository {
     }
 
     /** 「关闭」模式：清掉磁盘缓存，不占空间。 */
-    fun clearCache(ctx: Context) {
-        cacheDir(ctx).listFiles()?.forEach { runCatching { it.delete() } }
-        runCatching { cacheDir(ctx).delete() }
-    }
-
     // ── 解码 ───────────────────────────────────────────────────────────────
 
     /**

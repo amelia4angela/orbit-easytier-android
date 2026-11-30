@@ -71,10 +71,4 @@ enum class GlassTier(
     );
 
     /** 嵌在其他卡片内部时自动降一档 —— 避免「两层同材质」和阴影叠加。 */
-    fun nested(): GlassTier = when (this) {
-        PRIMARY -> SECONDARY
-        SECONDARY -> SUBTLE
-        SUBTLE -> SUBTLE
-        POPUP -> POPUP   // 浮层不参与嵌套降档（它是独立窗口）
-    }
 }

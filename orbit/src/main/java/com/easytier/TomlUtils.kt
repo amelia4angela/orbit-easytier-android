@@ -644,12 +644,6 @@ object TomlUtils {
     }
 
     /** Derive a human-friendly config name from parsed TOML content. */
-    fun deriveConfigName(j: JSONObject): String {
-        val fromNetwork = j.optString("networkName").ifEmpty { null }
-        val fromInstance = j.optString("instanceName").ifEmpty { null }
-        return fromNetwork ?: fromInstance ?: "imported"
-    }
-
     /** Derive a config name from a parsed [ConfigState] (lenient import path). */
     fun deriveNameFromState(s: ConfigState): String =
         s.networkName.ifEmpty { s.instanceName }.ifEmpty { "imported" }

@@ -108,8 +108,6 @@ class MainActivity : ComponentActivity() {
 
     // ── Core State ──
     private var isRunning = false
-    // manager is now a singleton — manager field removed (后台保活)
-    private var daemonLostSince: Long = 0
     /** 最近一次启动是否无 TUN 模式 —— 状态机回调区分 RUNNING / NO_TUN 用 */
     private var activeNoTun = false
     /** 网络生命周期统一入口（串行 + 超时 + 状态机，JNI 全在 IO 协程里跑） */
@@ -132,7 +130,6 @@ class MainActivity : ComponentActivity() {
     private var connectionState by mutableStateOf(ConnectionButtonState())
     private var myNodeItem by mutableStateOf<PeerInfoItem?>(null)
     private var peerItems by mutableStateOf(listOf<PeerInfoItem>())
-    private var pollingActive = false
     /** Activity 是否在前台（省电模式只在后台/熄屏降频） */
     private var appForeground = false
     /** 上次同步到 RuntimeTuning 的档位，避免每次配置改动都重排轮询 */
@@ -157,7 +154,6 @@ class MainActivity : ComponentActivity() {
      * 非 null 表示打开；内容/文案由导入流程决定，玻璃壳见 setContent 里的 NoticeDialog。
      */
     private var importNotice by mutableStateOf<ImportNotice?>(null)
-    private var peerInfoExpanded by mutableStateOf(false)
     private var currentConfigName by mutableStateOf("default")
     private var configChanged by mutableStateOf(false)   // tracks unsaved changes
     private var appVersion by mutableStateOf("0.1.3")    // read from PackageManager

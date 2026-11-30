@@ -49,8 +49,6 @@ object AppLogger {
     }
 
     /** 当前生效的上限（UI 展示用） */
-    val limitLines: Int get() = maxLines
-
     private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     /** 打开/关闭日志收集。关闭后新日志不再进入缓冲区（已有记录保留，按保留时长老化）。 */

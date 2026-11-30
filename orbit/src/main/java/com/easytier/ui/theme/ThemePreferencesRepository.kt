@@ -97,8 +97,6 @@ object ThemePreferencesRepository {
     fun themeMode(ctx: Context): ThemeMode = AppThemeManager.effectiveMode(ctx)
 
     /** 写入主题选择（<33 时 AppThemeManager 会忽略）。 */
-    fun setThemeMode(ctx: Context, mode: ThemeMode) = AppThemeManager.writeMode(ctx, mode)
-
     /** 本机是否支持液态玻璃。 */
     fun isGlassCapable(): Boolean = AppThemeManager.isGlassCapable()
 
@@ -106,18 +104,10 @@ object ThemePreferencesRepository {
 
     fun isDarkTheme(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_DARK, false)
 
-    fun setDarkTheme(ctx: Context, dark: Boolean) {
-        edit(ctx).putBoolean(KEY_DARK, dark).apply()
-    }
-
     // ── 3. 玻璃效果强度 ──────────────────────────────────────────────────
 
     fun glassIntensity(ctx: Context): GlassIntensity =
         GlassIntensity.parse(prefs(ctx).getString(KEY_GLASS, null))
-
-    fun setGlassIntensity(ctx: Context, level: GlassIntensity) {
-        edit(ctx).putString(KEY_GLASS, level.name).apply()
-    }
 
     /**
      * 实际生效的玻璃强度 = 用户选择 + 性能模式约束。
@@ -201,10 +191,6 @@ object ThemePreferencesRepository {
 
     fun performanceMode(ctx: Context): PerformanceMode =
         PerformanceMode.parse(prefs(ctx).getString(KEY_PERF, null))
-
-    fun setPerformanceMode(ctx: Context, mode: PerformanceMode) {
-        edit(ctx).putString(KEY_PERF, mode.name).apply()
-    }
 
     // ── 一致性：一次性读全部（设置页渲染用，避免多次开 prefs）─────────────
 

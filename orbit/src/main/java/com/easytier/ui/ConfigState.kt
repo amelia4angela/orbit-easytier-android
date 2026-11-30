@@ -79,7 +79,14 @@ data class ConfigState(
     val acceptDns: Boolean = false,
 
     // Extra text fields
-    val bindDevice: String = "",
+    /**
+     * 仅使用物理网卡 → 核心 `[flags] bind_device`（proto 第 17 行，**默认 true**）。
+     *
+     * 旧实现把它当字符串，用哨兵 `"auto"` 表示开、空串表示关；但输出侧只在"开"时写
+     * `bind_device = "true"`，关的时候什么都不写 —— 核心于是仍用默认 true，**根本关不掉**。
+     * 改成布尔后如实反映核心默认值，且关的时候显式写 false。
+     */
+    val bindDevice: Boolean = true,
     val mtu: String = "",
     val socks5: String = "",
     val portForward: String = "",

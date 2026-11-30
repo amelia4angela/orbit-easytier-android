@@ -507,10 +507,10 @@ fun ConfigForm(
                         // 官方 2.6.4 里 bind_device 是布尔（把 socket 绑到物理网卡），
                         // 没有「指定网卡名」的字段 → 这里做成开关。
                         HmToggle(
-                            checked = config.bindDevice.isNotBlank(),
+                            checked = config.bindDevice,
                             onCheckedChange = {
                                 onConfigChange(
-                                    config.copy(bindDevice = if (it) TomlUtils.BIND_DEVICE_ON else "")
+                                    config.copy(bindDevice = it)
                                 )
                             },
                             label = T("绑定物理网卡", "Bind Physical NIC", langZh),

@@ -168,7 +168,13 @@ object TomlUtils {
             dhcp = effDhcp,
             disableIpv6 = j.optBoolean("disableIpv6"),
             noTun = j.optBoolean("noTun"),
-            bindDevice = j.optString("bindDevice"),
+            // 兼容三种历史形态：布尔（新）/ "auto"（旧开）/ ""（旧"关"，但当年实际没生效
+            // —— 因为输出侧不写 false，核心仍是默认 true，所以这里也归 true）
+            bindDevice = when (val bv = j.opt("bindDevice")) {
+                is Boolean -> bv
+                is String -> true
+                else -> true
+            },
             disableP2p = j.optBoolean("disableP2p"),
             p2pOnly = j.optBoolean("p2pOnly"),
             lazyP2p = j.optBoolean("lazyP2p"),
@@ -378,7 +384,9 @@ object TomlUtils {
 
         if (s.disableIpv6) f["enable_ipv6"] = "false"
         if (s.disableEncrypt) f["enable_encryption"] = "false"
-        if (s.bindDevice.isNotBlank()) f["bind_device"] = "true"
+        // 核心默认 bind_device = true，所以只有"关闭"才需要显式写出来。
+        // 旧实现反过来（只有开时写 true），导致关掉开关后核心仍按默认 true 运行。
+        if (!s.bindDevice) f["bind_device"] = "false"
 
         // 激进 P2P：唯一决定 need_p2p；开启时不输出 lazy_p2p / disable_*_hole_punching
         if (s.aggressiveP2p) f["need_p2p"] = "true"
@@ -475,9 +483,6 @@ object TomlUtils {
     //  TOML → JSON (import)
     // ═══════════════════════════════════════════════
 
-    /** `bind_device` 只有布尔；ConfigState 沿用旧的字符串字段，非空即视为开启。 */
-    const val BIND_DEVICE_ON = "auto"
-
     /**
      * Parse raw TOML text into a JSONObject with the same keys as [configStateToJson].
      *
@@ -566,9 +571,7 @@ object TomlUtils {
             "enable_ipv6" -> { j.put("disableIpv6", !parseBool(rawValue)); return }
             "enable_encryption" -> { j.put("disableEncrypt", !parseBool(rawValue)); return }
             "need_p2p" -> { j.put("aggressiveP2p", parseBool(rawValue)); return }
-            "bind_device" -> {
-                j.put("bindDevice", if (parseBool(rawValue)) BIND_DEVICE_ON else ""); return
-            }
+            "bind_device" -> { j.put("bindDevice", parseBool(rawValue)); return }
             "data_compress_algo" -> {
                 j.put("compression", if (value.filter { it.isDigit() } == "2") "zstd" else "none")
                 return
@@ -843,7 +846,7 @@ object TomlUtils {
                     "bind_device" -> {
                         val b = lenientBool(value)
                         cfg = cfg.copy(
-                            bindDevice = if (b == null) value else if (b) BIND_DEVICE_ON else ""
+                            bindDevice = b ?: true
                         )
                         consumed = true
                     }
@@ -1140,7 +1143,7 @@ object TomlUtils {
         ipPrefix = if (json.ipPrefix.isEmpty() || json.ipPrefix == "24") scan.ipPrefix.ifEmpty { json.ipPrefix } else json.ipPrefix,
         instanceName = json.instanceName.ifEmpty { scan.instanceName },
         hostname = json.hostname.ifEmpty { scan.hostname },
-        bindDevice = json.bindDevice.ifEmpty { scan.bindDevice },
+        bindDevice = json.bindDevice,
         mtu = json.mtu.ifEmpty { scan.mtu },
         socks5 = json.socks5.ifEmpty { scan.socks5 },
         portForward = json.portForward.ifEmpty { scan.portForward },
@@ -1168,7 +1171,7 @@ object TomlUtils {
         if (s.dhcp) out.add("DHCP")
         if (s.disableIpv6) out.add("禁用 IPv6")
         if (s.noTun) out.add("无 TUN")
-        if (s.bindDevice.isNotEmpty()) out.add("绑定网卡")
+        if (!s.bindDevice) out.add("仅使用物理网卡（已关闭绑定）")
         if (s.mtu.isNotEmpty()) out.add("MTU")
         if (s.disableP2p) out.add("禁用 P2P")
         if (s.p2pOnly) out.add("仅 P2P")

@@ -159,21 +159,12 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
                     langZh
                 )
             )
-        }
-
-        // ── 4. 明确未核实的部分 ──
-        LicenseSection(
-            title = T("未核实项", "Not verified", langZh),
-            subtitle = T(
-                "以下内容无法从当前仓库元数据确认，故不在此声称具体许可证",
-                "Cannot be confirmed from repo metadata — no license claim is made here",
-                langZh
-            )
-        ) {
             LicenseEntry(
                 name = "EasyTier 原生核心（JNI .so）",
                 // 已核实：上游 EasyTier/EasyTier 仓库根目录 LICENSE 正文为
-                // "GNU Lesser General Public License version 3"（LGPL-3.0）。
+                // "this License refers to version 3 of the GNU Lesser General Public License"。
+                // 原来这条被放在「未核实项」组里（当时确实没能确认），现已核实，
+                // 因此移到依赖组 —— 否则一边写着 LGPL-3.0、一边归在「不声称许可证」的组里，自相矛盾。
                 license = "LGPL-3.0",
                 note = T(
                     "上游 EasyTier 采用 GNU 宽通用公共许可证第 3 版（LGPL-3.0）。" +
@@ -181,8 +172,7 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
                     "Upstream EasyTier is licensed under GNU Lesser General Public License v3.0 " +
                         "(LGPL-3.0). Shipped as prebuilt .so; its source is not modified here.",
                     langZh
-                ),
-                warn = false
+                )
             )
         }
 

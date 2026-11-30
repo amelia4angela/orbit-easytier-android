@@ -244,6 +244,7 @@ class ConfigEditActivity : AppCompatActivity() {
         var configName by remember { mutableStateOf(currentConfigName) }
         var showConfigPicker by remember { mutableStateOf(false) }
         var showNewConfigDialog by remember { mutableStateOf(false) }
+        var showRenameDialog by remember { mutableStateOf(false) }
         var showDeleteConfirm by remember { mutableStateOf(false) }
         var showExportSheet by remember { mutableStateOf(false) }
 
@@ -336,6 +337,16 @@ class ConfigEditActivity : AppCompatActivity() {
                                 exportTomlContent = TomlUtils.buildToml(configState)
                                 showExportSheet = true
                             }
+                        )
+
+                        GlassButton(
+                            text = tr("重命名", "Rename"),
+                            leadingIcon = Icons.Default.Edit,
+                            tone = GlassButtonTone.SECONDARY,
+                            rounded = GlassRadius.md,
+                            minHeight = 44.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = { showRenameDialog = true }
                         )
 
                         // Share — hand the generated .toml to any app via ACTION_SEND
@@ -480,6 +491,63 @@ class ConfigEditActivity : AppCompatActivity() {
                             onNewConfig(name)
                             configName = name
                             showNewConfigDialog = false
+                        }
+                    }
+                )
+            }
+        }
+
+        // Rename Dialog —— 改的是磁盘上的文件名（= 配置标识），所以要先查冲突
+        GlassDialog(
+            visible = showRenameDialog,
+            onDismiss = { showRenameDialog = false },
+            title = tr("重命名配置", "Rename Config")
+        ) {
+            var renamed by remember(configName) { mutableStateOf(configName) }
+            GlassTextField(
+                value = renamed,
+                onValueChange = { renamed = it },
+                placeholder = tr("新的配置名称", "New config name"),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GlassSpace.sm)
+            ) {
+                GlassButton(
+                    text = tr("重命名", "Rename"),
+                    tone = GlassButtonTone.PRIMARY,
+                    rounded = GlassRadius.md,
+                    minHeight = 44.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val target = renamed.trim()
+                        when {
+                            target.isEmpty() -> Toast.makeText(
+                                this@ConfigEditActivity,
+                                tr("名称不能为空", "Name cannot be empty"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            target == configName -> showRenameDialog = false
+                            configNameExists(target) -> Toast.makeText(
+                                this@ConfigEditActivity,
+                                tr("已存在同名配置", "A config with that name already exists"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renameConfigFile(configName, target) -> {
+                                configName = target
+                                showRenameDialog = false
+                                Toast.makeText(
+                                    this@ConfigEditActivity,
+                                    tr("已重命名为「$target」", "Renamed to '$target'"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            else -> Toast.makeText(
+                                this@ConfigEditActivity,
+                                tr("重命名失败", "Rename failed"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 )
@@ -671,6 +739,47 @@ class ConfigEditActivity : AppCompatActivity() {
         }
 
         AppLogger.i("ConfigEdit", "Config saved: $name")
+    }
+
+    /**
+     * 重命名配置文件：内部与外部副本一起改名。
+     *
+     * 拒绝的三种情况（都不做任何写入）：名字清洗后没变化、源文件不存在、目标名已存在。
+     * 用 renameTo 而不是「读-写-删」：跨目录失败时能原地保留原文件，不会出现半截数据。
+     */
+    private fun renameConfigFile(oldName: String, newName: String): Boolean {
+        val oldSafe = sanitizeName(oldName)
+        val newSafe = sanitizeName(newName)
+        if (oldSafe == newSafe) return true
+        if (newSafe.isBlank()) return false
+
+        val dir = getConfigsDir()
+        val oldFile = File(dir, "$oldSafe.json")
+        val newFile = File(dir, "$newSafe.json")
+        if (!oldFile.exists() || newFile.exists()) return false
+        if (!oldFile.renameTo(newFile)) return false
+
+        // 外部镜像同步改名；失败只是少了备份，核心文件已经改好了
+        try {
+            val extDir = getExternalConfigsDir()
+            val extOld = File(extDir, "$oldSafe.json")
+            if (extOld.exists()) extOld.renameTo(File(extDir, "$newSafe.json"))
+        } catch (t: Throwable) {
+            AppLogger.w("ConfigEdit", "External rename failed: ${t.message}")
+        }
+
+        // 这里更新的是 Activity 的字段（可写）；ConfigEditScreen 收到的是它的副本（val），
+        // 所以不能在 Composable 里直接改，必须回到这一层改。
+        currentConfigName = newSafe
+        AppLogger.i("ConfigEdit", "Config renamed: $oldSafe -> $newSafe")
+        return true
+    }
+
+    /** 目标配置名是否已被占用（重命名前的冲突检查）。 */
+    private fun configNameExists(name: String): Boolean {
+        val safe = sanitizeName(name)
+        return File(getConfigsDir(), "$safe.json").exists() ||
+            File(getExternalConfigsDir(), "$safe.json").exists()
     }
 
     private fun deleteConfigFromDisk(name: String) {

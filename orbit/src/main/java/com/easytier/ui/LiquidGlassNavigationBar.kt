@@ -419,7 +419,9 @@ fun LiquidGlassNavigationBar(
                                 item = item,
                                 active = active,
                                 accent = glass.accent,
-                                inactive = glass.textTertiary,
+                                // 未选中文字用 textSecondary 而非 textTertiary：
+                                // 底栏压在半透明玻璃上，三级灰在浅色壁纸下几乎看不清。
+                                inactive = glass.textSecondary,
                                 haptics = haptics,
                                 onClick = { onSelect(index) }
                             )
@@ -456,11 +458,12 @@ private fun RowScope.NavTabItem(
         animationSpec = GlassMotion.settleSpring(),
         label = "liquidNavIconScale"
     )
-    val labelAlpha by animateFloatAsState(
-        targetValue = if (active) 1f else 0.82f,
-        animationSpec = GlassMotion.quickEase(),
-        label = "liquidNavLabelAlpha"
-    )
+    // 未选中文字**不再压透明度**。
+    // 原来这里是 0.82f，等于在「三级灰」之上又叠了一层 18% 的透明 ——
+    // 双重减弱，底栏压在半透明玻璃上就基本看不清了（用户反馈"看不清"）。
+    // 区分选中/未选中已由字色（accent vs textSecondary）和字重（Bold vs SemiBold）承担，
+    // 不需要再靠透明度。这里固定 1f，动画保留（切换时字色/字重仍在过渡）。
+    val labelAlpha = 1f
 
     Box(
         modifier = Modifier
@@ -503,7 +506,9 @@ private fun RowScope.NavTabItem(
                 text = item.label,
                 color = tint,
                 fontSize = LiquidGlassNavDimens.labelSize,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                // 两个字重都提一档：Normal -> SemiBold（未选中）、SemiBold -> Bold（选中）。
+                // 底栏字号本身很小，压在玻璃上太细会糊。
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer { alpha = labelAlpha }

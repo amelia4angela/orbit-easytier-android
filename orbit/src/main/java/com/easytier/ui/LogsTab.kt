@@ -431,7 +431,9 @@ internal fun LogsTab(langZh: Boolean) {
             val listModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .orbitGlassCard(tier = GlassTier.SUBTLE)
+                // SUBTLE = Clear（最薄、几乎透明）压在日志正文下面时，文字对比度不够。
+                // 提到 SECONDARY = Regular，填充更实，日志可读性优先于通透感。
+                .orbitGlassCard(tier = GlassTier.SECONDARY)
 
             if (!collectionOn || filtered.isEmpty()) {
                 Box(modifier = listModifier, contentAlignment = Alignment.Center) {

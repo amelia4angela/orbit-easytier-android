@@ -42,6 +42,7 @@ import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.ui.graphics.Color
 
 /**
  * Glass version of the app's `HmDialog` — new component, `HmDialog` itself is untouched.
@@ -61,6 +62,13 @@ fun GlassDialog(
     horizontalPadding: Dp = 22.dp,
     level: GlassLevel = LocalGlassLevel.current,
     dismissOnOutsideTap: Boolean = true,
+    /**
+     * 是否在弹窗背后压一层暗色遮罩。
+     * 默认 true（模态对话框应当拉开层次）；个别「轻量输入」类弹窗可以传 false，
+     * 让背景保持原亮度，视觉上不那么"重"。
+     * 注意：即使 dim=false，全屏仍然有一层**透明**的可点区域，用来实现「点空白关闭」。
+     */
+    dimBackground: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = glassColors()
@@ -82,7 +90,7 @@ fun GlassDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.scrim)
+                .background(if (dimBackground) colors.scrim else Color.Transparent)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null

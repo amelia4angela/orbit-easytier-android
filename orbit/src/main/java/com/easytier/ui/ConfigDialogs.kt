@@ -310,7 +310,10 @@ fun ConfigServerDialog(
     GlassDialog(
         visible = visible,
         onDismiss = onDismiss,
-        title = T("连接配置服务器", "Config Server", langZh)
+        title = T("连接配置服务器", "Config Server", langZh),
+        // 轻量输入弹窗：不压暗背景，保留页面原本的亮度与玻璃观感。
+        // 透明层仍在，所以「点空白关闭」照常可用。
+        dimBackground = false
     ) {
         // 顶部说明：一个小图标 + 一行解释，替代原来「只有输入框」的空白感
         Row(verticalAlignment = Alignment.CenterVertically) {

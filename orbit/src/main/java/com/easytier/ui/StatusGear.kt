@@ -20,6 +20,11 @@ import androidx.compose.ui.unit.dp
 import com.easytier.ui.theme.currentColors
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * 状态齿轮 + 它的路径工具。
@@ -76,6 +81,7 @@ fun gearPath(size: Float, teeth: Int = 8): Path {
  *  - RUNNING / NO_TUN  → green, static
  *  - otherwise         → grey, static
  */
+
 @Composable
 fun StatusGear(
     status: ConnectionStatus,
@@ -88,70 +94,44 @@ fun StatusGear(
     val isBroken = status == ConnectionStatus.ERROR || status == ConnectionStatus.REVOKED
     val isRunning = status == ConnectionStatus.RUNNING || status == ConnectionStatus.NO_TUN
 
-    val gearColor = when {
+    val iconColor = when {
         isBroken -> colors.statusBad
         isStarting || isRunning -> colors.statusGood
         else -> colors.textTertiary
     }
 
-    // Spin only while STARTING — a static gear runs no animation at all
-    // (the infinite transition is created inside the isStarting branch).
+    // 启动中缓慢旋转（只在 isStarting 分支里创建 infiniteTransition，静态态零动画）
     val angle = if (isStarting) {
-        val spin = rememberInfiniteTransition(label = "gearSpin")
+        val spin = rememberInfiniteTransition(label = "statusSpin")
         spin.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(2000, easing = LinearEasing),
+                animation = tween(2400, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "gearAngle"
+            label = "statusAngle"
         ).value
     } else {
         0f
     }
 
-    Canvas(modifier = modifier.size(size)) {
-        val s = this.size.minDimension
-        val gear = gearPath(s)
-        val holeR = s * 0.15f
-        val center = Offset(s / 2f, s / 2f)
-        // Recessed centre hole. Defaults to a translucent dark disc so the gear
-        // reads correctly on any card background (the status card is a gradient,
-        // not a flat surface).
-        val holeColor = holeTint ?: Color.Black.copy(alpha = 0.28f)
-
-        // Full gear: toothed crown + punched center hole
-        fun paintGear(rotation: Float) {
-            if (rotation == 0f) {
-                drawPath(gear, color = gearColor)
-                drawCircle(color = holeColor, radius = holeR, center = center)
-            } else {
-                rotate(degrees = rotation, pivot = center) {
-                    drawPath(gear, color = gearColor)
-                    drawCircle(color = holeColor, radius = holeR, center = center)
-                }
-            }
-        }
-
-        when {
-            isBroken -> {
-                // Two halves, each nudged outward and tilted a few degrees.
-                val dx = 1.5.dp.toPx()
-                val dy = 0.5.dp.toPx()
-                clipRect(left = 0f, top = 0f, right = s / 2f, bottom = s) {
-                    rotate(degrees = -8f, pivot = center) {
-                        translate(left = -dx, top = -dy) { paintGear(0f) }
-                    }
-                }
-                clipRect(left = s / 2f, top = 0f, right = s, bottom = s) {
-                    rotate(degrees = 8f, pivot = center) {
-                        translate(left = dx, top = dy) { paintGear(0f) }
-                    }
-                }
-            }
-            isStarting -> paintGear(angle)
-            else -> paintGear(0f)
-        }
+    // 原来这里是一枚自绘**齿轮** —— 齿轮在系统语义里就是「设置」，
+    // 放在启动卡最左侧会让人误以为是设置入口（用户反馈"太像设置了"）。
+    // 改用盾牌：VPN/隧道语义明确，且与项目其他 Material 线性图标同一套。
+    // 状态仍靠颜色表达：灰=未运行、绿=运行中/启动中、红=异常。
+    val icon = when {
+        isBroken -> Icons.Outlined.GppBad      // 盾牌带感叹号：异常
+        isRunning -> Icons.Outlined.Shield     // 盾牌：已连接
+        else -> Icons.Outlined.Shield          // 未连接也用盾牌，只换颜色
     }
+
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = iconColor,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { rotationZ = angle }
+    )
 }

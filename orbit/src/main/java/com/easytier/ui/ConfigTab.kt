@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +94,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.easytier.ui.glass.GlassTier
 import com.easytier.ui.glass.components.GlassDialog
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 
 /**
  * 配置 Tab（从 MainScreen.kt 拆出，EasyTier Next 阶段 A-2）。
@@ -261,7 +262,10 @@ internal fun ConfigTab(
                     Box(modifier = Modifier.weight(1f)) {
                         ActionBtn(
                             text = T("更多", "More", langZh),
-                            icon = Icons.Outlined.MoreHoriz,
+                            // 向下展开的箭头：收起时朝下、展开时翻成朝上，
+                            // 与菜单在按钮下方展开的方向一致（原来是三个点的 MoreHoriz）。
+                            icon = if (showMoreMenu) Icons.Outlined.ExpandLess
+                            else Icons.Outlined.ExpandMore,
                             onClick = { showMoreMenu = !showMoreMenu },
                             colors = colors,
                             modifier = Modifier.fillMaxWidth()

@@ -31,6 +31,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicLong
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 
 /**
  * 网络生命周期管理器 —— 在现有 [EasyTierManager] 外面包一层，负责「串行 + 超时 + 状态 + 监控 + 恢复」。
@@ -236,6 +239,32 @@ class NetworkLifecycleManager private constructor(app: Context) {
             networkMonitor.changes.collect { change ->
                 if (change is NetworkChange.Settled) onNetworkSettled(change.snapshot)
             }
+        }
+
+        // 连接 / 停止的底部提示。
+        // 放在状态机这一层发，是因为 App 内点击和通知栏磁贴（QuickStartTile）都汇到这台
+        // 状态机 —— 只在这里发一次，两条入口就都能覆盖，不必在两个地方各写一遍。
+        // 用 prev 去重：重连期间 Connected 可能反复出现，不能每次都弹。
+        scope.launch {
+            var prev: NetState = NetState.Idle
+            state.collect { s ->
+                when {
+                    // 连上（含首次与恢复重连）
+                    s is NetState.Connected && prev !is NetState.Connected ->
+                        toastOnMain("喵ฅ •ﻌ•♡")
+                    // 停止：冷启动时的初始 Stopped 不弹（prev 还是 Idle）
+                    s is NetState.Stopped && prev !is NetState.Stopped && prev !is NetState.Idle ->
+                        toastOnMain("哼(σ｀д′)σ")
+                }
+                prev = s
+            }
+        }
+    }
+
+    /** 状态机跑在 IO 线程，Toast 必须回主线程。 */
+    private fun toastOnMain(msg: String) {
+        Handler(Looper.getMainLooper()).post {
+            runCatching { Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show() }
         }
     }
 

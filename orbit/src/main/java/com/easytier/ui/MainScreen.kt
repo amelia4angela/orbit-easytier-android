@@ -74,7 +74,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -85,6 +84,10 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
 import com.easytier.ui.glass.GlassTier
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 
 private enum class Tab { STATUS, CONFIG, LOGS, MORE }
 
@@ -1313,7 +1316,20 @@ private fun isNewerVersion(latest: String, current: String): Boolean {
     return false
 }
 
-/** Download the APK via the system DownloadManager, then offer to install it. */
+/**
+ * 下载更新 APK —— **刻意不用 DownloadManager**。
+ *
+ * DownloadManager 是系统服务，跑在自己的网络栈上：App 侧配置的 HTTP 代理
+ * （`http.proxyHost` / `ProxySelector`）它根本不读，只有 VPN / TUN 模式的全局代理
+ * 才拦得住它。所以「明明挂了代理，进度一直卡 0%」不是代理没生效，而是这个请求
+ * 压根没经过代理。
+ *
+ * 改成进程内 HttpURLConnection：
+ *  - 走系统 ProxySelector，HTTP 代理生效；
+ *  - VPN 模式本来就是内核层转发，照常有效；
+ *  - 能拿到真实进度（通知栏）；
+ *  - 失败能给出具体原因（HTTP 码 / 异常），不再是一声不吭地卡着。
+ */
 private fun startApkDownload(
     ctx: Context,
     apkUrl: String,
@@ -1329,82 +1345,132 @@ private fun startApkDownload(
     }
     val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
     val file = File(dir, fileName)
-    // A leftover file from a previous attempt makes DownloadManager fail.
+    // 残留的旧文件会让"已下完"的判断失真
     if (file.exists()) file.delete()
 
-    val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-    if (dm == null) {
-        Toast.makeText(
-            ctx,
-            T("系统下载服务不可用", "System download service unavailable", langZh),
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
-
-    val request = DownloadManager.Request(Uri.parse(apkUrl))
-        .setTitle("Orbit $tag")
-        .setDescription(T("正在下载更新…", "Downloading update…", langZh))
-        .setMimeType("application/vnd.android.package-archive")
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalFilesDir(ctx, null, fileName)
-        .setAllowedOverMetered(true)
-        .setAllowedOverRoaming(true)
-
-    val id = try {
-        dm.enqueue(request)
-    } catch (e: Exception) {
-        Toast.makeText(
-            ctx,
-            T("下载失败：${e.message}", "Download failed: ${e.message}", langZh),
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
     Toast.makeText(ctx, T("开始下载…", "Downloading…", langZh), Toast.LENGTH_SHORT).show()
 
-    // Poll DownloadManager instead of relying on a broadcast receiver: the
-    // receiver would have to be manifest-registered and its delivery is not
-    // guaranteed on API 26+ for implicit broadcasts.
-    scope.launch {
-        var done = false
-        var failure: String? = null
-        for (i in 0 until 1200) {                       // ≈10 min at 500 ms
-            delay(500)
-            val cursor = try {
-                dm.query(DownloadManager.Query().setFilterById(id))
-            } catch (e: Exception) {
-                null
+    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        updateDownloadNotification(ctx, 0, T("准备下载…", "Preparing…", langZh), langZh)
+        val failure = try {
+            downloadApkToFile(apkUrl, file) { pct ->
+                updateDownloadNotification(
+                    ctx, pct,
+                    T("正在下载更新", "Downloading update", langZh),
+                    langZh
+                )
             }
-            if (cursor != null) {
-                try {
-                    if (cursor.moveToFirst()) {
-                        when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
-                            DownloadManager.STATUS_SUCCESSFUL -> done = true
-                            DownloadManager.STATUS_FAILED -> failure =
-                                "reason=${cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))}"
+            null
+        } catch (e: Exception) {
+            // 删掉半截文件，否则下次会误判为已完成
+            runCatching { if (file.exists()) file.delete() }
+            "${e.javaClass.simpleName}: ${e.message ?: "unknown"}"
+        }
+
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (failure == null && file.length() > 0L) {
+                cancelDownloadNotification(ctx)
+                Toast.makeText(
+                    ctx,
+                    T("下载完成，准备安装…", "Downloaded, installing…", langZh),
+                    Toast.LENGTH_SHORT
+                ).show()
+                installApk(ctx, file, langZh)
+            } else {
+                cancelDownloadNotification(ctx)
+                Toast.makeText(
+                    ctx,
+                    T("下载失败：${failure ?: "空文件"}", "Download failed: ${failure ?: "empty file"}", langZh),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+}
+
+private const val DL_CHANNEL_ID = "orbit_update_download"
+private const val DL_NOTIFICATION_ID = 0x4F52
+
+/** 通知栏进度。没有通知权限时静默跳过 —— 不影响下载本身。 */
+private fun updateDownloadNotification(ctx: Context, percent: Int, title: String, langZh: Boolean) {
+    try {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (nm.getNotificationChannel(DL_CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        DL_CHANNEL_ID,
+                        T("更新下载", "Update download", langZh),
+                        NotificationManager.IMPORTANCE_LOW
+                    )
+                )
+            }
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, DL_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
+        }
+        builder.setContentTitle(title)
+            .setContentText("$percent%")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setProgress(100, percent.coerceIn(0, 100), false)
+        nm.notify(DL_NOTIFICATION_ID, builder.build())
+    } catch (_: Throwable) {
+        // 通知只是锦上添花，任何失败都不该影响下载
+    }
+}
+
+private fun cancelDownloadNotification(ctx: Context) {
+    try {
+        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(DL_NOTIFICATION_ID)
+    } catch (_: Throwable) {
+    }
+}
+
+/**
+ * 实际下载。HttpURLConnection 默认使用 [java.net.ProxySelector.getDefault]，
+ * 也就是系统代理设置 —— 这正是 DownloadManager 缺失的那一环。
+ */
+private fun downloadApkToFile(url: String, dest: File, onProgress: (Int) -> Unit) {
+    var conn: HttpURLConnection? = null
+    try {
+        conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true          // GitHub release 会 302 到 CDN
+            setRequestProperty("User-Agent", "Orbit-Updater")
+            setRequestProperty("Accept", "application/octet-stream")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+
+        val total = conn.contentLength.toLong()      // contentLengthLong 要 API 24
+        var downloaded = 0L
+        var lastPct = -1
+        conn.inputStream.use { input ->
+            dest.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    downloaded += n
+                    if (total > 0) {
+                        val pct = (downloaded * 100 / total).toInt()
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress(pct)
                         }
                     }
-                } finally {
-                    cursor.close()
                 }
             }
-            if (done || failure != null) break
         }
-        if (done) {
-            Toast.makeText(
-                ctx,
-                T("已下载：${file.absolutePath}", "Downloaded: ${file.absolutePath}", langZh),
-                Toast.LENGTH_LONG
-            ).show()
-            installApk(ctx, file, langZh)
-        } else if (failure != null) {
-            Toast.makeText(
-                ctx,
-                T("下载失败（$failure）", "Download failed ($failure)", langZh),
-                Toast.LENGTH_LONG
-            ).show()
-        }
+    } finally {
+        conn?.disconnect()
     }
 }
 

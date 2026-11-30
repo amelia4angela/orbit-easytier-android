@@ -276,40 +276,54 @@ internal fun ConfigTab(
                 // 「更多」操作面板：锚定在按钮下方展开，与设置页「语言」下拉同一手法。
                 // 之前用过居中 GlassDialog：三项动作占不满，却要整屏压暗 + 多点一次才能退出。
                 // 锚定展开更贴近触发它的按钮，也不打断视线。
-                HmAnchoredMenu(
-                    expanded = showMoreMenu,
-                    onDismiss = { showMoreMenu = false },
-                    widthMaxDp = 260
-                ) {
-                    ConfigMoreActionRow(
-                        icon = Icons.Outlined.List,
-                        text = T("管理配置", "Manage configs", langZh),
-                        colors = colors,
-                        enabled = !locked
+                // 「更多」= **卡片内折叠开关**，展开的三项与导入/导出同款（ActionBtn）。
+                //
+                // 改动理由：
+                //  1) 之前是锚定 Popup 菜单，三项用自绘的小行样式，和上面那排按钮不是一套观感；
+                //  2) Popup 浮在卡片之上，卡片本身不长高 —— 用户预期是「点更多，卡片展开」；
+                //  3) 三项横排太挤（每个只占 1/3 宽，文字会被截），所以**竖排**。
+                //
+                // 「更多」按钮的 icon 固定朝下，展开后不再翻转（翻转会让按钮内容变化）。
+                if (showMoreMenu) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        showMoreMenu = false
-                        onManageConfigs()
-                    }
-                    ConfigMoreActionRow(
-                        icon = Icons.Outlined.Edit,
-                        text = T("配置编辑器", "Config editor", langZh),
-                        colors = colors,
-                        enabled = !locked
-                    ) {
-                        showMoreMenu = false
-                        onLaunchConfigEditor()
-                    }
-                    HorizontalDivider(color = colors.surfaceBorder, thickness = GlassSize.hairline)
-                    ConfigMoreActionRow(
-                        icon = Icons.Outlined.Delete,
-                        text = T("删除配置", "Delete config", langZh),
-                        colors = colors,
-                        enabled = !locked,
-                        danger = true
-                    ) {
-                        // 危险操作：不直接删，先弹二次确认
-                        showMoreMenu = false
-                        showDeleteConfirm = true
+                        ActionBtn(
+                            text = T("管理配置", "Manage configs", langZh),
+                            onClick = {
+                                showMoreMenu = false
+                                onManageConfigs()
+                            },
+                            colors = colors,
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Outlined.List,
+                            enabled = !locked
+                        )
+                        ActionBtn(
+                            text = T("配置编辑器", "Config editor", langZh),
+                            onClick = {
+                                showMoreMenu = false
+                                onLaunchConfigEditor()
+                            },
+                            colors = colors,
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Outlined.Edit,
+                            enabled = !locked
+                        )
+                        ActionBtn(
+                            text = T("删除配置", "Delete config", langZh),
+                            onClick = {
+                                // 危险操作不直接删，先弹二次确认
+                                showMoreMenu = false
+                                showDeleteConfirm = true
+                            },
+                            colors = colors,
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Outlined.Delete,
+                            enabled = !locked,
+                            danger = true
+                        )
                     }
                 }
             }
@@ -409,45 +423,6 @@ internal fun ConfigTab(
     }
 }
 
-/**
- * 弹层里的一行操作：图标 + 文字，整行可点。
- * 左对齐（不用 GlassButton）是为了让三项读起来像一组动作，而不是三个按钮。
- */
-@Composable
-private fun ConfigMoreActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String,
-    colors: com.easytier.ui.theme.AppColors,
-    enabled: Boolean = true,
-    danger: Boolean = false,
-    onClick: () -> Unit
-) {
-    val tint = if (danger) colors.statusBad else colors.textSecondary
-    val textColor = if (danger) colors.statusBad else colors.textPrimary
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(glassShape(GlassRadius.sm))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = text,
-            color = if (enabled) textColor else textColor.copy(alpha = 0.35f),
-            fontSize = 14.sp,
-            fontWeight = if (danger) FontWeight.Medium else FontWeight.Normal,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
 
 /** 配置页的操作按钮（从 MainScreen 拆出，与 ConfigTab 同文件 —— 只有它用）。 */
 @Composable

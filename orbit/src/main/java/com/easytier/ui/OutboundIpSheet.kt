@@ -62,7 +62,7 @@ import com.easytier.ui.glass.GlassTier
 /**
  * 出站 IP 详情面板（90% 高的 Liquid Glass Bottom Sheet）。
  *
- * 三张卡片：基础信息（IP / 等级 / 类型 / 命中标记）、归属信息（组织 / ASN / 采用来源）、
+ * 三张卡片：基础信息（IP / 类型）、归属信息（组织 / ASN / 采用来源）、
  * 隐私设置（隐藏 IP）。数据全部来自 [fetchDetailedNetworkInfo]，**一条业务逻辑、两套样式**：
  * 玻璃模式用 `milkyGlass`（乳白玻璃），Universal 模式由同一条通道自动换成实色面板 + 细描边 + 轻阴影。
  *
@@ -140,7 +140,6 @@ fun OutboundIpSheet(
 
     val shownIp = if (hideIp) IpMask.mask(info.ip) else info.ip
     val unknown = T("未知", "Unknown", langZh)
-    val noData = T("暂无数据", "No data", langZh)
 
     GlassBottomSheet(
         visible = visible,
@@ -213,10 +212,7 @@ fun OutboundIpSheet(
         ) {
             IpBasicInfoCard(
                 ip = shownIp,
-                level = info.level,
                 ipType = ipTypeLabel(info.ipType, langZh),
-                riskTags = info.riskTags,
-                noData = noData,
                 unknown = unknown,
                 langZh = langZh,
                 colors = colors,
@@ -254,14 +250,11 @@ fun OutboundIpSheet(
 //  Cards
 // ═══════════════════════════════════════════════════
 
-/** 卡片一：IP / 等级 / 类型 / 命中标记。IP 与等级（有值时）用绿色强调。 */
+/** 卡片一：IP / 类型。IP 用绿色强调。（等级与命中标记已按需求移除） */
 @Composable
 private fun IpBasicInfoCard(
     ip: String?,
-    level: String?,
     ipType: String?,
-    riskTags: List<String>,
-    noData: String,
     unknown: String,
     langZh: Boolean,
     colors: AppColors,
@@ -285,27 +278,13 @@ private fun IpBasicInfoCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IpSheetRow(
-            label = T("等级", "Level", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal
-        ) {
-            Text(
-                // 免费源都不给等级 → 明确写「暂无数据」，不编一个 A/B/C。
-                text = level ?: noData,
-                color = if (level != null) colors.statusGood else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        // 「类型」现在是本卡最后一行 → 不再画分隔线
         IpSheetRow(
             label = T("类型", "Type", langZh),
             colors = colors,
             glass = glass,
-            universal = universal
+            universal = universal,
+            showDivider = false
         ) {
             Text(
                 text = ipType ?: unknown,
@@ -315,31 +294,6 @@ private fun IpBasicInfoCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-        IpSheetRow(
-            label = T("命中标记", "Flags", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal,
-            showDivider = false
-        ) {
-            if (riskTags.isEmpty()) {
-                Text(
-                    text = T("无标记", "No flags", langZh),
-                    color = colors.textTertiary,
-                    fontSize = 12.sp,
-                    maxLines = 1
-                )
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    riskTags.forEach { tag ->
-                        RiskTagChip(tag = riskTagLabel(tag, langZh), colors = colors)
-                    }
-                }
-            }
         }
     }
 }
@@ -521,26 +475,6 @@ private fun IpSheetRow(
     }
 }
 
-/** 命中标记小胶囊（代理 / 机房 / 移动 …）。 */
-@Composable
-private fun RiskTagChip(tag: String, colors: AppColors) {
-    val shape = RoundedCornerShape(7.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.statusWarn.copy(alpha = 0.15f), shape)
-            .border(0.5.dp, colors.statusWarn.copy(alpha = 0.35f), shape)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = tag,
-            color = colors.statusWarn,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-    }
-}
 
 /** 头部圆形按钮（关闭 / 刷新）。加载中禁用点击，图标随 [rotation] 旋转。 */
 @Composable

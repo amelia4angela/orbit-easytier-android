@@ -142,16 +142,16 @@ private val DETENT_RADIUS = 9.dp
 private const val DOCK_JELLY_GAIN = 0.55f
 
 /** Dock 激活时底栏整体的放大比例（0.06 → 到 106%）。默认态是缩小的 72dp，触发才涨。 */
-private const val DOCK_BAR_GROW = 0.06f
+private const val DOCK_BAR_GROW = 0.12f
 
 /** 按住多久算「长按触发」（ms）。滑动与点击之外的第三条触发路径。 */
 private const val DOCK_HOLD_MS = 320L
 
 /** 点击触发的脉冲时长（ms）。太长会显得粘滞，太短看不出来。 */
-private const val DOCK_PULSE_MS = 220L
+private const val DOCK_PULSE_MS = 480L
 
 /** Dock 激活时选中指示器的放大幅度（0.28 → 最宽到 128%）。 */
-private const val DOCK_PILL_GROW = 0.28f
+private const val DOCK_PILL_GROW = 0.34f
 
 /** 阻尼最深处：拖动量只剩 45%（手指要多走一点才能离开 tab 中心）。 */
 private const val DETENT_MIN_SCALE = 0.45f
@@ -253,9 +253,22 @@ fun LiquidGlassNavigationBar(
     // Dock 退出时图标要平滑缩回，用动画值而非直接跳变
     val dockProgress by animateFloatAsState(
         targetValue = if (dockActive || dockPulse) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        // stiffness 380 太硬：一碰就窜到峰值又立刻弹回（实测峰值只存在 40ms，
+        // 肉眼和截图都抓不到）。降到 200 并降阻尼，让整个进出过程约 300~400ms，
+        // 既看得见又不会拖沓。
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 200f),
         label = "dockProgress"
     )
+
+    // 临时诊断：dockProgress 变化时打点（不是每帧，只在值变化时）
+    LaunchedEffect(dockProgress, dockActive, dockEnabled) {
+        android.util.Log.i(
+            "DockDebug",
+            "progress=%.3f active=%s enabled=%s pointerX=%.0f".format(
+                dockProgress, dockActive, dockEnabled, dockPointerX
+            )
+        )
+    }
 
     // 形状/常量缓存：底栏常驻，别每帧重新构造。
     val barShape: Shape = remember { GlassShapes.capsule }
@@ -345,7 +358,7 @@ fun LiquidGlassNavigationBar(
                 val pillLeftInset = itemWidthPx * (pillScale - 1f) / 2f
                 // 指示器高度：Dock 时涨到比底栏还高（1 + 0.22 = 122%），视觉上「蓝球顶出胶囊」。
                 // 外层不能再 clip 到 barShape，否则超出的上下沿会被切掉 —— 见下方裁切改动。
-                val pillHeightDock = LiquidGlassNavDimens.barHeight * (1f + 0.22f * dockProgress)
+                val pillHeightDock = LiquidGlassNavDimens.barHeight * (1f + 0.30f * dockProgress)
                 val pillHeightInsetDock = (pillHeightDock - LiquidGlassNavDimens.barHeight) / 2f
 
                 // ── 胶囊状态（本文件私有，外部不可见）────────────────────────
@@ -450,6 +463,7 @@ fun LiquidGlassNavigationBar(
                             }
 
                             dockActive = true
+                            android.util.Log.i("DockDebug", "trigger: slid=$slid held=$held x=${down.position.x}")
                             // 占住 dragging 闸门：既有 LaunchedEffect 里
                             // `if (dragging) return` 会同时暂停「pillLeft spring 吸附」
                             // 和「jelly 回收」。不占的话，我们逐帧写的 pillLeft 会被

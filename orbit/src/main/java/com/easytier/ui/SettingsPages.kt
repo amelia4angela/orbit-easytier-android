@@ -500,11 +500,13 @@ fun ThemePage(
         //   · <33：不显示开关（强制 Universal），只留一句说明。
         // 开关只调用 LocalSetThemeMode → 改 CompositionLocal 状态 → 重组；不重建 Activity。
         // 分组标题（卡片外）：比注释更粗更亮，否则浅灰细字贴在玻璃上读不清
+        // 与「外观与材质」分组标题同一视觉语汇：textPrimary + 15sp + SemiBold。
+        // 先前用 textSecondary + 13sp，颜色比页顶说明还浅，标题感立不住。
         Text(
             T("外观", "Appearance", langZh),
-            color = colors.textSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
         )
 
         val mode = LocalThemeMode.current
@@ -573,11 +575,13 @@ fun ThemePage(
         // ── 背景壁纸 ──
         // 渐变 = 老的主题底图（离线可用）；在线二次元 = 随机图片 + 自动暗化蒙版；
         // 关闭 = 纯色。选择即写 SharedPreferences(easytier_theme/bg_mode)，MainScreen 直接生效。
+        // 与「外观与材质」分组标题同一视觉语汇：textPrimary + 15sp + SemiBold。
+        // 先前用 textSecondary + 13sp，颜色比页顶说明还浅，标题感立不住。
         Text(
             T("背景壁纸", "Background wallpaper", langZh),
-            color = colors.textSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
         )
 
         HmDropdownField(

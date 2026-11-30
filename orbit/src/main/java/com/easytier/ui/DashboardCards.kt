@@ -69,10 +69,18 @@ internal fun QuickDiagnosticsCard(
 
     // 与节点卡（PeerInfoSection）同为 SECONDARY —— 原来这里是 PRIMARY，
     // 和下方节点卡挨着放时一厚一薄，看着像两个不同层级的模块，其实都是仪表盘的辅助信息区。
+    //
+    // 默认折叠：与「最近事件」卡保持一致，点标题行展开。
+    // 三张辅助卡（诊断/节点/事件）现在都是同一套折叠交互。
+    var expanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.SECONDARY).padding(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(glassShape(GlassRadius.sm))
+                    .clickable { expanded = !expanded }
+                    .heightIn(min = 32.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -98,8 +106,26 @@ internal fun QuickDiagnosticsCard(
                         color = if (problemCount == 0) colors.statusGood else colors.statusWarn,
                         fontSize = 11.sp
                     )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (expanded) {
+                            Icons.Outlined.ExpandLess
+                        } else {
+                            Icons.Outlined.ExpandMore
+                        },
+                        contentDescription = if (expanded) {
+                            T("收起", "Collapse", langZh)
+                        } else {
+                            T("展开", "Expand", langZh)
+                        },
+                        tint = colors.textTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
+
+            // 诊断明细：折叠时整段不渲染（只留标题行的高度）
+            if (expanded) {
 
             // 连接状态
             DiagRow(
@@ -127,6 +153,7 @@ internal fun QuickDiagnosticsCard(
                     value = if (langZh) worstCategory.titleZh() else worstCategory.titleEn(),
                     valueColor = colors.statusWarn
                 )
+            }
             }
         }
     }

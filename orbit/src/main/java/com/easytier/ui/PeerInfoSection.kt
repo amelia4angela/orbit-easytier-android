@@ -31,6 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 
 data class PeerInfoItem(
     val isSelf: Boolean,
@@ -77,10 +81,16 @@ fun PeerInfoSection(
     ) {
         Column {
             if (isConnected && allNodes.isNotEmpty()) {
+                // 标题行即折叠开关：点标题区域展开/收起，与「最近事件」卡同一手法。
+                // expanded/onToggle 之前只在签名里声明、函数体从没用过（死参数），
+                // StatusTab 传的 expanded=true + onToggle={} 完全是摆设。
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .clip(glassShape(GlassRadius.sm))
+                        .clickable { onToggle() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .heightIn(min = 32.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -91,14 +101,32 @@ fun PeerInfoSection(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.5.sp
                     )
-                    Text(
-                        text = "${allNodes.size} ${T("在线", "online", langZh)}",
-                        color = colors.textTertiary,
-                        fontSize = 11.sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 计数常显：折叠时也能看到几个节点在线
+                        Text(
+                            text = "${allNodes.size} ${T("在线", "online", langZh)}",
+                            color = colors.textTertiary,
+                            fontSize = 11.sp
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (expanded) {
+                                Icons.Outlined.ExpandLess
+                            } else {
+                                Icons.Outlined.ExpandMore
+                            },
+                            contentDescription = if (expanded) {
+                                T("收起", "Collapse", langZh)
+                            } else {
+                                T("展开", "Expand", langZh)
+                            },
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
-                allNodes.forEachIndexed { index, item ->
+                if (expanded) allNodes.forEachIndexed { index, item ->
                     key(item.ip) {
                         PeerRow(item = item, colors = colors, langZh = langZh)
                     }

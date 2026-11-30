@@ -112,11 +112,14 @@ internal fun StatusTab(
                 langZh = langZh
             )
 
+            // 节点卡折叠状态由这里持有：折叠是页面级状态，
+            // 放在卡片内部的话，切 Tab 回来、或者重新连接时会丢。
+            var peersExpanded by remember { mutableStateOf(false) }
             PeerInfoSection(
                 myNode = myNodeItem,
                 peers = peerItems,
-                expanded = true,
-                onToggle = {},
+                expanded = peersExpanded,
+                onToggle = { peersExpanded = !peersExpanded },
                 langZh = langZh
             )
 

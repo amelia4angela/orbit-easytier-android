@@ -108,7 +108,12 @@ fun GlassButton(
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
 
     val background: Brush = when (tone) {
-        GlassButtonTone.PRIMARY -> colors.accentGradient
+        // 玻璃模式：主按钮也用**微玻璃**（半透明填充 + 品牌色描边），强调交给文字/描边。
+        // 原来 PRIMARY 是实心品牌渐变，在一排玻璃按钮里它最重、最花 —— 与卡片抢视觉重量。
+        // UNIVERSAL 模式（关玻璃）必须保留实心：那边背景是纯色，半透明按钮会「消失」。
+        GlassButtonTone.PRIMARY ->
+            if (universal) colors.accentGradient
+            else Brush.verticalGradient(listOf(colors.fillTop, colors.fillBottom))
         // UNIVERSAL：次按钮 = 不透明浅底（深色 #1A1D23 系 / 浅色白），不再是半透明玻璃
         GlassButtonTone.SECONDARY ->
             if (universal) colors.universalBrush
@@ -119,7 +124,8 @@ fun GlassButton(
     }
 
     val labelColor: Color = when (tone) {
-        GlassButtonTone.PRIMARY -> colors.onAccent
+        // 微玻璃底上白字看不清，玻璃模式改品牌色；UNIVERSAL 仍是实心底，保留 onAccent
+        GlassButtonTone.PRIMARY -> if (universal) colors.onAccent else colors.accent
         GlassButtonTone.SECONDARY -> colors.accent
         GlassButtonTone.DANGER -> Color.White
     }
@@ -148,8 +154,11 @@ fun GlassButton(
             .background(background, shape)
             .then(
                 when {
-                    // 玻璃主按钮本来就是纯 brand 色，不加边
-                    tone == GlassButtonTone.PRIMARY -> Modifier
+                    // 玻璃模式的主按钮现在是半透明底，必须靠描边立住；
+                    // UNIVERSAL 模式下它仍是实心品牌渐变，所以不加边。
+                    tone == GlassButtonTone.PRIMARY ->
+                        if (universal) Modifier
+                        else Modifier.border(GlassSize.hairline, colors.accent.copy(alpha = 0.5f), shape)
                     // UNIVERSAL 的次按钮：清晰 0.8dp 描边（玻璃模式用发丝 rim 渐变）
                     universal -> Modifier.border(0.8.dp, colors.universalBorder, shape)
                     else -> Modifier.border(GlassSize.hairline, colors.rimGradient, shape)

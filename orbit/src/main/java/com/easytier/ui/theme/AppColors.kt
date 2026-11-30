@@ -95,8 +95,10 @@ private val lightAppColors = AppColors(
     statusGoodGlow = StatusGoodGlow,
     statusConnectedBg = StatusConnectedBg,
     statusConnectedBgLight = StatusConnectedBgLight,
-    glowColor = LightAccentStart.copy(alpha = 0.03f),
-    glowColorDark = LightAccentEnd.copy(alpha = 0.02f),
+    // 柔光原来是 0.03 / 0.02，配上纯平底色等于看不见。
+    // 提到 0.12 / 0.10 才有「右上暖光 + 左下冷光」的空间感（浅色主题用亮蓝 + 亮紫）。
+    glowColor = Color(0xFF6B9BFF).copy(alpha = 0.12f),
+    glowColorDark = Color(0xFFC08BFF).copy(alpha = 0.10f),
     dangerBg = StatusBad.copy(alpha = 0.12f),
     dangerText = StatusBad,
     warning = StatusWarn,
@@ -131,8 +133,9 @@ private val darkAppColors = AppColors(
     statusGoodGlow = StatusGoodGlow,
     statusConnectedBg = StatusConnectedBg,
     statusConnectedBgLight = StatusConnectedBgLight,
-    glowColor = DarkAccent.copy(alpha = 0.04f),
-    glowColorDark = DarkAccentDark.copy(alpha = 0.03f),
+    // 深色柔光同步加强（蓝 + 紫），在近黑背景上才有微弱的呼吸感
+    glowColor = Color(0xFF3D6BFF).copy(alpha = 0.14f),
+    glowColorDark = Color(0xFF8B4DFF).copy(alpha = 0.11f),
     dangerBg = StatusBad.copy(alpha = 0.20f),
     dangerText = StatusBad,
     warning = StatusWarn,

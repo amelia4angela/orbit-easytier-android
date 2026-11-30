@@ -7,9 +7,13 @@ import androidx.compose.ui.graphics.Color
 // ════════════════════════════════════════════════════
 
 // ── Light Theme (FlClash style — flat light grey + Android blue accent) ──
-val LightBgStart = Color(0xFFF4F4F5)         // Flat light grey (no gradient)
-val LightBgMid = Color(0xFFF4F4F5)
-val LightBgEnd = Color(0xFFF4F4F5)
+// ── 背景渐变（三色，冷调微过渡）──
+// 之前三个值全是 #F4F4F5，注释写着 "no gradient" —— 背景实际是纯平白，所以看着没层次。
+// 现在用「极浅冷白 -> 淡蓝 -> 淡紫」的三段过渡：亮度基本不变（不影响文字对比度），
+// 但色相有极缓的冷暖游移，配合下面的柔光圆才有空间感。
+val LightBgStart = Color(0xFFF8FAFD)         // 顶部：极浅冷白
+val LightBgMid = Color(0xFFEDF2FB)           // 中段：淡蓝灰
+val LightBgEnd = Color(0xFFF4F1FC)           // 底部：极浅淡紫
 
 val LightSurface = Color(0xFFFFFFFF)           // White
 val LightSurfaceDim = Color(0xFFF8F8F8)        // Near-white for secondary cards
@@ -31,9 +35,11 @@ val LightInputBorder = Color(0xFFE0E0E0)
 val LightInputFocusBorder = Color(0xFF1A73E8)
 
 // ── Dark Theme (FlClash style — flat #121212 + Android blue accent) ──
-val DarkBgStart = Color(0xFF121212)            // Flat near-black (no gradient)
-val DarkBgMid = Color(0xFF121212)
-val DarkBgEnd = Color(0xFF121212)
+// 深色同样从纯 #121212 改成「近黑 -> 深蓝 -> 深紫」的过渡。
+// 整体亮度比原来略低一档，白字对比反而更好；色相让深色模式不再是死灰一块。
+val DarkBgStart = Color(0xFF0B0F18)            // 顶部：近黑
+val DarkBgMid = Color(0xFF121A2B)              // 中段：深蓝
+val DarkBgEnd = Color(0xFF171327)              // 底部：深紫
 
 val DarkGlass = Color(0xFF1E1E1E)              // Card fill (flat)
 val DarkGlassStrong = Color(0xFF2C2C2C)        // Stronger card

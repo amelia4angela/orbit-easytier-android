@@ -329,11 +329,19 @@ internal fun ConfigTab(
                 .fillMaxWidth()
                 .clip(ctaShape)
                 .then(
-                    if (locked) Modifier.background(colors.dangerBg)
-                    else Modifier.background(colors.accentGradient)
+                    // 未锁定（应用）：微玻璃 + 品牌色描边；锁定（停止服务）：保留实心危险色，
+                    // 停止是破坏性操作，需要最高视觉权重。
+                    if (locked) {
+                        Modifier
+                            .background(colors.dangerBg)
+                            .glassSurface(radius = GlassRadius.sm, shape = ctaShape, intensity = 0.5f, paintFill = false)
+                    } else {
+                        val ctaGlass = com.easytier.ui.glass.glassColors()
+                        Modifier
+                            .background(ctaGlass.fillGradient)
+                            .border(GlassSize.hairline, colors.accent.copy(alpha = 0.5f), ctaShape)
+                    }
                 )
-                // 玻璃高光/描边（品牌渐变与危险色保持，只叠材质）
-                .glassSurface(radius = GlassRadius.sm, shape = ctaShape, intensity = 0.5f, paintFill = false)
                 .clickable {
                     if (locked) {
                         onStopService()

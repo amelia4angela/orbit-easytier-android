@@ -362,7 +362,8 @@ internal fun ConfigTab(
                 } else {
                     "▸ ${T("应用并启动", "Apply & Start", langZh)}"
                 },
-                color = if (locked) colors.dangerText else Color.White,
+                // 背景已改成微玻璃（半透明乳白），白字在上面几乎看不见 —— 未锁定时用品牌色
+                color = if (locked) colors.dangerText else colors.accent,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )

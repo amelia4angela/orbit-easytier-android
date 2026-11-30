@@ -262,21 +262,20 @@ internal fun ConfigTab(
                         ActionBtn(
                             text = T("更多", "More", langZh),
                             icon = Icons.Outlined.MoreHoriz,
-                            onClick = { showMoreMenu = true },
+                            onClick = { showMoreMenu = !showMoreMenu },
                             colors = colors,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }   // ← 关闭三个按钮所在的 Row
 
-                // 「更多」操作面板：独立弹层（GlassDialog 自带遮罩 / 外部点击关闭 / 返回键关闭）。
-                // 原来用的是锚定在按钮下方的 DropdownMenu —— 尺寸被按钮宽度限制，三项挤在一起，
-                // 且 M3 还叠了一层自己的 Surface。改成弹层后空间充裕、层次清楚，
-                // 危险操作（删除）也更容易一眼分辨。
-                GlassDialog(
-                    visible = showMoreMenu,
+                // 「更多」操作面板：锚定在按钮下方展开，与设置页「语言」下拉同一手法。
+                // 之前用过居中 GlassDialog：三项动作占不满，却要整屏压暗 + 多点一次才能退出。
+                // 锚定展开更贴近触发它的按钮，也不打断视线。
+                HmAnchoredMenu(
+                    expanded = showMoreMenu,
                     onDismiss = { showMoreMenu = false },
-                    title = T("更多操作", "More actions", langZh)
+                    widthMaxDp = 260
                 ) {
                     ConfigMoreActionRow(
                         icon = Icons.Outlined.List,

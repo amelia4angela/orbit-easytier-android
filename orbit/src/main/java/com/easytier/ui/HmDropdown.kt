@@ -58,6 +58,7 @@ import com.easytier.ui.theme.currentColors
 import com.easytier.ui.theme.motionMs
 import kotlinx.coroutines.delay
 import com.easytier.ui.glass.GlassTier
+import androidx.compose.foundation.layout.ColumnScope
 
 /** 下拉弹层的一项：[label] 给用户看，[value] 写回配置，[hint] 可选一行说明。 */
 data class HmDropdownOption(
@@ -84,6 +85,73 @@ data class HmDropdownOption(
  * [card] = true 按设置列表的卡片样式渲染（surface 底 + 12dp 圆角 + 16dp 内边距），
  * 用于替代 [SettingsNavRow]；false 按输入框样式描边渲染，用于表单内部。
  */
+/**
+ * 锚定在调用方下方的动作菜单 —— 与 [HmDropdownField] 的下拉弹层同一套手法：
+ * Popup + 行下方 6dp、乳白玻璃 POPUP 材质、24dp 阴影、220/160ms 进出场，
+ * 无遮罩、点外面或返回键关闭。
+ *
+ * 用途：替代居中的 GlassDialog —— 配置页「更多」这类「就在按钮下方展开」的小动作集，
+ * 不该用带遮罩的居中对话框（既打断视线，也要多点一次才能回去）。
+ *
+ * @param widthMaxDp 最大宽度；动作文字较长时传大一点，默认与下拉一致 220dp。
+ */
+@Composable
+fun HmAnchoredMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    widthMinDp: Int = 160,
+    widthMaxDp: Int = 240,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val glass = glassColors()
+    // Popup 卸载要等退场动画播完，否则关闭瞬间直接消失
+    var mounted by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            mounted = true
+        } else if (mounted) {
+            delay(200)
+            mounted = false
+        }
+    }
+
+    val density = LocalDensity.current
+    val gapPx = with(density) { 6.dp.roundToPx() }
+    val slidePx = with(density) { 8.dp.roundToPx() }
+    val positionProvider = remember(gapPx) { HmDropdownPositionProvider(gapPx) }
+
+    if (mounted) {
+        Popup(
+            popupPositionProvider = positionProvider,
+            onDismissRequest = onDismiss,
+            properties = PopupProperties(focusable = true)
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(motionMs(220), easing = HarmonyEasing)) +
+                    slideInVertically(tween(motionMs(220), easing = HarmonyEasing)) { -slidePx },
+                exit = fadeOut(tween(motionMs(160), easing = HarmonyEasing)) +
+                    slideOutVertically(tween(motionMs(160), easing = HarmonyEasing)) { -slidePx }
+            ) {
+                Column(
+                    modifier = modifier
+                        .widthIn(min = widthMinDp.dp, max = widthMaxDp.dp)
+                        // Popup 是独立窗口，采样不到 GlassSky，只上材质不模糊
+                        .orbitGlassCard(
+                            tier = GlassTier.POPUP,
+                            intensity = if (glass.isDark) 1.15f else 1.0f,
+                            shadowElevation = 24.dp
+                        )
+                        .padding(vertical = 6.dp, horizontal = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun HmDropdownField(
     label: String,
@@ -334,7 +402,7 @@ fun HmDropdownField(
  * 宽度不再等于行宽，所以 x 用 `anchorBounds.right - popupContentSize.width` 现算，
  * 这样「按内容自适应宽度」的弹层也能贴住行右侧。
  */
-private class HmDropdownPositionProvider(private val gapPx: Int) : PopupPositionProvider {
+internal class HmDropdownPositionProvider(private val gapPx: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,

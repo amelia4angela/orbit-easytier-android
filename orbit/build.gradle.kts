@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -39,6 +40,18 @@ android {
         }
     }
 
+    // 按 ABI 拆包：单 ABI 包只带一份 .so（约 30MB），通用包带四份（约 92MB）。
+    // 老设备（armeabi-v7a / x86 32 位）装单包能省一半体积和安装时间。
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            // 同时产出一个全 ABI 的通用包，兼容「不确定设备架构」的分发场景
+            isUniversalApk = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -71,11 +84,23 @@ android {
 
 // AGP 9 removed the `applicationVariants` / ApkVariantOutputImpl internal API that used to
 // rename the APK. The variant API replacement is onVariants { outputs.forEach { outputFileName } }.
-// The APK must stay `Orbit-v<versionName>.apk` — the release pipeline depends on that name.
+//
+// **必须按 ABI 加后缀**：开了 abi splits 之后每个 split 都是一个独立 output，
+// 全设成同一个 `Orbit-v<ver>.apk` 会让它们互相抢文件，packageDebug 直接报
+//   `Location not within channel boundaries`
+//   `Failed to create '.../Orbit-v<ver>.apk'`
+// 通用包（universal）没有 ABI filter，suffix 为空 → 名字仍是 `Orbit-v<ver>.apk`，
+// 单 ABI 包则是 `Orbit-v<ver>-<abi>.apk`。
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("Orbit-v$appVersionName.apk")
+            val abi = output.filters
+                .firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            output.outputFileName.set(
+                if (abi.isNullOrBlank()) "Orbit-v$appVersionName.apk"
+                else "Orbit-v$appVersionName-$abi.apk"
+            )
         }
     }
 }

@@ -64,6 +64,7 @@ import com.easytier.ui.glass.rememberGlassLevel
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.motionMs
 import com.easytier.ui.theme.*
+import com.easytier.jni.EasyTierManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -789,6 +790,21 @@ fun AboutPage(
 ) {
     val ctx = LocalContext.current
     val version: String = remember { appVersionName(ctx) }
+    // 核心版本从运行中的实例读（collectNetworkInfos 的 my.version =
+    // 官方 NodeInfo.easytier_version）。原来这行是硬编码的 "2.6.4-8428a89d"，
+    // 核心升级后就成了假信息 —— 起不到「我到底在跑哪个核心」的作用。
+    // 实例没起来时拿不到，显示「未运行」而不是编一个数出来。
+    var coreVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        coreVersion = withContext(Dispatchers.IO) {
+            runCatching {
+                // 实例没起来时 getInstance().requestCoreDetail() 会返回 null，
+                // 但先查 isRunning 能省掉一次无谓的 RPC 尝试
+                if (!EasyTierManager.isRunning) null
+                else EasyTierManager.getInstance().requestCoreDetail()?.version
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+    }
     val colors = currentColors()
     val glass = glassColors()
     val scrollState = rememberScrollState()
@@ -859,7 +875,11 @@ fun AboutPage(
                     )
 
                     Text(
-                        text = T("版本：2.6.4-8428a89d", "Version: 2.6.4-8428a89d", langZh),
+                        text = if (coreVersion != null) {
+                            T("版本：$coreVersion", "Version: $coreVersion", langZh)
+                        } else {
+                            T("版本：核心未运行", "Version: core not running", langZh)
+                        },
                         color = colors.textSecondary,
                         fontSize = 13.sp
                     )

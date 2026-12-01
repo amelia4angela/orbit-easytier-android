@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -488,13 +487,6 @@ fun ConfigForm(
                 colors = colors,
                 hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
             )
-        }
-
-        FormCard(
-            title = T("高级选项", "Advanced Options", langZh),
-            colors = colors,
-            defaultExpanded = false
-        ) {
             HmToggle(
                 checked = config.noTun,
                 onCheckedChange = { onConfigChange(config.copy(noTun = it)) },
@@ -515,7 +507,29 @@ fun ConfigForm(
                 colors = colors,
                 hint = T("本机作为流量出口", "Use this device as exit node", langZh)
             )
+            HmToggle(
+                checked = config.lazyP2p,
+                onCheckedChange = { onConfigChange(config.copy(lazyP2p = it)) },
+                label = T("延迟 P2P", "Lazy P2P", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("先中继再尝试打洞，省电（激进 P2P 关闭时生效）", "Relay first, punch later; ignored while Aggressive P2P is on", langZh)
+            )
+            HmToggle(
+                checked = config.useSmoltcp,
+                onCheckedChange = { onConfigChange(config.copy(useSmoltcp = it)) },
+                label = "smoltcp",
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("用户态 TCP 栈，减少内核开销", "User-space TCP stack", langZh)
+            )
+        }
 
+        FormCard(
+            title = T("高级选项", "Advanced Options", langZh),
+            colors = colors,
+            defaultExpanded = false
+        ) {
                         // Network
                         FormSection(title = T("网络", "Network", langZh), colors = colors) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -552,15 +566,6 @@ fun ConfigForm(
                                 hint = T("只允许直连不中继", "Direct links only, no relay", langZh)
                             )
                         }
-                        // 「需要 P2P」已合并进「激进 P2P」：两者都只是 need_p2p，留着会重复
-                        HmToggle(
-                            checked = config.lazyP2p,
-                            onCheckedChange = { onConfigChange(config.copy(lazyP2p = it)) },
-                            label = T("延迟 P2P", "Lazy P2P", langZh),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = colors,
-                            hint = T("先中继再尝试打洞，省电（激进 P2P 关闭时生效）", "Relay first, punch later; ignored while Aggressive P2P is on", langZh)
-                        )
 
                         }
                         FormSection(title = T("NAT / 打洞", "NAT / Hole Punch", langZh), colors = colors) {
@@ -801,16 +806,6 @@ fun ConfigForm(
                         )
 
                         }
-                        FormSection(title = T("性能", "Performance", langZh), colors = colors) {
-                        HmToggle(
-                            checked = config.useSmoltcp,
-                            onCheckedChange = { onConfigChange(config.copy(useSmoltcp = it)) },
-                            label = "smoltcp",
-                            colors = colors,
-                            hint = T("用户态 TCP 栈，减少内核开销", "User-space TCP stack", langZh)
-                        )
-
-                        }
                         FormSection(title = T("安全", "Security", langZh), colors = colors) {
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
@@ -827,7 +822,7 @@ fun ConfigForm(
                             )
                         }
 
-                        // 加密 / 压缩：只列 EasyTier 2.6.4 真正支持的取值
+                        // 加密 / 压缩：只列 EasyTier 2.7.1 真正支持的取值
                         //  - 加密 config.rs 的 EncryptionAlgorithm: xor / aes-gcm / aes-256-gcm / chacha20
                         //    （空串 = 核心默认 aes-gcm；xor 是不安全回退，不放进选项）
                         //  - 压缩 proto 的 CompressionAlgoPb: Invalid=0 / None=1 / Zstd=2，没有 lz4
@@ -879,7 +874,7 @@ fun ConfigForm(
                             HmDropdownOption(
                                 label = "zstd",
                                 value = "zstd",
-                                hint = T("官方 2.6.4 唯一可用的压缩算法", "The only compression algo in 2.6.4", langZh)
+                                hint = T("官方 2.7.1 唯一可用的压缩算法", "The only compression algo in 2.7.1", langZh)
                             )
                         )
                         HmDropdownField(
@@ -936,7 +931,7 @@ fun ConfigForm(
         FormCard(
             title = T("WireGuard 门户", "WireGuard Portal", langZh),
             colors = colors,
-            defaultExpanded = true
+            defaultExpanded = false
         ) {
                 Text(
                     text = T(
@@ -1006,7 +1001,7 @@ fun ConfigForm(
         FormCard(
             title = T("访问控制 (ACL)", "Access Control (ACL)", langZh),
             colors = colors,
-            defaultExpanded = true
+            defaultExpanded = false
         ) {
             Text(
                 text = T(
@@ -1077,10 +1072,11 @@ private fun FormCard(
                 shadowElevation = 18.dp
             )
     ) {
-        // animateContentSize 在**布局层**做高度过渡，不裁剪内容 ——
-        // 这是之前那个「展开后点不上」的正解：AnimatedVisibility 会 clip，
-        // 动画结束后裁剪边界可能与最终布局不同步；animateContentSize 只改尺寸约束。
-        Column(modifier = Modifier.animateContentSize(animationSpec = tween(220, easing = HarmonyEasing))) {
+        // 高度 + 透明度一起过渡。
+        // 只用 animateContentSize 会「闪」：容器高度在渐变，但内容是被 if 瞬间添加/移除的，
+        // 中间那帧看到的是「空框在长大 / 内容突然消失」，观感很跳。
+        // expandVertically + fadeIn 让高度和透明度同步推进，才是正常的展开观感。
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1120,7 +1116,17 @@ private fun FormCard(
                 }
             }
 
-            if (showContent) {
+            AnimatedVisibility(
+                visible = showContent,
+                enter = expandVertically(
+                    animationSpec = tween(220, easing = HarmonyEasing),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(animationSpec = tween(180, delayMillis = 40)),
+                exit = shrinkVertically(
+                    animationSpec = tween(200, easing = HarmonyEasing),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(animationSpec = tween(120))
+            ) {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1150,11 +1156,7 @@ private fun FormSection(
     var expanded by remember { mutableStateOf(defaultExpanded) }
     val rowShape = remember { glassShape(GlassRadius.sm) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(200, easing = HarmonyEasing))
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1179,7 +1181,17 @@ private fun FormSection(
                 letterSpacing = 0.5.sp
             )
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = tween(200, easing = HarmonyEasing),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = tween(160, delayMillis = 30)),
+            exit = shrinkVertically(
+                animationSpec = tween(180, easing = HarmonyEasing),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(animationSpec = tween(100))
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),

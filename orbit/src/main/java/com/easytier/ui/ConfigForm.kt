@@ -1010,6 +1010,45 @@ fun ConfigForm(
             colors = colors,
             defaultExpanded = false
         ) {
+                // ── 门户运行信息提升到卡片层级 ──
+                // 客户端的 .conf 是核心在**实例运行时**才生成的，这里拉一次，客户端编辑行
+                // 和下方状态块共用，避免两处各发一次 RPC 拿到不同快照。
+                var portalInfo by remember { mutableStateOf<PortalInfo?>(null) }
+                var portalLoaded by remember { mutableStateOf(false) }
+                var portalReload by remember { mutableStateOf(0) }
+                LaunchedEffect(portalReload) {
+                    portalLoaded = false
+                    portalInfo = withContext(Dispatchers.IO) {
+                        runCatching { EasyTierManager.getInstance().requestPortalInfo() }.getOrNull()
+                    }
+                    portalLoaded = true
+                }
+                // 按名字索引：能导出配置的客户端（clientConfig 非空）
+                val portalCfgByName = remember(portalInfo) {
+                    portalInfo?.clients.orEmpty()
+                        .filter { it.clientConfig.isNotBlank() }
+                        .associateBy { it.name }
+                }
+
+                val pCtx = LocalContext.current
+                val pClipboard = LocalClipboardManager.current
+                var pCopiedName by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(pCopiedName) {
+                    if (pCopiedName != null) {
+                        kotlinx.coroutines.delay(1500)
+                        pCopiedName = null
+                    }
+                }
+                var pPendingText by remember { mutableStateOf("") }
+                val pExportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        TomlFileExport.write(pCtx, uri, pPendingText)
+                    }
+                }
+
                 Text(
                     text = T(
                         "开启后本机变成 WireGuard 服务端，手机、路由器、电脑用标准 WireGuard 客户端即可接入本网络，无需安装 EasyTier。",
@@ -1181,6 +1220,44 @@ fun ConfigForm(
                                 colors = colors,
                                 hint = null
                             )
+                            // ── 该客户端的配置：复制 / 存成 .conf ──
+                            // 只有实例运行时核心才会生成 clientConfig（含该客户端私钥、
+                            // 服务端公钥、AllowedIPs、Endpoint），拿不到就不画按钮。
+                            val pCfg = portalCfgByName[cName]
+                            if (pCfg != null) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = T("复制配置", "Copy config", langZh),
+                                    tint = if (pCopiedName == cName) colors.accent else colors.textTertiary,
+                                    modifier = Modifier
+                                        .padding(top = 10.dp)
+                                        .size(22.dp)
+                                        .clip(glassShape(GlassRadius.sm))
+                                        .clickable {
+                                            pClipboard.setText(AnnotatedString(pCfg.clientConfig))
+                                            pCopiedName = cName
+                                        }
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.SaveAlt,
+                                    contentDescription = T("导出 .conf", "Export .conf", langZh),
+                                    tint = colors.textTertiary,
+                                    modifier = Modifier
+                                        .padding(top = 10.dp)
+                                        .size(22.dp)
+                                        .clip(glassShape(GlassRadius.sm))
+                                        .clickable {
+                                            pPendingText = pCfg.clientConfig
+                                            val safe = cName.replace(Regex("""[/\\:*?"<>|\s]"""), "_")
+                                                .ifEmpty { "client" }.take(40)
+                                            pExportLauncher.launch(
+                                                TomlFileExport.createDocumentIntent("wg-$safe.conf")
+                                            )
+                                        }
+                                )
+                                Spacer(Modifier.width(2.dp))
+                            }
                             if (cList.size > 1) {
                                 Icon(
                                     imageVector = Icons.Outlined.Delete,
@@ -1214,8 +1291,14 @@ fun ConfigForm(
                             .padding(horizontal = 4.dp, vertical = 8.dp)
                     )
 
-                    // 运行状态：谁在线、从哪连的
-                    PortalStatusBlock(langZh = langZh, colors = colors)
+                    // 运行状态：谁在线、从哪连的（复用上面拉好的快照，不重复 RPC）
+                    PortalStatusBlock(
+                        info = portalInfo,
+                        loaded = portalLoaded,
+                        onReload = { portalReload++ },
+                        langZh = langZh,
+                        colors = colors
+                    )
                 }
         }
 
@@ -1699,62 +1782,51 @@ fun HmToggle(
  * 门户客户端变化不频繁，轮询没有意义还会拖累表单滚动。
  */
 @Composable
-private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
-    var info by remember { mutableStateOf<PortalInfo?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-
-    val ctx = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    var copiedName by remember { mutableStateOf<String?>(null) }
-
-    // 导出 .conf：SAF，用户自己选位置，不需要任何存储权限。
-    var pendingText by remember { mutableStateOf("") }
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        if (result.resultCode == Activity.RESULT_OK) {
-            TomlFileExport.write(ctx, uri, pendingText)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        info = withContext(Dispatchers.IO) {
-            runCatching { EasyTierManager.getInstance().requestPortalInfo() }.getOrNull()
-        }
-        loaded = true
-    }
-
-    // 复制反馈 1.5 秒后自动收回，避免一直显示「已复制」变成噪音
-    LaunchedEffect(copiedName) {
-        if (copiedName != null) {
-            kotlinx.coroutines.delay(1500)
-            copiedName = null
-        }
-    }
-
+private fun PortalStatusBlock(
+    info: PortalInfo?,
+    loaded: Boolean,
+    onReload: () -> Unit,
+    langZh: Boolean,
+    colors: AppColors
+) {
     val list = info?.clients.orEmpty()
     val online = info?.onlineCount ?: 0
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = if (!loaded) {
-                T("读取门户状态…", "Reading portal status…", langZh)
-            } else if (info == null) {
-                T("门户状态不可用（服务未运行或未开启）", "Portal status unavailable", langZh)
-            } else {
-                T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
-            },
-            color = colors.textTertiary,
-            fontSize = 12.sp
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (!loaded) {
+                    T("读取门户状态…", "Reading portal status…", langZh)
+                } else if (info == null) {
+                    T(
+                        "门户状态不可用（实例未运行）—— 启动后才能看到在线情况和导出客户端配置",
+                        "Portal status unavailable (instance not running) — start it to see clients and export configs",
+                        langZh
+                    )
+                } else {
+                    T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
+                },
+                color = colors.textTertiary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = T("重新读取", "Reload", langZh),
+                tint = colors.textTertiary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(glassShape(GlassRadius.sm))
+                    .clickable { onReload() }
+            )
+        }
         for (c in list) {
-            val hasCfg = c.clientConfig.isNotBlank()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -1777,58 +1849,23 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
                         if (c.endpoint.isNotEmpty()) append("  ← ").append(c.endpoint)
                         if (c.error.isNotEmpty()) append("  (").append(c.error).append(")")
                     },
-                    color = if (copiedName == c.name) colors.accent else colors.textSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
+                    maxLines = 1
                 )
-                // 每个客户端两个动作：复制配置文本 / 存成 .conf 文件。
-                // 配置文本由核心生成（含该客户端私钥、服务端公钥、AllowedIPs、Endpoint），
-                // 直接在另一台设备的 WireGuard App 里导入即可。
-                if (hasCfg) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = T("复制配置", "Copy config", langZh),
-                        tint = if (copiedName == c.name) colors.accent else colors.textTertiary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(glassShape(GlassRadius.sm))
-                            .clickable {
-                                clipboard.setText(AnnotatedString(c.clientConfig))
-                                copiedName = c.name
-                            }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.SaveAlt,
-                        contentDescription = T("导出 .conf", "Export .conf", langZh),
-                        tint = colors.textTertiary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(glassShape(GlassRadius.sm))
-                            .clickable {
-                                pendingText = c.clientConfig
-                                val safe = c.name.replace(Regex("""[/\\:*?"<>|\s]"""), "_")
-                                    .ifEmpty { "client" }.take(40)
-                                exportLauncher.launch(
-                                    TomlFileExport.createDocumentIntent("wg-$safe.conf")
-                                )
-                            }
-                    )
-                }
             }
         }
-        if (list.isNotEmpty() && list.any { it.clientConfig.isNotBlank() }) {
+        if (list.any { it.clientConfig.isNotBlank() }) {
             Text(
                 text = T(
-                    "复制 / 保存 .conf → 在另一台设备的 WireGuard App 里「从文件导入」，或扫码。注意 Endpoint 要能从外网访问本机门户端口。",
-                    "Copy / save .conf → import it in WireGuard on the other device. The Endpoint must be reachable from outside.",
+                    "客户端行的复制 / 导出按钮已就绪 —— 存成 .conf 后在另一台设备的 WireGuard App 里「从文件导入」。Endpoint 要能从外网访问本机门户端口。",
+                    "Copy / export buttons are ready on each client row — save the .conf and import it in WireGuard on the other device. The Endpoint must be reachable from outside.",
                     langZh
                 ),
                 color = colors.textTertiary,
                 fontSize = 12.sp,
-                lineHeight = 14.sp,
-                modifier = Modifier.padding(top = 4.dp)
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }
@@ -1845,7 +1882,9 @@ private fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
     var stats by remember { mutableStateOf<AclStats?>(null) }
     var loaded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    var reloadKey by remember { mutableStateOf(0) }
+    LaunchedEffect(reloadKey) {
+        loaded = false
         stats = withContext(Dispatchers.IO) {
             runCatching { EasyTierManager.getInstance().requestAclStats() }.getOrNull()
         }
@@ -1860,17 +1899,29 @@ private fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
             .padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(
-            text = if (!loaded) {
-                T("读取 ACL 统计…", "Reading ACL stats…", langZh)
-            } else if (stats == null) {
-                T("ACL 统计不可用（服务未运行）", "ACL stats unavailable", langZh)
-            } else {
-                T("规则命中（共 ${rules.size} 条）", "Rule hits (${rules.size} rules)", langZh)
-            },
-            color = colors.textTertiary,
-            fontSize = 12.sp
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (!loaded) {
+                    T("读取 ACL 统计…", "Reading ACL stats…", langZh)
+                } else if (stats == null) {
+                    T("ACL 统计不可用（服务未运行）", "ACL stats unavailable", langZh)
+                } else {
+                    T("规则命中（共 ${rules.size} 条）", "Rule hits (${rules.size} rules)", langZh)
+                },
+                color = colors.textTertiary,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = T("重新读取", "Reload", langZh),
+                tint = colors.textTertiary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(glassShape(GlassRadius.sm))
+                    .clickable { reloadKey++ }
+            )
+        }
         for (r in rules) {
             Text(
                 text = "${r.action}  ${r.name}  →  ${r.packets} pkts / ${formatStatBytes(r.bytes)}",

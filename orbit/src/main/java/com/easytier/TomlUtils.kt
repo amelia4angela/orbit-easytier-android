@@ -386,6 +386,11 @@ object TomlUtils {
      */
     private fun compressionFlag(v: String): Int? = when (v.trim().lowercase()) {
         "zstd" -> 2
+        // Lzo 是 2.7.1 新增的（proto CompressionAlgoPb.Lzo=3，实现在
+        // easytier-core/src/packet/compressor/lzo.rs，由 feature `lzo` 门控，
+        // 而 `lzo` 在 easytier crate 的 default features 里 → 我们的 .so 已包含）。
+        // 压缩/解压比 zstd 快、压缩率略低。
+        "lzo" -> 3
         else -> null            // ""/none/未识别 → 不写，用核心默认（None）
     }
 

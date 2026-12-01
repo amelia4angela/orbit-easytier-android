@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -122,7 +123,7 @@ fun ConfigForm(
                 Text(
                     text = T("密钥", "Secret", langZh),
                     color = colors.textTertiary,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -367,7 +368,7 @@ fun ConfigForm(
                         fontSize = 15.sp,
                         // 和输入框本体垂直居中对齐：框上方还有 11sp 的 label 占位，
                         // 直接 CenterVertically 会偏上，所以往下压 9dp
-                        modifier = Modifier.padding(top = 9.dp)
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                     HmTextField(
                         value = config.ipPrefix.ifBlank { "24" },
@@ -397,8 +398,8 @@ fun ConfigForm(
                             langZh
                         ),
                         color = colors.textTertiary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
 
@@ -471,7 +472,7 @@ fun ConfigForm(
                             langZh
                         ),
                         color = colors.textTertiary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -802,7 +803,12 @@ fun ConfigForm(
                             HmDropdownOption(
                                 label = "zstd",
                                 value = "zstd",
-                                hint = T("官方 2.7.1 唯一可用的压缩算法", "The only compression algo in 2.7.1", langZh)
+                                hint = T("压缩率高，CPU 开销稍大", "High ratio, a bit more CPU", langZh)
+                            ),
+                            HmDropdownOption(
+                                label = "lzo",
+                                value = "lzo",
+                                hint = T("压缩/解压更快，压缩率略低", "Faster, slightly lower ratio", langZh)
                             )
                         )
                         HmDropdownField(
@@ -818,8 +824,8 @@ fun ConfigForm(
                             colors = colors,
                             fallbackValue = config.compression.trim(),
                             hint = T(
-                                "留空不压缩；zstd 会增加少量 CPU 开销",
-                                "Empty = no compression; zstd costs a little CPU",
+                                "留空不压缩；zstd 压缩率高，lzo 更快",
+                                "Empty = off; zstd = high ratio, lzo = faster",
                                 langZh
                             )
                         )
@@ -1001,8 +1007,8 @@ fun ConfigForm(
                         langZh
                     ),
                     color = colors.textTertiary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
 
                 HmToggle(
@@ -1042,8 +1048,8 @@ fun ConfigForm(
                             langZh
                         ),
                         color = colors.textTertiary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                     var cList = config.vpnPortalClientList
                     if (cList.isEmpty()) cList = listOf("")
@@ -1091,7 +1097,7 @@ fun ConfigForm(
                                 text = "/",
                                 color = colors.textTertiary,
                                 fontSize = 14.sp,
-                                modifier = Modifier.padding(top = 9.dp)
+                                modifier = Modifier.padding(top = 10.dp)
                             )
                             HmTextField(
                                 value = cPfx,
@@ -1109,9 +1115,9 @@ fun ConfigForm(
                                     contentDescription = T("删除这个客户端", "Delete this client", langZh),
                                     tint = colors.statusBad,
                                     modifier = Modifier
-                                        // 和上面那个 "/" 一样下压 9dp：Row 是 CenterVertically，
-                                        // 而每个框上方有 11sp 的 label 占位，不压的话图标会偏上
-                                        .padding(top = 9.dp)
+                                        // 和上面那个 "/" 一样下压：Row 是 CenterVertically，
+                                        // 而每个框上方有 12sp 的 label 占位，不压的话图标会偏上
+                                        .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
                                         .clickable {
@@ -1155,8 +1161,8 @@ fun ConfigForm(
                     langZh
                 ),
                 color = colors.textTertiary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
             HmTextField(
                 value = config.aclToml,
@@ -1247,7 +1253,7 @@ private fun FormCard(
                     Text(
                         text = title,
                         color = colors.textSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -1255,7 +1261,7 @@ private fun FormCard(
                     Text(
                         text = subtitle,
                         color = colors.textTertiary,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
@@ -1321,7 +1327,7 @@ private fun FormSection(
             Text(
                 text = title,
                 color = colors.textTertiary,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.5.sp
             )
@@ -1433,7 +1439,9 @@ internal fun HmTextField(
             Text(
                 text = label,
                 color = hintColor,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
             )
         }
@@ -1448,13 +1456,20 @@ internal fun HmTextField(
                     shape = fieldShape
                 )
                 .onFocusChanged { isFocused = it.isFocused }
+                // 单行框给死最小高度：placeholder 或内容再长也不会把框撑高，
+                // Row 里并排的几个输入框才能保持等高（之前 WireGuard 客户端行错位就是这个）
+                .heightIn(min = 44.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
                     color = colors.textTertiary.copy(alpha = if (enabled) 0.5f else 0.35f),
-                    fontSize = 13.sp
+                    fontSize = 14.sp,
+                    // 必须限单行：placeholder 一换行 Box 就变高，并排的框立刻错位
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             BasicTextField(
@@ -1463,7 +1478,7 @@ internal fun HmTextField(
                 enabled = enabled,
                 textStyle = TextStyle(
                     color = textColor,
-                    fontSize = 13.sp
+                    fontSize = 14.sp
                 ),
                 cursorBrush = SolidColor(colors.accentLight),
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -1481,9 +1496,9 @@ internal fun HmTextField(
             Text(
                 text = hint,
                 color = hintColor,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(start = 2.dp, top = 3.dp)
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(start = 2.dp, top = 4.dp)
             )
         }
     }
@@ -1584,8 +1599,8 @@ fun HmToggle(
                 Text(
                     text = hint,
                     color = if (enabled) colors.textTertiary else colors.textTertiary.copy(alpha = 0.55f),
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
@@ -1661,7 +1676,7 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
                 T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
             },
             color = colors.textTertiary,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
         for (c in list) {
             val hasCfg = c.clientConfig.isNotBlank()
@@ -1688,7 +1703,7 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
                         if (c.error.isNotEmpty()) append("  (").append(c.error).append(")")
                     },
                     color = if (copiedName == c.name) colors.accent else colors.textSecondary,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
@@ -1736,7 +1751,7 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
                     langZh
                 ),
                 color = colors.textTertiary,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 lineHeight = 14.sp,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -1779,13 +1794,13 @@ private fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
                 T("规则命中（共 ${rules.size} 条）", "Rule hits (${rules.size} rules)", langZh)
             },
             color = colors.textTertiary,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
         for (r in rules) {
             Text(
                 text = "${r.action}  ${r.name}  →  ${r.packets} pkts / ${formatStatBytes(r.bytes)}",
                 color = if (r.action == "Drop") colors.dangerText else colors.textSecondary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1
             )
         }

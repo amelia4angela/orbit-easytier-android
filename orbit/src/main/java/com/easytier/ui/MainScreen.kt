@@ -796,13 +796,21 @@ fun AboutPage(
     // 实例没起来时拿不到，显示「未运行」而不是编一个数出来。
     var coreVersion by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        coreVersion = withContext(Dispatchers.IO) {
-            runCatching {
-                // 实例没起来时 getInstance().requestCoreDetail() 会返回 null，
-                // 但先查 isRunning 能省掉一次无谓的 RPC 尝试
-                if (!EasyTierManager.isRunning) null
-                else EasyTierManager.getInstance().requestCoreDetail()?.version
-            }.getOrNull()?.takeIf { it.isNotBlank() }
+        // 用 collectNetworkInfos 的 my_node_info.version，不依赖 RPC 服务就绪。
+        // 不再用 isRunning 前置判断：那个标志在部分路径下会滞后，导致实例明明在跑
+        // 却显示「核心未运行」。直接读，读不到才算没跑。
+        // 最多试 3 次，覆盖「刚启动还没写进 collectNetworkInfos」的窗口。
+        repeat(3) { attempt ->
+            val v = withContext(Dispatchers.IO) {
+                runCatching { EasyTierManager.getInstance().readCoreVersionBlocking() }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+            }
+            if (v != null) {
+                coreVersion = v
+                return@LaunchedEffect
+            }
+            if (attempt < 2) kotlinx.coroutines.delay(700)
         }
     }
     val colors = currentColors()

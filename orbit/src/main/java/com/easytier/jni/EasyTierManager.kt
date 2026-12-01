@@ -708,6 +708,38 @@ class EasyTierManager private constructor(
     }
 
     /**
+     * 读核心版本号 —— 走 `collectNetworkInfos`（同步 JNI），**不依赖 RPC**。
+     *
+     * 为什么不用 [requestCoreDetail]：那条路要 `callJsonRpc("...PeerManageRpc", "ListPeer")`，
+     * 依赖 RPC 服务已就绪、实例名精确匹配，任一不满足就返回 null，界面上只能显示「未运行」，
+     * 用户看不出是没启动还是读失败。
+     *
+     * `collectNetworkInfos` 返回的 JSON 里每个实例都带 `my_node_info.version`
+     * （proto `api_instance.NodeInfo.version`，核心自报的 `2.x.y-<commit>`），
+     * 只要实例在跑就有值。
+     *
+     * **同步 JNI，必须在 IO 线程调用。**
+     *
+     * @return null = 实例没跑 / JNI 异常 / 字段为空
+     */
+    fun readCoreVersionBlocking(): String? = try {
+        val infosJson = EasyTierJNI.collectNetworkInfos(10)
+        if (infosJson.isNullOrEmpty()) {
+            null
+        } else {
+            JSONObject(infosJson)
+                .optJSONObject("map")
+                ?.optJSONObject(currentInstanceName)
+                ?.optJSONObject("my_node_info")
+                ?.optString("version")
+                ?.takeIf { it.isNotBlank() }
+        }
+    } catch (t: Throwable) {
+        AppLogger.w(TAG, "readCoreVersion failed: ${t.message}")
+        null
+    }
+
+    /**
      * 读一次**完整**的核心状态（running / VIP / CIDR / peer 数 / error_msg）。
      *
      * **同步 JNI（`collectNetworkInfos`）+ JSON 解析，必须在 IO 线程调用。**

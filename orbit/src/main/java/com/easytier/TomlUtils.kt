@@ -63,6 +63,10 @@ object TomlUtils {
         j.put("exitNodes", s.exitNodes)
         j.put("listeners", s.listeners)
         j.put("routes", s.routes)
+        j.put("vpnPortalEnabled", s.vpnPortalEnabled)
+        j.put("vpnPortalListen", s.vpnPortalListen)
+        j.put("vpnPortalPrivateKey", s.vpnPortalPrivateKey)
+        j.put("vpnPortalClients", s.vpnPortalClients)
         j.put("dnsServer", s.dnsServer)
         j.put("dnsEnabled", s.dnsEnabled)
         j.put("extraServers", org.json.JSONArray(s.extraServers))
@@ -223,6 +227,10 @@ object TomlUtils {
             exitNodes = j.optString("exitNodes"),
             listeners = j.optString("listeners"),
             routes = j.optString("routes"),
+            vpnPortalEnabled = j.optBoolean("vpnPortalEnabled", false),
+            vpnPortalListen = j.optString("vpnPortalListen").ifEmpty { "0.0.0.0:11013" },
+            vpnPortalPrivateKey = j.optString("vpnPortalPrivateKey"),
+            vpnPortalClients = j.optString("vpnPortalClients"),
             dnsServer = j.optString("dnsServer"),
             dnsEnabled = j.optBoolean("dnsEnabled", false),
             extraServers = legacyExtra,
@@ -297,8 +305,14 @@ object TomlUtils {
     )
 
     /** `a, b ,c` → `[a, b, c]`（丢掉空项）。 */
+    /**
+     * 数组型输入的统一拆分：逗号或换行都算分隔符。
+     *
+     * 只按逗号分的话，用户从别处粘贴多行列表会整段当一个值 —— 直接写进 TOML 会让核心
+     * 解析失败。换行在这里等价于逗号，多行粘贴和单行逗号写法都能用。
+     */
     private fun splitList(v: String): List<String> =
-        v.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        v.split(",", "\n", "\r\n").map { it.trim() }.filter { it.isNotEmpty() }
 
     /**
      * TOML 值的宽容清洗：导入别人的配置时，值经常夹带引号、行内注释、多余空格。
@@ -513,6 +527,28 @@ object TomlUtils {
             }
         }
 
+        // ── [vpn_portal_config] ── WireGuard 门户：让标准 WireGuard 客户端接入本网络
+        //    只在启用且至少有监听地址时才输出，避免空表让核心以为要启动门户
+        if (s.vpnPortalEnabled && s.vpnPortalListen.contains(":")) {
+            sb.append("\n[vpn_portal_config]\n")
+            sb.append("enabled = true\n")
+            sb.append("wireguard_listen = \"${escapeToml(s.vpnPortalListen.trim())}\"\n")
+            if (s.vpnPortalPrivateKey.isNotBlank())
+                sb.append("wireguard_private_key = \"${escapeToml(s.vpnPortalPrivateKey.trim())}\"\n")
+
+            // 每行 `名称, 虚拟IP/前缀`；缺名称或 IP 不像 CIDR 的整行跳过
+            for (line in s.vpnPortalClients.split("\n")) {
+                val parts = line.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+                if (parts.size < 2) continue
+                val cname = parts[0]
+                val vip = parts[1]
+                if (!vip.contains("/")) continue
+                sb.append("\n[[vpn_portal_config.clients]]\n")
+                sb.append("name = \"${escapeToml(cname)}\"\n")
+                sb.append("virtual_ip = \"${escapeToml(vip)}\"\n")
+            }
+        }
+
         // ── [flags] ── 只能写在这里；顶层裸 flag 会被 serde 静默忽略
         val flags = buildFlags(s)
         if (flags.isNotEmpty()) {
@@ -543,6 +579,15 @@ object TomlUtils {
         var pfProto = ""
         var pfBind = ""
         var pfDst = ""
+        // [[vpn_portal_config.clients]] 的 name / virtual_ip 也可能任意顺序，攒齐再落
+        var vpName = ""
+        var vpVip = ""
+        val vpLines = mutableListOf<String>()
+        fun flushVpnClient() {
+            if (vpName.isNotEmpty() && vpVip.isNotEmpty()) vpLines.add("$vpName, $vpVip")
+            vpName = ""; vpVip = ""
+        }
+
         // 支持多个 [[port_forward]]：每遇到新 section 或结尾就把攒齐的一条 push 进来
         val pfArr = org.json.JSONArray()
         fun flushPortForward() {
@@ -571,6 +616,7 @@ object TomlUtils {
 
             if (trimmed.startsWith("[")) {
                 if (section == "port_forward") flushPortForward()
+                if (section == "vpn_portal_config.clients") flushVpnClient()
                 // "[flags]" / "[[peer]]" → "flags" / "peer"
                 section = trimmed.trimStart('[').trimEnd(']').trim()
                 continue
@@ -602,11 +648,23 @@ object TomlUtils {
                     "dst_addr", "port_forward_remote" -> pfDst = value
                     "proto", "port_forward_protocol" -> pfProto = value.lowercase()
                 }
+                // ── WireGuard 门户 ──
+                section == "vpn_portal_config" -> when (key) {
+                    "enabled" -> j.put("vpnPortalEnabled", parseBool(value))
+                    "wireguard_listen" -> j.put("vpnPortalListen", value)
+                    "wireguard_private_key" -> j.put("vpnPortalPrivateKey", value)
+                }
+                section == "vpn_portal_config.clients" -> when (key) {
+                    "name" -> vpName = value
+                    "virtual_ip" -> vpVip = value
+                }
                 // 顶层与 [flags]、[network_identity] 用同一套键表（宽容迁移）
                 else -> applyTomlKey(j, key, rawValue, value)
             }
         }
         flushPortForward()
+        flushVpnClient()
+        if (vpLines.isNotEmpty()) j.put("vpnPortalClients", vpLines.joinToString("\n"))
         // 多条 [[port_forward]] 落到 JSON 数组；单条老格式仍写 portForward 兼容旧版本
         if (pfArr.length() > 0) {
             j.put("portForwards", pfArr)

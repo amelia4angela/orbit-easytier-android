@@ -109,6 +109,29 @@ data class ConfigState(
      */
     val listeners: String = "",
     /**
+     * WireGuard 门户（官方 TOML `vpn_portal_config`）—— 让不支持 EasyTier 的设备
+     * （手机、路由、电脑）用标准 WireGuard 客户端接入本网络。
+     *
+     * 开启后本机变成 WireGuard 服务端，客户端连上来就能访问整个虚拟网络。
+     */
+    val vpnPortalEnabled: Boolean = false,
+    /** WireGuard 监听地址，必须 host:port。默认 11013 避开 EasyTier 自己的 11010-11012。 */
+    val vpnPortalListen: String = "0.0.0.0:11013",
+    /**
+     * WireGuard 服务端私钥（base64，44 字符）。
+     *
+     * 与 network_secret 同理：官方 TOML 就是明文，脱敏会破坏互操作性，所以这里也不打码。
+     * 留空时核心会自己生成一对密钥。
+     */
+    val vpnPortalPrivateKey: String = "",
+    /**
+     * WireGuard 客户端列表，每行 `名称, 虚拟IP/前缀`，例如：
+     * `my-phone, 10.14.14.10/24`
+     *
+     * 对应官方 `[[vpn_portal_config.clients]]` 的 name / virtual_ip。
+     */
+    val vpnPortalClients: String = "",
+    /**
      * 静态路由，逗号/换行分隔的 IPv4 CIDR，例如 `192.168.100.0/24, 10.20.0.0/16`。
      *
      * 对应官方 TOML 顶层 `routes`（`Option<Vec<cidr::Ipv4Cidr>>`）。这些网段会被

@@ -975,6 +975,60 @@ fun ConfigForm(
                                 langZh
                             )
                         )
+
+                        // ── WireGuard 门户 ──
+                        // 开启后本机变成 WireGuard 服务端，不支持 EasyTier 的设备
+                        // （手机原生 WireGuard App、路由器、电脑）连上来即可访问整个虚拟网络。
+                        HmToggle(
+                            checked = config.vpnPortalEnabled,
+                            onCheckedChange = { onConfigChange(config.copy(vpnPortalEnabled = it)) },
+                            label = T("WireGuard 门户", "WireGuard Portal", langZh),
+                            colors = colors,
+                            hint = T(
+                                "让标准 WireGuard 客户端直接接入本网络",
+                                "Let plain WireGuard clients join this network",
+                                langZh
+                            )
+                        )
+                        if (config.vpnPortalEnabled) {
+                            HmTextField(
+                                value = config.vpnPortalListen,
+                                onValueChange = { onConfigChange(config.copy(vpnPortalListen = it)) },
+                                label = T("门户监听地址", "Portal Listen", langZh),
+                                placeholder = "0.0.0.0:11013",
+                                colors = colors,
+                                hint = T(
+                                    "host:port，默认 11013 避开 EasyTier 的 11010-11012",
+                                    "host:port; 11013 avoids EasyTier's 11010-11012",
+                                    langZh
+                                )
+                            )
+                            HmTextField(
+                                value = config.vpnPortalPrivateKey,
+                                onValueChange = { onConfigChange(config.copy(vpnPortalPrivateKey = it)) },
+                                label = T("服务端私钥", "Server Private Key", langZh),
+                                placeholder = T("留空自动生成", "Empty = auto-generate", langZh),
+                                colors = colors,
+                                hint = T(
+                                    "base64 44 字符；留空由核心生成，之后可从导出配置里取",
+                                    "base64, 44 chars; empty = core generates one",
+                                    langZh
+                                )
+                            )
+                            HmTextField(
+                                value = config.vpnPortalClients,
+                                onValueChange = { onConfigChange(config.copy(vpnPortalClients = it)) },
+                                label = T("客户端列表", "Clients", langZh),
+                                placeholder = "my-phone, 10.14.14.10/24",
+                                singleLine = false,
+                                colors = colors,
+                                hint = T(
+                                    "每行「名称, 虚拟IP/前缀」；客户端在 WireGuard App 里填本机地址",
+                                    "One per line: name, VIP-with-prefix",
+                                    langZh
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1045,7 +1099,9 @@ internal fun HmTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     colors: AppColors,
     hint: String? = null,
-    enabled: Boolean = LocalConfigEditable.current
+    enabled: Boolean = LocalConfigEditable.current,
+    /** 默认单行。传 false 可多行（客户端列表这类需要每行一条的输入用）。 */
+    singleLine: Boolean = true
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val glass = glassColors()
@@ -1102,7 +1158,9 @@ internal fun HmTextField(
                 cursorBrush = SolidColor(colors.accentLight),
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                singleLine = true,
+                singleLine = singleLine,
+                // 多行时必须显式放开 maxLines，否则 BasicTextField 仍按单行裁剪
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
                 modifier = Modifier.fillMaxWidth()
             )
         }

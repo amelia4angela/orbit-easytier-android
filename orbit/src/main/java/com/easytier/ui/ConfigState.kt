@@ -132,6 +132,30 @@ data class ConfigState(
      */
     val vpnPortalClients: String = "",
     /**
+     * ACL 访问控制 —— 直接写 TOML 片段，原样嵌入最终配置。
+     *
+     * 不提供结构化规则编辑器：官方单条 Rule 有 15 个字段（协议/端口/源目 IP/
+     * 限速/状态跟踪/组匹配…），做成表单既做不完也不好用。这里让用户直接粘贴
+     * 官方格式的片段，所有字段都能用。
+     *
+     * 格式示例（枚举值用数字，见 UI 里的对照表）：
+     * ```
+     * [[acl.acl_v1.chains]]
+     * name = "protect"
+     * chain_type = 1        # Inbound
+     * enabled = true
+     * default_action = 2    # Drop
+     *
+     * [[acl.acl_v1.chains.rules]]
+     * name = "allow-lan"
+     * action = 1            # Allow
+     * protocol = 5          # Any
+     * source_ips = ["10.144.144.0/24"]
+     * enabled = true
+     * ```
+     */
+    val aclToml: String = "",
+    /**
      * 静态路由，逗号/换行分隔的 IPv4 CIDR，例如 `192.168.100.0/24, 10.20.0.0/16`。
      *
      * 对应官方 TOML 顶层 `routes`（`Option<Vec<cidr::Ipv4Cidr>>`）。这些网段会被

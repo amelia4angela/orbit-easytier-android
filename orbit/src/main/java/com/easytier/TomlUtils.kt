@@ -67,6 +67,7 @@ object TomlUtils {
         j.put("vpnPortalListen", s.vpnPortalListen)
         j.put("vpnPortalPrivateKey", s.vpnPortalPrivateKey)
         j.put("vpnPortalClients", s.vpnPortalClients)
+        j.put("aclToml", s.aclToml)
         j.put("dnsServer", s.dnsServer)
         j.put("dnsEnabled", s.dnsEnabled)
         j.put("extraServers", org.json.JSONArray(s.extraServers))
@@ -231,6 +232,7 @@ object TomlUtils {
             vpnPortalListen = j.optString("vpnPortalListen").ifEmpty { "0.0.0.0:11013" },
             vpnPortalPrivateKey = j.optString("vpnPortalPrivateKey"),
             vpnPortalClients = j.optString("vpnPortalClients"),
+            aclToml = j.optString("aclToml"),
             dnsServer = j.optString("dnsServer"),
             dnsEnabled = j.optBoolean("dnsEnabled", false),
             extraServers = legacyExtra,
@@ -549,6 +551,15 @@ object TomlUtils {
             }
         }
 
+        // ── ACL ── 用户手写的 TOML 片段原样嵌入。
+        //    只做最基本的形态检查（必须含 [[acl. 或 [acl.），避免把无关内容塞进来
+        //    导致整个配置解析失败。
+        if (s.aclToml.isNotBlank() && s.aclToml.contains("[acl")) {
+            sb.append("\n")
+            sb.append(s.aclToml.trim())
+            sb.append("\n")
+        }
+
         // ── [flags] ── 只能写在这里；顶层裸 flag 会被 serde 静默忽略
         val flags = buildFlags(s)
         if (flags.isNotEmpty()) {
@@ -579,6 +590,9 @@ object TomlUtils {
         var pfProto = ""
         var pfBind = ""
         var pfDst = ""
+        // ACL 是用户手写的整段 TOML，这里原样收集（含注释），不尝试结构化解析
+        var aclBuf: StringBuilder? = null
+
         // [[vpn_portal_config.clients]] 的 name / virtual_ip 也可能任意顺序，攒齐再落
         var vpName = ""
         var vpVip = ""
@@ -612,6 +626,21 @@ object TomlUtils {
                 }
                 continue
             }
+            // ACL 段：从 [acl 开头收集到下一个非 acl 的 section 之前，注释也保留
+            if (trimmed.startsWith("[acl")) {
+                if (aclBuf == null) aclBuf = StringBuilder()
+                aclBuf.append(trimmed).append("\n")
+                continue
+            }
+            if (aclBuf != null && !trimmed.startsWith("[")) {
+                aclBuf.append(trimmed).append("\n")
+                continue
+            }
+            if (aclBuf != null && trimmed.startsWith("[")) {
+                j.put("aclToml", aclBuf.toString().trim())
+                aclBuf = null
+            }
+
             if (trimmed.startsWith("#")) continue
 
             if (trimmed.startsWith("[")) {
@@ -664,6 +693,7 @@ object TomlUtils {
         }
         flushPortForward()
         flushVpnClient()
+        aclBuf?.let { if (it.isNotBlank()) j.put("aclToml", it.toString().trim()) }
         if (vpLines.isNotEmpty()) j.put("vpnPortalClients", vpLines.joinToString("\n"))
         // 多条 [[port_forward]] 落到 JSON 数组；单条老格式仍写 portForward 兼容旧版本
         if (pfArr.length() > 0) {

@@ -1029,6 +1029,28 @@ fun ConfigForm(
                                 )
                             )
                         }
+
+                        // ── 访问控制（ACL）──
+                        // 直接写 TOML 片段。官方单条 Rule 有 15 个字段，做表单不现实。
+                        // 枚举值是数字：chain_type 1=Inbound 2=Outbound 3=Forward；
+                        // action 1=Allow 2=Drop；protocol 1=TCP 2=UDP 3=ICMP 5=Any。
+                        HmTextField(
+                            value = config.aclToml,
+                            onValueChange = { onConfigChange(config.copy(aclToml = it)) },
+                            label = T("访问控制 (ACL)", "Access Control (ACL)", langZh),
+                            placeholder = "[[acl.acl_v1.chains]]\nname = \"protect\"\nchain_type = 1\nenabled = true\ndefault_action = 2",
+                            singleLine = false,
+                            colors = colors,
+                            hint = T(
+                                "填官方 TOML 片段并原样写入配置。枚举用数字：" +
+                                    "chain_type 1入站/2出站/3转发，action 1放行/2丢弃，" +
+                                    "protocol 1TCP/2UDP/3ICMP/4ICMPv6/5任意。留空不启用 ACL。",
+                                "Paste the official TOML fragment; it is embedded verbatim. " +
+                                    "Enums are numeric: chain_type 1/2/3, action 1/2, protocol 1-5. " +
+                                    "Empty = no ACL.",
+                                langZh
+                            )
+                        )
                     }
                 }
             }

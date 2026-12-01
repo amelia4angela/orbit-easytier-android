@@ -65,6 +65,45 @@ data class PeerLinkDetail(
  * [version] 是**核心自身的版本号**（例如 `2.7.1`）。这是唯一能直接读到核心版本
  * 的途径 —— 预编译的 `.so` 里没有嵌版本字符串，靠导出符号数量只能粗略判断新旧。
  */
+/** WireGuard 门户的单个客户端运行状态（来自 RPC `VpnPortalRpc.GetVpnPortalInfo`）。 */
+data class PortalClient(
+    val name: String,
+    val virtualIp: String,
+    /** online / connecting / offline / error / unknown */
+    val state: String,
+    /** 客户端来源地址，离线时为空。 */
+    val endpoint: String,
+    /** 出错时的原因。 */
+    val error: String,
+    /** 完整的 WireGuard 客户端配置文本，可直接复制给用户在官方 App 里导入。 */
+    val clientConfig: String
+)
+
+/** WireGuard 门户整体运行状态。 */
+data class PortalInfo(
+    val listener: String,
+    val clients: List<PortalClient>
+) {
+    val onlineCount: Int get() = clients.count { it.state == "online" }
+}
+
+/** ACL 单条规则的命中统计。 */
+data class AclRuleHit(
+    val name: String,
+    val action: String,
+    val packets: Long,
+    val bytes: Long
+)
+
+/** ACL 整体统计。 */
+data class AclStats(
+    val rules: List<AclRuleHit>,
+    /** 全局计数器（key 由核心定义，如 total_dropped 之类）。 */
+    val global: Map<String, Long>
+) {
+    val totalPackets: Long get() = rules.sumOf { it.packets }
+}
+
 data class CoreDetail(
     val version: String,
     /** STUN 探测出的 UDP NAT 类型（`PortRestricted` / `FullCone` …），未知时为空串。 */
@@ -537,6 +576,135 @@ class EasyTierManager private constructor(
             AppLogger.w(TAG, "requestCoreDetail failed: ${t.message}")
             null
         }
+    }
+
+    /**
+     * 查 WireGuard 门户的运行状态 —— 谁在线、从哪连的、有没有出错。
+     *
+     * 只写配置看不到效果，这个接口让「配了」变成「能看见在跑」。
+     * 顺带返回每个客户端的完整 WireGuard 配置文本（`clientConfig`），
+     * 可以直接复制到官方 WireGuard App 导入，省掉手工拼配置。
+     *
+     * 门户未开启时核心会抛异常，这里吞掉返回 null（不打扰 UI）。
+     */
+    fun requestPortalInfo(): PortalInfo? {
+        val inst = currentInstanceName
+        if (inst.isEmpty()) return null
+        return try {
+            val req = instanceSelectorJson(inst)
+            val resp = EasyTierJNI.callJsonRpc(
+                "api.instance.VpnPortalRpc", "GetVpnPortalInfo", req
+            ) ?: return null
+            val info = JSONObject(resp).optJSONObject("vpn_portal_info")
+                ?: JSONObject(resp).optJSONObject("vpnPortalInfo")
+                ?: return null
+
+            val clients = mutableListOf<PortalClient>()
+            (info.optJSONArray("clients"))?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    clients.add(
+                        PortalClient(
+                            name = c.optStrAny("name"),
+                            virtualIp = c.optStrAny("virtual_ip", "virtualIp"),
+                            state = when (c.optInt("state", 0)) {
+                                1 -> "offline"; 2 -> "connecting"
+                                3 -> "online";  4 -> "error"
+                                else -> c.optStrAny("state").ifEmpty { "unknown" }
+                            },
+                            endpoint = c.optStrAny("endpoint"),
+                            error = c.optStrAny("error"),
+                            clientConfig = c.optStrAny("client_config", "clientConfig")
+                        )
+                    )
+                }
+            }
+            PortalInfo(
+                listener = info.optStrAny("listener"),
+                clients = clients
+            )
+        } catch (t: Throwable) {
+            AppLogger.d(TAG, "requestPortalInfo unavailable: ${t.message}")
+            null
+        }
+    }
+
+    /**
+     * 查 ACL 规则的命中统计 —— 哪条规则生效了、拦了多少包。
+     *
+     * ACL 配了不代表规则写对了。这里能直接看到每条规则的 packet/byte 计数，
+     * 配错了（比如 default_action 写反）一眼就能发现。
+     */
+    fun requestAclStats(): AclStats? {
+        val inst = currentInstanceName
+        if (inst.isEmpty()) return null
+        return try {
+            val req = instanceSelectorJson(inst)
+            val resp = EasyTierJNI.callJsonRpc(
+                "api.instance.AclManageRpc", "GetAclStats", req
+            ) ?: return null
+            val stats = JSONObject(resp).optJSONObject("acl_stats")
+                ?: JSONObject(resp).optJSONObject("aclStats")
+                ?: return null
+
+            val rules = mutableListOf<AclRuleHit>()
+            stats.optJSONArray("rules")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val rs = arr.optJSONObject(i) ?: continue
+                    val rule = rs.optJSONObject("rule")
+                    val stat = rs.optJSONObject("stat")
+                    rules.add(
+                        AclRuleHit(
+                            name = rule?.optStrAny("name").orEmpty().ifEmpty { "#${i + 1}" },
+                            action = when (rule?.optInt("action", 0) ?: 0) {
+                                1 -> "Allow"; 2 -> "Drop"; else -> "Noop"
+                            },
+                            // uint64 在 protobuf JSON 里是字符串
+                            packets = stat?.optLongAny("packet_count", "packetCount") ?: 0L,
+                            bytes = stat?.optLongAny("byte_count", "byteCount") ?: 0L
+                        )
+                    )
+                }
+            }
+
+            val global = mutableMapOf<String, Long>()
+            stats.optJSONObject("global")?.let { g ->
+                for (k in g.keys()) global[k] = g.optString(k, "0").toLongOrNull() ?: 0L
+            }
+
+            AclStats(rules = rules, global = global)
+        } catch (t: Throwable) {
+            AppLogger.d(TAG, "requestAclStats unavailable: ${t.message}")
+            null
+        }
+    }
+
+    /** 构造 InstanceIdentifier 的 protobuf JSON（oneof 按名字选实例）。 */
+    private fun instanceSelectorJson(inst: String): String {
+        val escaped = inst.replace("\\", "\\\\").replace("\"", "\\\"")
+        return """{"instance":{"instance_selector":{"name":"$escaped"}}}"""
+    }
+
+    /**
+     * protobuf JSON 的字段名可能是 camelCase 或 snake_case（取决于核心的序列化配置），
+     * 这里按顺序试多个候选名，返回第一个非空值。
+     */
+    private fun JSONObject.optStrAny(vararg keys: String): String {
+        for (k in keys) {
+            val v = optString(k)
+            if (v.isNotEmpty() && v != "null") return v
+        }
+        return ""
+    }
+
+    /** 同上，但取整数。uint64 在 JSON 里是字符串，所以先按字符串再 toLongOrNull。 */
+    private fun JSONObject.optLongAny(vararg keys: String): Long {
+        for (k in keys) {
+            optString(k).toLongOrNull()?.let { if (it >= 0) return it }
+            val n = optLong(k, -1L)
+            if (n >= 0) return n
+        }
+        return 0L
     }
 
     /**

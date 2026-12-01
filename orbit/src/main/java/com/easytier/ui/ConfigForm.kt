@@ -516,7 +516,7 @@ fun ConfigForm(
             )
 
                         // Network
-                        SectionLabel(T("网络", "Network", langZh), colors)
+                        FormSection(title = T("网络", "Network", langZh), colors = colors) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             HmToggle(
                                 checked = config.disableIpv6,
@@ -527,8 +527,8 @@ fun ConfigForm(
                                 hint = T("隧道内不传 IPv6 流量", "No IPv6 traffic inside the tunnel", langZh)
                             )
                         }
-                        // P2P
-                        SectionLabel(T("点对点 (P2P)", "Peer-to-Peer (P2P)", langZh), colors)
+                        }
+                        FormSection(title = T("点对点 (P2P)", "Peer-to-Peer (P2P)", langZh), colors = colors) {
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字换行太多、读起来费劲。
                             // 竖排每张占满整行，说明文字一行能放下。
@@ -561,8 +561,8 @@ fun ConfigForm(
                             hint = T("先中继再尝试打洞，省电（激进 P2P 关闭时生效）", "Relay first, punch later; ignored while Aggressive P2P is on", langZh)
                         )
 
-                        // NAT / Hole Punch
-                        SectionLabel(T("NAT / 打洞", "NAT / Hole Punch", langZh), colors)
+                        }
+                        FormSection(title = T("NAT / 打洞", "NAT / Hole Punch", langZh), colors = colors) {
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
@@ -605,7 +605,8 @@ fun ConfigForm(
                         )
 
                         // Proxy / KCP / QUIC
-                        SectionLabel(T("代理 / KCP / QUIC", "Proxy / KCP / QUIC", langZh), colors)
+                        }
+                        FormSection(title = T("代理 / KCP / QUIC", "Proxy / KCP / QUIC", langZh), colors = colors) {
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
@@ -798,8 +799,8 @@ fun ConfigForm(
                                 .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
 
-                        // Performance
-                        SectionLabel(T("性能", "Performance", langZh), colors)
+                        }
+                        FormSection(title = T("性能", "Performance", langZh), colors = colors) {
                         HmToggle(
                             checked = config.useSmoltcp,
                             onCheckedChange = { onConfigChange(config.copy(useSmoltcp = it)) },
@@ -808,8 +809,8 @@ fun ConfigForm(
                             hint = T("用户态 TCP 栈，减少内核开销", "User-space TCP stack", langZh)
                         )
 
-                        // Security
-                        SectionLabel(T("安全", "Security", langZh), colors)
+                        }
+                        FormSection(title = T("安全", "Security", langZh), colors = colors) {
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
                             // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
@@ -899,8 +900,8 @@ fun ConfigForm(
                             )
                         )
 
-                        // Extra
-                        SectionLabel(T("附加", "Extra", langZh), colors)
+                        }
+                        FormSection(title = T("附加", "Extra", langZh), colors = colors) {
                         HmTextField(
                             value = config.exitNodes,
                             onValueChange = { onConfigChange(config.copy(exitNodes = it)) },
@@ -925,58 +926,17 @@ fun ConfigForm(
                             )
                         )
 
-                        // ── 其他 ── ACL 与 WireGuard 门户独立，归到这一组
-                        SectionLabel(T("其他", "Other", langZh), colors)
-
-                        // ── 访问控制（ACL）──
-                        // 直接写 TOML 片段。官方单条 Rule 有 15 个字段，做表单不现实。
-                        // 枚举值是数字：chain_type 1=Inbound 2=Outbound 3=Forward；
-                        // action 1=Allow 2=Drop；protocol 1=TCP 2=UDP 3=ICMP 5=Any。
-                        HmTextField(
-                            value = config.aclToml,
-                            onValueChange = { onConfigChange(config.copy(aclToml = it)) },
-                            label = T("访问控制 (ACL)", "Access Control (ACL)", langZh),
-                            placeholder = "[[acl.acl_v1.chains]]\nname = \"protect\"\nchain_type = 1\nenabled = true\ndefault_action = 2",
-                            singleLine = false,
-                            colors = colors,
-                            hint = T(
-                                "填官方 TOML 片段并原样写入配置。枚举用数字：" +
-                                    "chain_type 1入站/2出站/3转发，action 1放行/2丢弃，" +
-                                    "protocol 1TCP/2UDP/3ICMP/4ICMPv6/5任意。留空不启用 ACL。",
-                                "Paste the official TOML fragment; it is embedded verbatim. " +
-                                    "Enums are numeric: chain_type 1/2/3, action 1/2, protocol 1-5. " +
-                                    "Empty = no ACL.",
-                                langZh
-                            )
-                        )
-
-                        // 运行状态：ACL 配了不代表规则写对了，这里看命中数
-                        if (config.aclToml.isNotBlank()) {
-                            AclStatsBlock(langZh = langZh, colors = colors)
                         }
         }
 
         // ══════════ WireGuard 门户（独立卡）══════════
         // 从高级卡里提出来单独成卡：它是一个完整的功能模块（服务端 + 客户端管理 + 运行状态），
         // 埋在高级选项里既不好找，展开后也把高级卡撑得过长。
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .orbitGlassCard(
-                    tier = GlassTier.SECONDARY,
-                    intensity = if (glass.isDark) 1.15f else 1.0f,
-                    shadowElevation = 18.dp
-                )
-                .padding(16.dp)
+        FormCard(
+            title = T("WireGuard 门户", "WireGuard Portal", langZh),
+            colors = colors,
+            defaultExpanded = true
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SectionLabel(
-                    T("WireGuard 门户", "WireGuard Portal", langZh),
-                    colors
-                )
                 Text(
                     text = T(
                         "开启后本机变成 WireGuard 服务端，手机、路由器、电脑用标准 WireGuard 客户端即可接入本网络，无需安装 EasyTier。",
@@ -1038,6 +998,43 @@ fun ConfigForm(
                     // 运行状态：谁在线、从哪连的
                     PortalStatusBlock(langZh = langZh, colors = colors)
                 }
+        }
+
+        // ══════════ 访问控制（ACL）（独立卡）══════════
+        // 和 WireGuard 门户同级：都是「配了要能看见状态」的完整功能块。
+        FormCard(
+            title = T("访问控制 (ACL)", "Access Control (ACL)", langZh),
+            colors = colors,
+            defaultExpanded = true
+        ) {
+            Text(
+                text = T(
+                    "直接粘贴官方 TOML 片段，原样写入配置。单条规则有 15 个可选字段，做成表单不现实，用文本更灵活。",
+                    "Paste the official TOML fragment; it is embedded verbatim. A single rule has 15 optional fields — text is more practical than a form.",
+                    langZh
+                ),
+                color = colors.textTertiary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+            HmTextField(
+                value = config.aclToml,
+                onValueChange = { onConfigChange(config.copy(aclToml = it)) },
+                label = "",
+                placeholder = "[[acl.acl_v1.chains]]\nname = \"protect\"\nchain_type = 1\nenabled = true\ndefault_action = 2",
+                singleLine = false,
+                colors = colors,
+                hint = T(
+                    "枚举用数字：chain_type 1入站/2出站/3转发，action 1放行/2丢弃，" +
+                        "protocol 1TCP/2UDP/3ICMP/4ICMPv6/5任意。留空不启用 ACL。",
+                    "Enums are numeric: chain_type 1/2/3, action 1/2, protocol 1-5. Empty = no ACL.",
+                    langZh
+                )
+            )
+
+            // 运行状态：ACL 配了不代表规则写对了，这里看命中数
+            if (config.aclToml.isNotBlank()) {
+                AclStatsBlock(langZh = langZh, colors = colors)
             }
         }
     }
@@ -1126,6 +1123,60 @@ private fun FormCard(
                     content = content
                 )
             }
+        }
+    }
+}
+
+/**
+ * 分组级折叠区块 —— 用在卡片**内部**，把「网络 / P2P / NAT打洞 …」这些分组各自折叠。
+ *
+ * 与 [FormCard] 的分工：FormCard 是顶层玻璃卡（有自己的背景/阴影），
+ * FormSection 只是卡内的一段，**不加材质**（否则会变成「卡套卡」，层次混乱），
+ * 只在标题行做点击折叠。
+ *
+ * 默认展开：这些分组里的开关大多是要调的，默认收起反而增加点击次数。
+ */
+@Composable
+private fun FormSection(
+    title: String,
+    colors: AppColors,
+    defaultExpanded: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by remember { mutableStateOf(defaultExpanded) }
+    val rowShape = remember { glassShape(GlassRadius.sm) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .clickable { expanded = !expanded }
+                .padding(vertical = 6.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess
+                              else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = title,
+                color = colors.textTertiary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.5.sp
+            )
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = content
+            )
         }
     }
 }

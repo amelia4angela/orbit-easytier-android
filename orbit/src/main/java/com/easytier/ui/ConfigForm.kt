@@ -504,6 +504,19 @@ fun ConfigForm(
                     langZh
                 )
             )
+            // 核心自动探测本机公网 IPv6 当直连地址（顶层 key ipv6_public_addr_auto）
+            HmToggle(
+                checked = config.ipv6PublicAddrAuto,
+                onCheckedChange = { onConfigChange(config.copy(ipv6PublicAddrAuto = it)) },
+                label = T("自动获取公网 IPv6", "Auto Public IPv6", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "核心自动探测公网 IPv6 作为直连地址，不用手填",
+                    "Detect the public IPv6 automatically for direct connections",
+                    langZh
+                )
+            )
             // 立即并发打洞优先直连；连不上时可关掉换回保守策略
             HmToggle(
                 checked = config.aggressiveP2p,
@@ -540,6 +553,33 @@ fun ConfigForm(
                 modifier = Modifier.fillMaxWidth(),
                 colors = colors,
                 hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
+            )
+            // 官方 [flags] accept_dns（api 名 enable_magic_dns）——
+            // 开启后每个节点有 <hostname>.<network_name> 的域名，可直接当 DNS 用
+            HmToggle(
+                checked = config.acceptDns,
+                onCheckedChange = { onConfigChange(config.copy(acceptDns = it)) },
+                label = T("魔法 DNS", "Magic DNS", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "节点名直接当域名用（如 iqoo.nas-net）",
+                    "Resolve peer names as domains (e.g. iqoo.nas-net)",
+                    langZh
+                )
+            )
+            // 官方 [flags] disable_relay_data —— 不再替其他节点中转数据包
+            HmToggle(
+                checked = config.disableRelayData,
+                onCheckedChange = { onConfigChange(config.copy(disableRelayData = it)) },
+                label = T("不转发数据", "Don't Relay Data", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "不替其他节点中转流量，省流量（手机热点 / 按量计费时用）",
+                    "Stop relaying traffic for other peers; saves data",
+                    langZh
+                )
             )
             HmToggle(
                 checked = config.noTun,

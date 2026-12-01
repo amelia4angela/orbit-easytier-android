@@ -33,6 +33,15 @@ data class ConfigState(
     val disableIpv6: Boolean = false,
     val noTun: Boolean = false,
 
+    /**
+     * 自动获取公网 IPv6 地址。
+     *
+     * 对应官方 **顶层** key `ipv6_public_addr_auto`（不是 `[flags]` —— 见
+     * easytier-core/src/config/toml.rs:424，它和 ipv4/ipv6/dhcp 同级）。
+     * 开了以后核心自己探测本机公网 IPv6 并作为 P2P 直连地址，不用手填。
+     */
+    val ipv6PublicAddrAuto: Boolean = false,
+
     // P2P
     val disableP2p: Boolean = false,
     val p2pOnly: Boolean = false,
@@ -77,6 +86,14 @@ data class ConfigState(
     val disableEncrypt: Boolean = false,
     val privateMode: Boolean = false,
     val acceptDns: Boolean = false,
+
+    /**
+     * 不转发数据 —— 官方 `[flags] disable_relay_data`（common.proto field 41）。
+     *
+     * 关掉后本节点不再替其他节点中继数据包，只收发自己的流量。
+     * 用在流量受限的链路上（手机热点、按量计费的卡），避免被当成公共中继节点。
+     */
+    val disableRelayData: Boolean = false,
 
     // Extra text fields
     /**

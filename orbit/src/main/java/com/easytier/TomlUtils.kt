@@ -52,6 +52,8 @@ object TomlUtils {
         j.put("disableEncrypt", s.disableEncrypt)
         j.put("privateMode", s.privateMode)
         j.put("acceptDns", s.acceptDns)
+        j.put("disableRelayData", s.disableRelayData)
+        j.put("ipv6PublicAddrAuto", s.ipv6PublicAddrAuto)
         j.put("udpBroadcastRelay", s.udpBroadcastRelay)
         j.put("disableUpnp", s.disableUpnp)
         j.put("socks5", s.socks5)
@@ -216,6 +218,8 @@ object TomlUtils {
             disableEncrypt = j.optBoolean("disableEncrypt"),
             privateMode = j.optBoolean("privateMode"),
             acceptDns = j.optBoolean("acceptDns"),
+            disableRelayData = j.optBoolean("disableRelayData"),
+            ipv6PublicAddrAuto = j.optBoolean("ipv6PublicAddrAuto"),
             socks5 = j.optString("socks5"),
             portForward = j.optString("portForward"),
             portForwards = run {
@@ -303,6 +307,7 @@ object TomlUtils {
         BoolFlag("use_smoltcp", "useSmoltcp", read = { it.useSmoltcp }, write = { c, b -> c.copy(useSmoltcp = b) }),
         BoolFlag("private_mode", "privateMode", read = { it.privateMode }, write = { c, b -> c.copy(privateMode = b) }),
         BoolFlag("accept_dns", "acceptDns", read = { it.acceptDns }, write = { c, b -> c.copy(acceptDns = b) }),
+        BoolFlag("disable_relay_data", "disableRelayData", read = { it.disableRelayData }, write = { c, b -> c.copy(disableRelayData = b) }),
         BoolFlag(
             "enable_udp_broadcast_relay", "udpBroadcastRelay",
             read = { it.udpBroadcastRelay }, write = { c, b -> c.copy(udpBroadcastRelay = b) }
@@ -513,6 +518,8 @@ object TomlUtils {
             sb.append("ipv4 = \"${escapeToml(ipOnly)}/$prefix\"\n")
         }
         if (s.dhcp) sb.append("dhcp = true\n")
+        // 顶层 key，和 ipv4/dhcp 同级（toml.rs:424 Config.ipv6_public_addr_auto）
+        if (s.ipv6PublicAddrAuto) sb.append("ipv6_public_addr_auto = true\n")
         socks5ProxyUrl(s.socks5)?.let { sb.append("socks5_proxy = \"${escapeToml(it)}\"\n") }
 
         // 官方顶层 exit_nodes 是「虚拟 IP 数组」，不是表
@@ -920,6 +927,7 @@ object TomlUtils {
     private val BOOL_KEYS: Map<String, String> = buildMap {
         for (f in BOOL_FLAGS) put(f.key, f.name)
         put("dhcp", "dhcp")
+        put("ipv6_public_addr_auto", "ipv6PublicAddrAuto")   // 顶层 key，不在 [flags]
         put("notun", "noTun")                        // 旧版 --notun 写法
         put("disable_ipv6", "disableIpv6")           // 旧版 orbit 顶层裸 flag
         put("disable_encryption", "disableEncrypt")
@@ -1353,6 +1361,7 @@ object TomlUtils {
         if (spec != null) return spec.write(c, b)
         return when (slot) {
             "dhcp" -> c.copy(dhcp = b)
+            "ipv6PublicAddrAuto" -> c.copy(ipv6PublicAddrAuto = b)
             "disableIpv6" -> c.copy(disableIpv6 = b)
             "disableEncrypt" -> c.copy(disableEncrypt = b)
             "aggressiveP2p" -> c.copy(aggressiveP2p = b)
@@ -1423,7 +1432,9 @@ object TomlUtils {
         if (s.useSmoltcp) out.add("smoltcp")
         if (s.disableEncrypt) out.add("禁用加密")
         if (s.privateMode) out.add("私有模式")
-        if (s.acceptDns) out.add("接受 DNS")
+        if (s.acceptDns) out.add("魔法 DNS")
+        if (s.disableRelayData) out.add("不转发数据")
+        if (s.ipv6PublicAddrAuto) out.add("自动 IPv6")
         if (s.socks5.isNotEmpty()) out.add("SOCKS5")
         if (s.portForward.isNotEmpty()) out.add("端口转发")
         if (s.encryptAlgo.isNotEmpty()) out.add("加密算法")

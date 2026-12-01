@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -1076,7 +1077,10 @@ private fun FormCard(
                 shadowElevation = 18.dp
             )
     ) {
-        Column {
+        // animateContentSize 在**布局层**做高度过渡，不裁剪内容 ——
+        // 这是之前那个「展开后点不上」的正解：AnimatedVisibility 会 clip，
+        // 动画结束后裁剪边界可能与最终布局不同步；animateContentSize 只改尺寸约束。
+        Column(modifier = Modifier.animateContentSize(animationSpec = tween(220, easing = HarmonyEasing))) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1146,7 +1150,11 @@ private fun FormSection(
     var expanded by remember { mutableStateOf(defaultExpanded) }
     val rowShape = remember { glassShape(GlassRadius.sm) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(200, easing = HarmonyEasing))
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

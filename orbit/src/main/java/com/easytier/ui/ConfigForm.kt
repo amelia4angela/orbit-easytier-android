@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +22,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.easytier.jni.EasyTierManager
+import com.easytier.jni.PortalInfo
+import com.easytier.jni.AclStats
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1028,6 +1034,9 @@ fun ConfigForm(
                                     langZh
                                 )
                             )
+
+                            // 运行状态：谁在线、从哪连的
+                            PortalStatusBlock(langZh = langZh, colors = colors)
                         }
 
                         // ── 访问控制（ACL）──
@@ -1051,6 +1060,11 @@ fun ConfigForm(
                                 langZh
                             )
                         )
+
+                        // 运行状态：ACL 配了不代表规则写对了，这里看命中数
+                        if (config.aclToml.isNotBlank()) {
+                            AclStatsBlock(langZh = langZh, colors = colors)
+                        }
                     }
                 }
             }
@@ -1307,4 +1321,132 @@ fun HmToggle(
             enabled = enabled
         )
     }
+}
+
+
+/**
+ * WireGuard 门户运行状态 —— 谁在线、从哪个地址连来的。
+ *
+ * 只在门户开启时渲染。数据通过 RPC `VpnPortalRpc.GetVpnPortalInfo` 拉取，
+ * **只在进入组合时拉一次**（LaunchedEffect(Unit)），不做轮询 ——
+ * 门户客户端变化不频繁，轮询没有意义还会拖累表单滚动。
+ */
+@Composable
+private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
+    var info by remember { mutableStateOf<PortalInfo?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        info = withContext(Dispatchers.IO) {
+            runCatching { EasyTierManager.getInstance().requestPortalInfo() }.getOrNull()
+        }
+        loaded = true
+    }
+
+    val list = info?.clients.orEmpty()
+    val online = info?.onlineCount ?: 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = if (!loaded) {
+                T("读取门户状态…", "Reading portal status…", langZh)
+            } else if (info == null) {
+                T("门户状态不可用（服务未运行或未开启）", "Portal status unavailable", langZh)
+            } else {
+                T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
+            },
+            color = colors.textTertiary,
+            fontSize = 11.sp
+        )
+        for (c in list) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(
+                            when (c.state) {
+                                "online" -> colors.accent
+                                "error" -> colors.dangerText
+                                "connecting" -> colors.textSecondary
+                                else -> colors.textTertiary
+                            },
+                            CircleShape
+                        )
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = buildString {
+                        append(c.name)
+                        if (c.virtualIp.isNotEmpty()) append("  ").append(c.virtualIp)
+                        if (c.endpoint.isNotEmpty()) append("  ← ").append(c.endpoint)
+                        if (c.error.isNotEmpty()) append("  (").append(c.error).append(")")
+                    },
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * ACL 规则的命中统计 —— 哪条规则生效了、拦了多少包。
+ *
+ * 配了 ACL 却不知道有没有起作用是最容易出事的场景（规则写反可能把自己锁死），
+ * 这里直接给出每条规则的命中次数。同样只在进入组合时拉一次。
+ */
+@Composable
+private fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
+    var stats by remember { mutableStateOf<AclStats?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        stats = withContext(Dispatchers.IO) {
+            runCatching { EasyTierManager.getInstance().requestAclStats() }.getOrNull()
+        }
+        loaded = true
+    }
+
+    val rules = stats?.rules.orEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = if (!loaded) {
+                T("读取 ACL 统计…", "Reading ACL stats…", langZh)
+            } else if (stats == null) {
+                T("ACL 统计不可用（服务未运行）", "ACL stats unavailable", langZh)
+            } else {
+                T("规则命中（共 ${rules.size} 条）", "Rule hits (${rules.size} rules)", langZh)
+            },
+            color = colors.textTertiary,
+            fontSize = 11.sp
+        )
+        for (r in rules) {
+            Text(
+                text = "${r.action}  ${r.name}  →  ${r.packets} pkts / ${formatStatBytes(r.bytes)}",
+                color = if (r.action == "Drop") colors.dangerText else colors.textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 字节数转人读格式（ACL 统计用，和主界面的速率格式分开避免耦合）。 */
+private fun formatStatBytes(b: Long): String = when {
+    b >= 1_073_741_824L -> "%.1f GB".format(b / 1_073_741_824.0)
+    b >= 1_048_576L -> "%.1f MB".format(b / 1_048_576.0)
+    b >= 1024L -> "%.1f KB".format(b / 1024.0)
+    else -> "$b B"
 }

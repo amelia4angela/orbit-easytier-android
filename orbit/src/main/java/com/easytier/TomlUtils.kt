@@ -123,7 +123,11 @@ object TomlUtils {
         // 注意：这条兜底必须和 parseLenient() 里那条保持一致，否则「导入」和「加载配置」
         // 两条路径的行为会不一样（之前就是只有导入那侧有兜底）。
         val rawIp = j.optString("ip").trim()
-        val effIp = if (isIpv6Only(rawIp)) "" else rawIp
+        // 旧数据可能把掩码写在 ip 里（"10.0.0.2/24"）。UI 现在拆成 IP + 前缀两栏，
+        // 这里必须把尾巴剥掉，否则 buildToml 会再拼一次 → "10.0.0.2/24/24"。
+        val rawIpOnly = rawIp.substringBefore('/').trim()
+        val rawIpPrefix = rawIp.substringAfter('/', "").trim()
+        val effIp = if (isIpv6Only(rawIpOnly)) "" else rawIpOnly
         val effDhcp = if (effIp.isEmpty()) true else j.optBoolean("dhcp")
 
         // Structured nodes (new format)
@@ -171,7 +175,7 @@ object TomlUtils {
             server = j.optString("server"),
             port = j.optString("port"),
             ipAddress = effIp,
-            ipPrefix = j.optString("prefix").ifEmpty { "24" },
+            ipPrefix = rawIpPrefix.ifEmpty { j.optString("prefix").ifEmpty { "24" } },
             instanceName = j.optString("instanceName"),
             hostname = j.optString("hostname"),
             dhcp = effDhcp,

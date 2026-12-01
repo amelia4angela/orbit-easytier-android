@@ -335,21 +335,52 @@ fun ConfigForm(
                         langZh
                     )
                 )
-                HmTextField(
-                    value = config.ipAddress,
-                    onValueChange = { onConfigChange(config.copy(ipAddress = it)) },
-                    label = T("本地 IP", "Local IP", langZh),
-                    placeholder = T("例如 10.0.0.2/24", "e.g. 10.0.0.2/24", langZh),
-                    colors = colors,
-                    enabled = !config.dhcp && editable,
-                    hint = if (config.dhcp) {
-                        T(
+                // 本地 IP 拆成「IP + 前缀」两栏。
+                // 原来一个框让人写 `10.0.0.2/24`，前缀既容易漏（核心要求必须带）
+                // 又和其它配置项风格不一致。剥出来单独一栏，默认 24。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HmTextField(
+                        value = config.ipAddress,
+                        onValueChange = { onConfigChange(config.copy(ipAddress = it)) },
+                        label = T("本地 IP", "Local IP", langZh),
+                        placeholder = "10.0.0.2",
+                        modifier = Modifier.weight(1f),
+                        colors = colors,
+                        enabled = !config.dhcp && editable,
+                        hint = null
+                    )
+                    HmTextField(
+                        value = config.ipPrefix.ifBlank { "24" },
+                        onValueChange = { v ->
+                            // 只留数字，最多两位（1-32 不可能超过 2 位）
+                            onConfigChange(
+                                config.copy(ipPrefix = v.filter { it.isDigit() }.take(2))
+                            )
+                        },
+                        label = T("前缀", "Prefix", langZh),
+                        placeholder = "24",
+                        modifier = Modifier.width(74.dp),
+                        keyboardType = KeyboardType.Number,
+                        colors = colors,
+                        enabled = !config.dhcp && editable,
+                        hint = null
+                    )
+                }
+                if (config.dhcp) {
+                    Text(
+                        text = T(
                             "DHCP 已开启，本地 IP 自动获取；关闭 DHCP 后可编辑",
                             "DHCP is on, local IP is assigned automatically",
                             langZh
-                        )
-                    } else null
-                )
+                        ),
+                        color = colors.textTertiary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
 
                 // Device identity
                 HmTextField(

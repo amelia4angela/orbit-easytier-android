@@ -1,5 +1,11 @@
 package com.easytier.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import com.easytier.TomlFileExport
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -34,6 +40,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,10 +61,12 @@ import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -1604,11 +1613,34 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
     var info by remember { mutableStateOf<PortalInfo?>(null) }
     var loaded by remember { mutableStateOf(false) }
 
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var copiedName by remember { mutableStateOf<String?>(null) }
+
+    // 导出 .conf：SAF，用户自己选位置，不需要任何存储权限。
+    var pendingText by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) {
+            TomlFileExport.write(ctx, uri, pendingText)
+        }
+    }
+
     LaunchedEffect(Unit) {
         info = withContext(Dispatchers.IO) {
             runCatching { EasyTierManager.getInstance().requestPortalInfo() }.getOrNull()
         }
         loaded = true
+    }
+
+    // 复制反馈 1.5 秒后自动收回，避免一直显示「已复制」变成噪音
+    LaunchedEffect(copiedName) {
+        if (copiedName != null) {
+            kotlinx.coroutines.delay(1500)
+            copiedName = null
+        }
     }
 
     val list = info?.clients.orEmpty()
@@ -1632,6 +1664,7 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
             fontSize = 11.sp
         )
         for (c in list) {
+            val hasCfg = c.clientConfig.isNotBlank()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -1654,11 +1687,59 @@ private fun PortalStatusBlock(langZh: Boolean, colors: AppColors) {
                         if (c.endpoint.isNotEmpty()) append("  ← ").append(c.endpoint)
                         if (c.error.isNotEmpty()) append("  (").append(c.error).append(")")
                     },
-                    color = colors.textSecondary,
+                    color = if (copiedName == c.name) colors.accent else colors.textSecondary,
                     fontSize = 11.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
+                // 每个客户端两个动作：复制配置文本 / 存成 .conf 文件。
+                // 配置文本由核心生成（含该客户端私钥、服务端公钥、AllowedIPs、Endpoint），
+                // 直接在另一台设备的 WireGuard App 里导入即可。
+                if (hasCfg) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = T("复制配置", "Copy config", langZh),
+                        tint = if (copiedName == c.name) colors.accent else colors.textTertiary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(glassShape(GlassRadius.sm))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(c.clientConfig))
+                                copiedName = c.name
+                            }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.SaveAlt,
+                        contentDescription = T("导出 .conf", "Export .conf", langZh),
+                        tint = colors.textTertiary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(glassShape(GlassRadius.sm))
+                            .clickable {
+                                pendingText = c.clientConfig
+                                val safe = c.name.replace(Regex("""[/\\:*?"<>|\s]"""), "_")
+                                    .ifEmpty { "client" }.take(40)
+                                exportLauncher.launch(
+                                    TomlFileExport.createDocumentIntent("wg-$safe.conf")
+                                )
+                            }
+                    )
+                }
             }
+        }
+        if (list.isNotEmpty() && list.any { it.clientConfig.isNotBlank() }) {
+            Text(
+                text = T(
+                    "复制 / 保存 .conf → 在另一台设备的 WireGuard App 里「从文件导入」，或扫码。注意 Endpoint 要能从外网访问本机门户端口。",
+                    "Copy / save .conf → import it in WireGuard on the other device. The Endpoint must be reachable from outside.",
+                    langZh
+                ),
+                color = colors.textTertiary,
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }

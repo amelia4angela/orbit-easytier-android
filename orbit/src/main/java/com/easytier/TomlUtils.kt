@@ -586,8 +586,18 @@ object TomlUtils {
             sb.append("\n[vpn_portal_config]\n")
             sb.append("enabled = true\n")
             sb.append("wireguard_listen = \"${escapeToml(portalListen)}\"\n")
-            if (s.vpnPortalPrivateKey.isNotBlank())
-                sb.append("wireguard_private_key = \"${escapeToml(s.vpnPortalPrivateKey.trim())}\"\n")
+            // 私钥是核心的硬性要求（portal_master_and_server_key 里 filter 掉空串后直接 bail）。
+            // 调用方必须在进这里之前保证非空 —— UI 启用门户时生成、startEasyTier 再兜底一次。
+            // 万一还是空的，这里补一个随机值让本次启动能成，同时记一条日志说明它会丢客户端配置。
+            val portalKey = s.vpnPortalPrivateKey.trim().ifBlank {
+                AppLogger.w(
+                    "TomlUtils",
+                    "vpn_portal_config enabled without a private key; generating a throwaway one " +
+                        "(previously issued client configs will stop working)"
+                )
+                com.easytier.WireGuardKey.generatePrivateKey()
+            }
+            sb.append("wireguard_private_key = \"${escapeToml(portalKey)}\"\n")
 
             // 列表优先（新 UI 走这个），回退到旧的多行文本。
             // 每个客户端必须是 `名称, 虚拟IP/前缀` —— 不带 `/前缀` 会被核心直接拒绝

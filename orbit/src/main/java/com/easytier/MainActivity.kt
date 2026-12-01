@@ -1062,6 +1062,23 @@ class MainActivity : ComponentActivity() {
             // Request battery optimization exemption for background keep-alive（后台保活）
             requestBatteryOptimizationExemption()
 
+            // 兜底：门户开着但私钥为空 —— 旧配置的典型状态（旧版本把私钥输入框删了，
+            // 以为核心会自动生成，实际核心在 portal_master_and_server_key() 里强制要求）。
+            // 不补就会启动失败，真机表现是实例反复报
+            //   error_msg = "WireGuard portal requires a dedicated private key"
+            // 然后 UI 一直卡在「正在启动…」。这里生成一次并立刻落盘，
+            // 因为客户端密钥都是用它派生的，每次启动换 key 会让已发出去的 .conf 全失效。
+            if (configState.vpnPortalEnabled && !WireGuardKey.isValid(configState.vpnPortalPrivateKey)) {
+                configState = configState.copy(
+                    vpnPortalPrivateKey = WireGuardKey.generatePrivateKey()
+                )
+                saveConfig(currentConfigName)
+                AppLogger.i(
+                    "MainActivity",
+                    "Portal was enabled without a private key → generated and saved one"
+                )
+            }
+
             val config = TomlUtils.buildToml(configState)
             val noTun = configState.noTun
             val startInstanceName = configState.instanceName.ifEmpty { "default" }

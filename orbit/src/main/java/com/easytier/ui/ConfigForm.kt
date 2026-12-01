@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.easytier.TomlFileExport
+import com.easytier.WireGuardKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -62,6 +63,7 @@ import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -1021,7 +1023,21 @@ fun ConfigForm(
 
                 HmToggle(
                     checked = config.vpnPortalEnabled,
-                    onCheckedChange = { onConfigChange(config.copy(vpnPortalEnabled = it)) },
+                    onCheckedChange = { enabled ->
+                        onConfigChange(
+                            config.copy(
+                                vpnPortalEnabled = enabled,
+                                // 核心强制要求私钥（portal_master_and_server_key 里空串直接 bail），
+                                // 而且所有客户端密钥都是用它经 HKDF 派生的 —— 换一次 key，
+                                // 之前发出去的 .conf 全部失效。所以首次启用时生成一次并持久化，
+                                // 之后一直沿用；用户完全不用看到这个值。
+                                vpnPortalPrivateKey =
+                                    if (enabled && !com.easytier.WireGuardKey.isValid(config.vpnPortalPrivateKey))
+                                        com.easytier.WireGuardKey.generatePrivateKey()
+                                    else config.vpnPortalPrivateKey
+                            )
+                        )
+                    },
                     label = T("启用门户", "Enable Portal", langZh),
                     colors = colors,
                     hint = T("关闭时下方配置项隐藏", "Hidden while disabled", langZh)
@@ -1040,8 +1056,50 @@ fun ConfigForm(
                             langZh
                         )
                     )
-                    // 私钥不再给输入框：官方 VpnPortalConfig.wireguard_private_key 是
-                    // Option<String>，不填核心自己生成一对密钥，用户没有手填的必要。
+                    // 服务端私钥：输入框 + 右侧随机生成按钮。
+                    // 核心强制要求非空（portal_master_and_server_key 里空串直接 bail），
+                    // 而且所有客户端密钥都由它经 HKDF 派生 —— 换一次，已发出的 .conf 全失效。
+                    // 所以既要能看见，也要能一键换新（换新是破坏性操作，hint 里写明）。
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HmTextField(
+                            value = config.vpnPortalPrivateKey,
+                            onValueChange = { onConfigChange(config.copy(vpnPortalPrivateKey = it)) },
+                            label = T("服务端私钥", "Server Private Key", langZh),
+                            placeholder = T("点右侧按钮生成", "Tap the button to generate", langZh),
+                            modifier = Modifier.weight(1f),
+                            colors = colors,
+                            hint = null
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = T("随机生成新私钥", "Generate a new key", langZh),
+                            tint = colors.accent,
+                            modifier = Modifier
+                                // 和输入框本体垂直居中：输入框上方有 12sp 的 label 占位
+                                .padding(top = 10.dp)
+                                .size(42.dp)
+                                .clip(glassShape(GlassRadius.sm))
+                                .clickable {
+                                    onConfigChange(
+                                        config.copy(vpnPortalPrivateKey = WireGuardKey.generatePrivateKey())
+                                    )
+                                }
+                                .padding(10.dp)
+                        )
+                    }
+                    Text(
+                        text = T(
+                            "留空会在启动时自动生成。换一个新私钥，你已经发出去的客户端配置会全部失效（它们都是从旧私钥派生的）。",
+                            "Empty = generated on start. Issuing a new key invalidates every client config you already handed out.",
+                            langZh
+                        ),
+                        color = colors.textTertiary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
 
                     // 客户端列表 —— 每行一个客户端：名字 + 虚拟IP/前缀。
                     // **前缀长度就是门户的子网网段**：官方 2.7.1 已把

@@ -39,6 +39,42 @@ data class NetworkProbe(
 )
 
 /**
+ * 单个 peer 连接的技术细节 —— 来自 RPC `api.instance.PeerManageRpc.ListPeer`。
+ *
+ * 比 [NetworkProbe] 详细得多：那里只有数量，这里有每条连接的隧道类型、延迟、
+ * 丢包率、真实流量。排查「为什么走中继」「为什么这么慢」时看这个。
+ */
+data class PeerLinkDetail(
+    val peerId: Int,
+    /** `udp` / `tcp` / `ws` / `wg` …，来自 `PeerConnInfo.tunnel.tunnel_type`。 */
+    val tunnelType: String,
+    val remoteAddr: String,
+    /** 该连接是否在 `directly_connected_conns` 里（真正直连，而非经中继）。 */
+    val isDirect: Boolean,
+    /** 往返延迟（毫秒）。`stats.latency_us` 是微秒，这里已换算。 */
+    val latencyMs: Float?,
+    /** 0..1 的丢包率。 */
+    val lossRate: Float,
+    val rxBytes: Long,
+    val txBytes: Long
+)
+
+/**
+ * 本机核心的技术详情 —— 来自 RPC 的 `NodeInfo` 分支。
+ *
+ * [version] 是**核心自身的版本号**（例如 `2.7.1`）。这是唯一能直接读到核心版本
+ * 的途径 —— 预编译的 `.so` 里没有嵌版本字符串，靠导出符号数量只能粗略判断新旧。
+ */
+data class CoreDetail(
+    val version: String,
+    /** STUN 探测出的 UDP NAT 类型（`PortRestricted` / `FullCone` …），未知时为空串。 */
+    val udpNatType: String,
+    val tcpNatType: String,
+    val listeners: List<String>,
+    val links: List<PeerLinkDetail>
+)
+
+/**
  * `ensureTunEstablished()` 的结果 —— 让调用方（网络状态机）知道下一步该做什么。
  *
  * 注意：这里的每个值都是**观测结论**，不是「意图」。
@@ -420,6 +456,87 @@ class EasyTierManager private constructor(
         val probe = probeNetworkStatusBlocking() ?: return null
         val vip = probe.ipv4 ?: return null
         return NetworkStatusSnapshot(vip, probe.cidrs, probe.peerCount)
+    }
+
+    /**
+     * 通过 RPC `api.instance.PeerManageRpc.ListPeer` 拿核心的技术详情。
+     *
+     * 与 [probeNetworkStatusBlocking] 的分工：那个是轻量轮询（只要数量/状态），
+     * 这个是按需拉详情（隧道类型、延迟、丢包、流量、NAT 类型、核心版本）。
+     * 只在用户展开详情面板时调，不要挂进轮询循环。
+     *
+     * 返回 null 的情况：实例未启动、RPC 抛异常、响应结构不认识。全部记日志不崩。
+     */
+    fun requestCoreDetail(): CoreDetail? {
+        val inst = currentInstanceName
+        if (inst.isEmpty()) return null
+        return try {
+            // protobuf JSON：InstanceIdentifier 是 oneof，按名字选实例
+            val req = """{"instance":{"instance_selector":{"name":"${inst.replace("\\", "\\\\").replace("\"", "\\\"")}"}}}"""
+            val resp = EasyTierJNI.callJsonRpc(
+                "api.instance.PeerManageRpc", "ListPeer", req
+            ) ?: return null
+            val root = JSONObject(resp)
+
+            val my = root.optJSONObject("my_info")
+            val stun = my?.optJSONObject("stun_info")
+
+            val listeners = mutableListOf<String>()
+            my?.optJSONArray("listeners")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotEmpty() }?.let { listeners.add(it) }
+                }
+            }
+
+            // peer_infos[] → 展平成「每条连接一行」
+            val links = mutableListOf<PeerLinkDetail>()
+            root.optJSONArray("peer_infos")?.let { peers ->
+                for (i in 0 until peers.length()) {
+                    val peer = peers.optJSONObject(i) ?: continue
+                    // 这条 peer 的直连 conn_id 集合，用来区分直连 / 中继
+                    val directIds = mutableSetOf<String>()
+                    peer.optJSONArray("directly_connected_conns")?.let { d ->
+                        for (k in 0 until d.length()) d.optString(k).let { if (it.isNotEmpty()) directIds.add(it) }
+                    }
+                    peer.optJSONArray("conns")?.let { conns ->
+                        for (k in 0 until conns.length()) {
+                            val c = conns.optJSONObject(k) ?: continue
+                            // 已关闭的连接不展示
+                            if (c.optBoolean("is_closed", false)) continue
+                            val connId = c.optString("conn_id")
+                            val tunnel = c.optJSONObject("tunnel")
+                            val stats = c.optJSONObject("stats")
+                            // protobuf JSON 里 uint64 是字符串，必须走 toLongOrNull
+                            val latencyUs = stats?.optString("latency_us","0")?.toLongOrNull() ?: 0L
+                            links.add(
+                                PeerLinkDetail(
+                                    peerId = c.optInt("peer_id", 0),
+                                    tunnelType = tunnel?.optString("tunnel_type").orEmpty().ifEmpty { "?" },
+                                    remoteAddr = tunnel?.optJSONObject("remote_addr")
+                                        ?.optString("url").orEmpty(),
+                                    isDirect = connId.isNotEmpty() && directIds.contains(connId),
+                                    latencyMs = if (latencyUs > 0) latencyUs / 1000f else null,
+                                    lossRate = c.optDouble("loss_rate", 0.0).toFloat(),
+                                    rxBytes = stats?.optString("rx_bytes","0")?.toLongOrNull() ?: 0L,
+                                    txBytes = stats?.optString("tx_bytes","0")?.toLongOrNull() ?: 0L
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            CoreDetail(
+                version = my?.optString("version").orEmpty(),
+                udpNatType = stun?.optString("udp_nat_type").orEmpty(),
+                tcpNatType = stun?.optString("tcp_nat_type").orEmpty(),
+                listeners = listeners,
+                links = links
+            )
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "requestCoreDetail failed: ${t.message}")
+            null
+        }
     }
 
     /**

@@ -101,6 +101,20 @@ data class ConfigState(
     val compression: String = "",
     val proxyNetworks: String = "",
     val exitNodes: String = "",
+    /**
+     * 监听地址，逗号/换行分隔，例如 `tcp://0.0.0.0:11010, udp://0.0.0.0:11010`。
+     *
+     * 对应官方 TOML 顶层 `listeners`（`Option<Vec<url::Url>>`）。留空 = 用核心默认
+     * （自动选端口监听全部网卡）。填了之后核心只监听这里列出的地址。
+     */
+    val listeners: String = "",
+    /**
+     * 静态路由，逗号/换行分隔的 IPv4 CIDR，例如 `192.168.100.0/24, 10.20.0.0/16`。
+     *
+     * 对应官方 TOML 顶层 `routes`（`Option<Vec<cidr::Ipv4Cidr>>`）。这些网段会被
+     * 通告进虚拟网络，其他节点能通过本机访问到。
+     */
+    val routes: String = "",
     // Custom DNS server pushed to the TUN interface (empty = system DNS).
     // Pre-filled with the usual EasyTier gateway; stored configs keep their own value.
     val dnsServer: String = "10.144.144.1",

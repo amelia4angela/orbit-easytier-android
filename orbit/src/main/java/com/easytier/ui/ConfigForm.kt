@@ -705,6 +705,22 @@ fun ConfigForm(
                             hint = T("只代理这些网段，留空全部", "Proxy only these subnets; empty = all", langZh)
                         )
 
+                        // 静态路由（官方 TOML 顶层 routes）：把这些网段通告进虚拟网络，
+                        // 其他节点能经由本机访问到。与上面的「代理网络」不同 ——
+                        // proxy_network 是「本机转发别人的流量」，routes 是「本机身后的网段」。
+                        HmTextField(
+                            value = config.routes,
+                            onValueChange = { onConfigChange(config.copy(routes = it)) },
+                            label = T("静态路由", "Static Routes", langZh),
+                            placeholder = "192.168.100.0/24, 10.20.0.0/16",
+                            colors = colors,
+                            hint = T(
+                                "本机身后的网段，会通告给其他节点；留空不通告",
+                                "Subnets behind this device, advertised to peers; empty = none",
+                                langZh
+                            )
+                        )
+
                         // 竖排：原来是 Row 里两个 HmTextField 各 weight(1f) 平分；
                         // 一旦两边都变成 fillMaxWidth 就会争宽度、排版炸掉。
                         // 竖排后每张占满整行，也和上面各分组的排版一致。
@@ -943,6 +959,21 @@ fun ConfigForm(
                             placeholder = "10.0.0.2, 10.0.0.3",
                             colors = colors,
                             hint = T("指定走哪些出口节点，留空不限制", "Exit nodes to use; empty = any", langZh)
+                        )
+
+                        // 监听地址（官方 TOML 顶层 listeners）：留空 = 核心自动选端口监听全部网卡。
+                        // 填了之后只监听这里列出的地址，用于「固定端口」或「只走某张网卡」。
+                        HmTextField(
+                            value = config.listeners,
+                            onValueChange = { onConfigChange(config.copy(listeners = it)) },
+                            label = T("监听地址", "Listeners", langZh),
+                            placeholder = "tcp://0.0.0.0:11010, udp://0.0.0.0:11010",
+                            colors = colors,
+                            hint = T(
+                                "留空由核心自动选择；固定端口填 tcp://0.0.0.0:端口",
+                                "Empty = auto; pin the port with tcp://0.0.0.0:PORT",
+                                langZh
+                            )
                         )
                     }
                 }

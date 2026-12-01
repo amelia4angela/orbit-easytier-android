@@ -61,6 +61,8 @@ object TomlUtils {
         j.put("compression", s.compression)
         j.put("proxyNetworks", s.proxyNetworks)
         j.put("exitNodes", s.exitNodes)
+        j.put("listeners", s.listeners)
+        j.put("routes", s.routes)
         j.put("dnsServer", s.dnsServer)
         j.put("dnsEnabled", s.dnsEnabled)
         j.put("extraServers", org.json.JSONArray(s.extraServers))
@@ -219,6 +221,8 @@ object TomlUtils {
             compression = j.optString("compression"),
             proxyNetworks = j.optString("proxyNetworks"),
             exitNodes = j.optString("exitNodes"),
+            listeners = j.optString("listeners"),
+            routes = j.optString("routes"),
             dnsServer = j.optString("dnsServer"),
             dnsEnabled = j.optBoolean("dnsEnabled", false),
             extraServers = legacyExtra,
@@ -457,6 +461,20 @@ object TomlUtils {
         if (exitVips.isNotEmpty())
             sb.append("exit_nodes = [${exitVips.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
 
+        // ── 顶层 listeners / routes（都是字符串数组，留空则整行省略 = 用核心默认）──
+        // listeners: Option<Vec<url::Url>>，必须是合法 URL（tcp://host:port / udp://...）
+        val listenerList = splitList(s.listeners).filter { it.contains("://") }
+        if (listenerList.isNotEmpty())
+            sb.append("listeners = [${listenerList.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
+
+        // routes: Option<Vec<cidr::Ipv4Cidr>>，只接受带 / 的 IPv4 CIDR，避免把垃圾写进核心
+        val routeList = splitList(s.routes).filter {
+            val t = it.trim()
+            t.contains("/") && t.substringBefore("/").count { c -> c == '.' } == 3
+        }
+        if (routeList.isNotEmpty())
+            sb.append("routes = [${routeList.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
+
         sb.append("\n[network_identity]\n")
         sb.append("network_name = \"${escapeToml(s.networkName)}\"\n")
         sb.append("network_secret = \"${escapeToml(s.secret)}\"\n")
@@ -659,6 +677,8 @@ object TomlUtils {
             "proxy_network_cidr" -> appendCsv(j, "proxyNetworks", value)
             "node" -> appendCsv(j, "exitNodes", value)
             "exit_nodes" -> for (ip in parseTomlArray(rawValue)) appendCsv(j, "exitNodes", ip)
+            "listeners" -> for (u in parseTomlArray(rawValue)) appendCsv(j, "listeners", u)
+            "routes" -> for (r in parseTomlArray(rawValue)) appendCsv(j, "routes", r)
         }
     }
 

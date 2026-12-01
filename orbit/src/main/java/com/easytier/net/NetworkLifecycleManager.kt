@@ -450,7 +450,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 // 期间已有新的 start/stop 接手 —— 不覆盖它的状态，也不报「超时」给 UI
                 return@withLock superseded()
             }
-            _state.value = NetState.StartTimeout(START_TIMEOUT_MS)
+            emitState(NetState.StartTimeout(START_TIMEOUT_MS))
             return@withLock Result.failure(StartTimeoutException(START_TIMEOUT_MS))
         }
 
@@ -538,7 +538,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
             scope.launch { hardCleanup() }
         }
-        if (isCurrent(gen)) _state.value = NetState.Stopped
+        if (isCurrent(gen)) emitState(NetState.Stopped)
         NetworkDiagnostics.trace(
             "stop:done",
             mapOf(
@@ -588,7 +588,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 "vpn:takeover", DiagCategory.VPN_TAKEOVER,
                 mapOf("generation" to myGen, "prev" to current.toUiLabel(false))
             )
-            if (isCurrent(myGen)) _state.value = NetState.VpnConflict
+            if (isCurrent(myGen)) emitState(NetState.VpnConflict)
         }
     }
 
@@ -694,7 +694,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                             "vpn:conflict", DiagCategory.VPN_TAKEOVER,
                             mapOf("generation" to gen, "prev" to before.toUiLabel(false))
                         )
-                        _state.value = NetState.VpnConflict
+                        emitState(NetState.VpnConflict)
                     }
                 }
                 VpnAuthState.AUTHORIZED, VpnAuthState.NEEDS_PERMISSION -> {
@@ -706,7 +706,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                             "vpn:env-cleared",
                             mapOf("generation" to gen, "auth" to auth, "prev" to now.toUiLabel(false))
                         )
-                        _state.value = NetState.Stopped
+                        emitState(NetState.Stopped)
                     }
                 }
             }
@@ -1094,8 +1094,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
             val cur = _state.value
             if (isCurrent(recoveryGen) && cur !is NetState.Reconnecting && cur !is NetState.WaitingNetwork) {
-                _state.value = if (hasNet) NetState.Reconnecting(1, firstDelay)
-                else NetState.WaitingNetwork("network-lost")
+                emitState(
+                    if (hasNet) NetState.Reconnecting(1, firstDelay)
+                    else NetState.WaitingNetwork("network-lost")
+                )
             }
             urgentRetry.trySend(Unit)
             return
@@ -1112,8 +1114,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
             NetworkDiagnostics.trace("recovery:enter", enterDetail)
         }
         // 1) 状态降级
-        _state.value = if (hasNet) NetState.Reconnecting(1, firstDelay)
-        else NetState.WaitingNetwork("network-lost")
+        emitState(
+            if (hasNet) NetState.Reconnecting(1, firstDelay)
+            else NetState.WaitingNetwork("network-lost")
+        )
         // 2) 诊断补充：用户配了 socks5 时给一条如实的提示
         logProxyHint("recovery:proxy-hint")
         // 3) 进恢复流程（清理在恢复流程里做：先清理再重建）
@@ -1348,7 +1352,21 @@ class NetworkLifecycleManager private constructor(app: Context) {
     /** 只有当代任务可以写状态，旧任务一律作废（代数防覆盖的唯一入口）。 */
     private fun emit(gen: Long, s: NetState) {
         if (gen != generation.get()) return
+        emitState(s)
+    }
+
+    /**
+     * 状态写入的**唯一底层出口** —— 顺带同步快捷开关磁贴。
+     *
+     * TileService 只在下拉通知栏时自己刷新（`onStartListening`）；App 内的状态变化
+     * 必须主动 `requestListeningState`，否则磁贴会停在旧状态，也就是
+     * 「App 已经连上了，下拉看到的开关还是灰的」。这里挂一次比每个调用点各挂一遍可靠。
+     *
+     * `requestListeningState` 只是向系统发一次请求，不做渲染，开销可忽略。
+     */
+    private fun emitState(s: NetState) {
         _state.value = s
+        com.easytier.QuickStartTile.requestRefresh(appContext)
     }
 
     private fun superseded(): Result<Unit> {

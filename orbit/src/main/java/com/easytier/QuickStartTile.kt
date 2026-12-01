@@ -43,6 +43,26 @@ class QuickStartTile : TileService() {
         private const val PREFS_LANG = "easytier_lang"
         private const val TAG = "QuickStartTile"
 
+        /**
+         * 主动请求系统重新回调 [onStartListening] → [refreshTile] 立即同步磁贴 UI。
+         *
+         * **这是必须的**：TileService 只在「通知栏被下拉」时自己刷新（`onStartListening`）。
+         * App 内点连接成功后如果不主动请求，磁贴会一直保持上次看到的旧状态 ——
+         * 表现就是「App 已经连上了，快捷开关还是灰的」，必须再下拉一次通知栏才亮。
+         *
+         * 由 [com.easytier.net.NetworkLifecycleManager.emit] 在每次隧道状态变更后调用。
+         * API 24 以下没有快捷磁贴（minSdk 23），直接返回。
+         */
+        fun requestRefresh(context: android.content.Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            runCatching {
+                TileService.requestListeningState(
+                    context,
+                    android.content.ComponentName(context, QuickStartTile::class.java)
+                )
+            }
+        }
+
         /** 停止路径的外层保险（内部 stop 自己还有 8s 预算）。 */
         private const val TILE_STOP_TIMEOUT_MS = 12_000L
         /** 启动路径的外层保险（内部 start 有 20s 启动超时）。 */

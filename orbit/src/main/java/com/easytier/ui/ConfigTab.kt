@@ -148,18 +148,25 @@ internal fun ConfigTab(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(bottom = liquidGlassNavBarBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-        // ── 运行中提示（锁定时才出现）──
-        if (locked) {
-            RunningIndicator(running = running, langZh = langZh)
-            Spacer(Modifier.height(2.dp))
-        }
+        // ── 冻结区 + 滚动区 ──────────────────────────────────────────────────
+        // 「正在运行，停止服务后可重新编辑」提示条做成冻结：固定在顶部，
+        // 下面的配置内容独立滚动。运行中被锁定时这条提示是关键信息，
+        // 滚下去看不到会让人以为界面卡住了。
+        Column(modifier = Modifier.fillMaxSize()) {
+
+            // ── 运行中提示（锁定时才出现，未锁定时不占任何高度）──
+            if (locked) {
+                RunningIndicator(running = running, langZh = langZh)
+                Spacer(Modifier.height(2.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(bottom = liquidGlassNavBarBottomPadding()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
 
         // ── Config Management Bar ──
         Box(
@@ -385,7 +392,8 @@ internal fun ConfigTab(
         }
 
         Spacer(Modifier.height(8.dp))
-        }
+            }   // 滚动区 Column 结束
+        }       // 冻结区 + 滚动区 外层 Column 结束
     }
 
     // ── 删除配置：二次确认（危险操作不当场执行）──

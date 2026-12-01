@@ -516,6 +516,8 @@ fun ThemePage(
         val setMode = LocalSetThemeMode.current
         // 「实验性」= 没有完整玻璃能力（无模糊/无折射），效果与 33+ 有肉眼差别，需告知用户。
         val glassExperimental = !AppThemeManager.isFullGlass()
+        // 深色模式下 Theme.kt 会把 LocalThemeMode 强制成 UNIVERSAL（玻璃禁用），这里说明原因。
+        val glassDisabledByDark = LocalIsDarkTheme.current
         val glassCapable = AppThemeManager.isGlassAvailable()
         val glassOn = mode == ThemeMode.LIQUID_GLASS
         Row(
@@ -562,6 +564,11 @@ fun ThemePage(
                 }
                 Text(
                     when {
+                        glassDisabledByDark -> T(
+                            "玻璃质感暂不适配深色模式，深色下界面使用实色样式",
+                            "Glass material isn't supported in dark mode yet — solid colors are used",
+                            langZh
+                        )
                         glassExperimental && AppThemeManager.supportsBackdropBlur() -> T(
                             "实验性：本机可模糊背景，但没有边缘折射色散（Android 12）",
                             "Experimental: backdrop blur works, but no rim refraction (Android 12)",
@@ -578,7 +585,7 @@ fun ThemePage(
                             langZh
                         )
                     },
-                    color = if (glassExperimental) colors.accent.copy(alpha = 0.85f) else colors.textTertiary,
+                    color = if (glassExperimental || glassDisabledByDark) colors.accent.copy(alpha = 0.85f) else colors.textTertiary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 2.dp)

@@ -81,13 +81,11 @@ internal fun StatusTab(
     var showIpSheet by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(bottom = liquidGlassNavBarBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        // ── 冻结区 + 滚动区 ──────────────────────────────────────────────────
+        // 启动卡做成「冻结窗格」：固定在顶部，下方内容独立滚动，滚多远它都不动。
+        // 之前启动卡和其余卡片同一个 Column 一起滚，往下翻一点就看不到连接状态了。
+        Column(modifier = Modifier.fillMaxSize()) {
+
             // ── Liquid Glass 启动卡片（状态 / 出口 IP / 网络类型 / 时长 / 组织名 + 蓝色圆形按钮）──
             // 启停仍走 onToggleConnection → MainActivity 的 startEasyTier / stopEasyTier 原链路。
             // 点 IP 区域（网络行）打开「出站 IP」详情面板，与启动按钮的事件互不影响。
@@ -102,6 +100,18 @@ internal fun StatusTab(
                 hideIp = hideIp,
                 onIpClick = { showIpSheet = true }
             )
+
+            // 冻结区与滚动区之间的间隔（原先靠父 Column 的 spacedBy 提供）
+            Spacer(Modifier.height(12.dp))
+
+            // ── 滚动区：启动卡以下的内容 ──
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(bottom = liquidGlassNavBarBottomPadding()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             // 快捷诊断卡（阶段 D）：连接状态 / 虚拟 IP / 在线节点 / 最近问题
             QuickDiagnosticsCard(
@@ -127,6 +137,7 @@ internal fun StatusTab(
             RecentEventsCard(entries = diagEntries, langZh = langZh)
 
             Spacer(Modifier.height(80.dp))
+            }   // 滚动区 Column 结束
         }
         // ControlFAB removed — connect button now lives inside the status card
     }

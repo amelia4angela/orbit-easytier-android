@@ -132,9 +132,16 @@ fun EasyTierTheme(
         }
     }
 
+    // 深色模式一律禁用玻璃：把 LocalThemeMode 覆盖成 UNIVERSAL，下游所有
+    // `LocalThemeMode.current == UNIVERSAL` 的组件（GlassSurface / 导航栏 / 弹层 …）
+    // 会整条走实色路径，blur / RenderEffect / RuntimeShader 一次都不会被调用。
+    // 浅色模式保持用户选择（外层 ProvideThemeMode 提供的值）。
+    val effectiveMode = if (darkTheme) ThemeMode.UNIVERSAL else LocalThemeMode.current
+
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
-        LocalWallpaperToStatusBar provides wallpaperToStatusBar
+        LocalWallpaperToStatusBar provides wallpaperToStatusBar,
+        LocalThemeMode provides effectiveMode
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

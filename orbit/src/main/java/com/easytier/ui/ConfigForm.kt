@@ -129,7 +129,9 @@ fun ConfigForm(
                         label = "",
                         placeholder = T("输入网络密钥", "Enter network secret", langZh),
                         password = !secretVisible,
-                        modifier = Modifier.fillMaxWidth(),
+                        // 必须 weight(1f) 而不是 fillMaxWidth()：后者会吃满整行，
+                        // 把后面的眼睛按钮挤出屏幕外（这就是「显示密码按钮不见了」的原因）。
+                        modifier = Modifier.weight(1f),
                         colors = colors
                     )
                     Spacer(Modifier.width(6.dp))

@@ -7,7 +7,7 @@ plugins {
 }
 
 // Single source of truth for the APK file name / release pipeline artifact name.
-val appVersionName = "0.1.124"
+val appVersionName = "0.1.125"
 
 android {
     namespace = "com.easytier"
@@ -18,7 +18,7 @@ android {
         applicationId = "com.easytier.easytiervpn"
         minSdk = 23
         targetSdk = 34
-        versionCode = 53
+        versionCode = 54
         versionName = appVersionName
 
         // 「检查更新」的默认通道 —— 跟随这个包本身的性质：

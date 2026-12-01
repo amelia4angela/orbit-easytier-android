@@ -777,170 +777,164 @@ fun ConfigForm(
         }
 
 
-        // ══════════ 网络路由（独立卡）══════════
+        // ══════════ 网络与代理（独立卡）══════════
+        // 三个子块原本各是一张独立卡。合回一张是因为它们都属于「网络怎么走」——
+        // 拆三张时页面末尾挂着三连卡，观感碎；但内容仍需分块折叠，所以用卡内 FormSection。
         FormCard(
-            title = T("网络路由", "Network Routing", langZh),
+            title = T("网络与代理", "Network & Proxy", langZh),
             colors = colors,
             defaultExpanded = false
         ) {
-            HmTextField(
-                value = config.proxyNetworks,
-                onValueChange = { onConfigChange(config.copy(proxyNetworks = it)) },
-                label = T("代理网络 CIDR", "Proxy CIDR", langZh),
-                placeholder = "10.0.0.0/8, 192.168.1.0/24",
-                colors = colors,
-                hint = T("只代理这些网段，留空全部", "Proxy only these subnets; empty = all", langZh)
-            )
-
-            // 静态路由（官方 TOML 顶层 routes）：把这些网段通告进虚拟网络，
-            // 其他节点能经由本机访问到。与上面的「代理网络」不同 ——
-            // proxy_network 是「本机转发别人的流量」，routes 是「本机身后的网段」。
-            HmTextField(
-                value = config.routes,
-                onValueChange = { onConfigChange(config.copy(routes = it)) },
-                label = T("静态路由", "Static Routes", langZh),
-                placeholder = "192.168.100.0/24, 10.20.0.0/16",
-                colors = colors,
-                hint = T(
-                    "本机身后的网段，会通告给其他节点；留空不通告",
-                    "Subnets behind this device, advertised to peers; empty = none",
-                    langZh
+            FormSection(title = T("网络路由", "Network Routing", langZh), colors = colors) {
+                HmTextField(
+                    value = config.proxyNetworks,
+                    onValueChange = { onConfigChange(config.copy(proxyNetworks = it)) },
+                    label = T("代理网络 CIDR", "Proxy CIDR", langZh),
+                    placeholder = "10.0.0.0/8, 192.168.1.0/24",
+                    colors = colors,
+                    hint = T("只代理这些网段，留空全部", "Proxy only these subnets; empty = all", langZh)
                 )
-            )
-        }
 
-        // ══════════ 代理与转发（独立卡）══════════
-        FormCard(
-            title = T("代理与转发", "Proxy & Forwarding", langZh),
-            colors = colors,
-            defaultExpanded = false
-        ) {
-            HmTextField(
-                value = config.socks5,
-                onValueChange = { onConfigChange(config.copy(socks5 = it)) },
-                label = "SOCKS5",
-                placeholder = "1080",
-                modifier = Modifier.fillMaxWidth(),
-                keyboardType = KeyboardType.Number,
-                colors = colors,
-                hint = T("为组网提供 SOCKS5 代理端口", "SOCKS5 proxy for the mesh", langZh)
-            )
-
-            // 端口转发：官方 TOML 允许任意多个 [[port_forward]] 段，
-            // 所以这里做成可增删的列表。第一条固定显示，避免空列表时无处输入。
-            var pfList = config.portForwards
-            if (pfList.isEmpty()) pfList = listOf(config.portForward)
-            pfList.forEachIndexed { pfIndex, pfValue ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // weight(1f) 而非 fillMaxWidth：右侧还有删除按钮，
-                    // 输入框只能吃掉剩余宽度，不能独占整行。
-                    HmTextField(
-                        value = pfValue,
-                        onValueChange = { v ->
-                            val list = pfList.toMutableList()
-                            list[pfIndex] = v
-                            onConfigChange(
-                                config.copy(
-                                    portForwards = list,
-                                    portForward = list.firstOrNull().orEmpty()
-                                )
-                            )
-                        },
-                        label = T(
-                            if (pfIndex == 0) "端口转发" else "端口转发 ${pfIndex + 1}",
-                            if (pfIndex == 0) "Port Forward" else "Port Forward ${pfIndex + 1}",
-                            langZh
-                        ),
-                        placeholder = "udp://0.0.0.0:12345/10.126.126.1:23456",
-                        // weight(1f) 而非 fillMaxWidth：这一行是 Row，
-                        // 右侧还有删除按钮，输入框只能吃掉剩余宽度。
-                        modifier = Modifier.weight(1f),
-                        colors = colors,
-                        hint = if (pfIndex == 0)
-                            T("把本机端口映射给组网设备，可添加多条", "Forward local ports to the mesh; add several", langZh)
-                        else null
+                // 静态路由（官方 TOML 顶层 routes）：把这些网段通告进虚拟网络，
+                // 其他节点能经由本机访问到。与上面的「代理网络」不同 ——
+                // proxy_network 是「本机转发别人的流量」，routes 是「本机身后的网段」。
+                HmTextField(
+                    value = config.routes,
+                    onValueChange = { onConfigChange(config.copy(routes = it)) },
+                    label = T("静态路由", "Static Routes", langZh),
+                    placeholder = "192.168.100.0/24, 10.20.0.0/16",
+                    colors = colors,
+                    hint = T(
+                        "本机身后的网段，会通告给其他节点；留空不通告",
+                        "Subnets behind this device, advertised to peers; empty = none",
+                        langZh
                     )
-                    if (pfList.size > 1) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = T("删除这条转发", "Delete this forward", langZh),
-                            tint = colors.statusBad,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(glassShape(GlassRadius.sm))
-                                .clickable {
-                                    val list = pfList.toMutableList().also { it.removeAt(pfIndex) }
-                                    onConfigChange(
-                                        config.copy(
-                                            portForwards = list,
-                                            portForward = list.firstOrNull().orEmpty()
-                                        )
+                )
+            }
+
+            FormSection(title = T("代理与转发", "Proxy & Forwarding", langZh), colors = colors) {
+                HmTextField(
+                    value = config.socks5,
+                    onValueChange = { onConfigChange(config.copy(socks5 = it)) },
+                    label = "SOCKS5",
+                    placeholder = "1080",
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardType = KeyboardType.Number,
+                    colors = colors,
+                    hint = T("为组网提供 SOCKS5 代理端口", "SOCKS5 proxy for the mesh", langZh)
+                )
+
+                // 端口转发：官方 TOML 允许任意多个 [[port_forward]] 段，
+                // 所以这里做成可增删的列表。第一条固定显示，避免空列表时无处输入。
+                var pfList = config.portForwards
+                if (pfList.isEmpty()) pfList = listOf(config.portForward)
+                pfList.forEachIndexed { pfIndex, pfValue ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // weight(1f) 而非 fillMaxWidth：右侧还有删除按钮，
+                        // 输入框只能吃掉剩余宽度，不能独占整行。
+                        HmTextField(
+                            value = pfValue,
+                            onValueChange = { v ->
+                                val list = pfList.toMutableList()
+                                list[pfIndex] = v
+                                onConfigChange(
+                                    config.copy(
+                                        portForwards = list,
+                                        portForward = list.firstOrNull().orEmpty()
                                     )
-                                }
+                                )
+                            },
+                            label = T(
+                                if (pfIndex == 0) "端口转发" else "端口转发 ${pfIndex + 1}",
+                                if (pfIndex == 0) "Port Forward" else "Port Forward ${pfIndex + 1}",
+                                langZh
+                            ),
+                            placeholder = "udp://0.0.0.0:12345/10.126.126.1:23456",
+                            // weight(1f) 而非 fillMaxWidth：这一行是 Row，
+                            // 右侧还有删除按钮，输入框只能吃掉剩余宽度。
+                            modifier = Modifier.weight(1f),
+                            colors = colors,
+                            hint = if (pfIndex == 0)
+                                T("把本机端口映射给组网设备，可添加多条", "Forward local ports to the mesh; add several", langZh)
+                            else null
                         )
+                        if (pfList.size > 1) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = T("删除这条转发", "Delete this forward", langZh),
+                                tint = colors.statusBad,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(glassShape(GlassRadius.sm))
+                                    .clickable {
+                                        val list = pfList.toMutableList().also { it.removeAt(pfIndex) }
+                                        onConfigChange(
+                                            config.copy(
+                                                portForwards = list,
+                                                portForward = list.firstOrNull().orEmpty()
+                                            )
+                                        )
+                                    }
+                            )
+                        }
                     }
                 }
-            }
-            Text(
-                text = "+ " + T("添加端口转发", "Add Port Forward", langZh),
-                color = colors.accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(glassShape(GlassRadius.sm))
-                    .clickable {
-                        onConfigChange(config.copy(portForwards = pfList + ""))
-                    }
-                    .heightIn(min = 40.dp)
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-            )
-        }
-
-        // ══════════ 链路与出口（独立卡）══════════
-        FormCard(
-            title = T("链路与出口", "Link & Exit", langZh),
-            colors = colors,
-            defaultExpanded = false
-        ) {
-            HmTextField(
-                value = config.mtu,
-                onValueChange = { onConfigChange(config.copy(mtu = it)) },
-                label = "MTU",
-                placeholder = T("0=自动", "0=Auto", langZh),
-                modifier = Modifier.fillMaxWidth(),
-                keyboardType = KeyboardType.Number,
-                colors = colors,
-                hint = T("隧道最大包长，0=自动", "Max packet size; 0 = auto", langZh)
-            )
-
-            HmTextField(
-                value = config.exitNodes,
-                onValueChange = { onConfigChange(config.copy(exitNodes = it)) },
-                label = T("出口节点 VIP", "Exit Node VIPs", langZh),
-                placeholder = "10.0.0.2, 10.0.0.3",
-                colors = colors,
-                hint = T("指定走哪些出口节点，留空不限制", "Exit nodes to use; empty = any", langZh)
-            )
-
-            // 监听地址（官方 TOML 顶层 listeners）：留空 = 核心自动选端口监听全部网卡。
-            // 填了之后只监听这里列出的地址，用于「固定端口」或「只走某张网卡」。
-            HmTextField(
-                value = config.listeners,
-                onValueChange = { onConfigChange(config.copy(listeners = it)) },
-                label = T("监听地址", "Listeners", langZh),
-                placeholder = "tcp://0.0.0.0:11010, udp://0.0.0.0:11010",
-                colors = colors,
-                hint = T(
-                    "留空由核心自动选择；固定端口填 tcp://0.0.0.0:端口",
-                    "Empty = auto; pin the port with tcp://0.0.0.0:PORT",
-                    langZh
+                Text(
+                    text = "+ " + T("添加端口转发", "Add Port Forward", langZh),
+                    color = colors.accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(glassShape(GlassRadius.sm))
+                        .clickable {
+                            onConfigChange(config.copy(portForwards = pfList + ""))
+                        }
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
                 )
-            )
-        }
+            }
 
+            FormSection(title = T("链路与出口", "Link & Exit", langZh), colors = colors) {
+                HmTextField(
+                    value = config.mtu,
+                    onValueChange = { onConfigChange(config.copy(mtu = it)) },
+                    label = "MTU",
+                    placeholder = T("0=自动", "0=Auto", langZh),
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardType = KeyboardType.Number,
+                    colors = colors,
+                    hint = T("隧道最大包长，0=自动", "Max packet size; 0 = auto", langZh)
+                )
+
+                HmTextField(
+                    value = config.exitNodes,
+                    onValueChange = { onConfigChange(config.copy(exitNodes = it)) },
+                    label = T("出口节点 VIP", "Exit Node VIPs", langZh),
+                    placeholder = "10.0.0.2, 10.0.0.3",
+                    colors = colors,
+                    hint = T("指定走哪些出口节点，留空不限制", "Exit nodes to use; empty = any", langZh)
+                )
+
+                // 监听地址（官方 TOML 顶层 listeners）：留空 = 核心自动选端口监听全部网卡。
+                // 填了之后只监听这里列出的地址，用于「固定端口」或「只走某张网卡」。
+                HmTextField(
+                    value = config.listeners,
+                    onValueChange = { onConfigChange(config.copy(listeners = it)) },
+                    label = T("监听地址", "Listeners", langZh),
+                    placeholder = "tcp://0.0.0.0:11010, udp://0.0.0.0:11010",
+                    colors = colors,
+                    hint = T(
+                        "留空由核心自动选择；固定端口填 tcp://0.0.0.0:端口",
+                        "Empty = auto; pin the port with tcp://0.0.0.0:PORT",
+                        langZh
+                    )
+                )
+            }
+
+        }
         // ══════════ WireGuard 门户（独立卡）══════════
         // 从高级卡里提出来单独成卡：它是一个完整的功能模块（服务端 + 客户端管理 + 运行状态），
         // 埋在高级选项里既不好找，展开后也把高级卡撑得过长。

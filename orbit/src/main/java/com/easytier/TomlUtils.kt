@@ -67,6 +67,7 @@ object TomlUtils {
         j.put("vpnPortalListen", s.vpnPortalListen)
         j.put("vpnPortalPrivateKey", s.vpnPortalPrivateKey)
         j.put("vpnPortalClients", s.vpnPortalClients)
+        j.put("vpnPortalClientList", org.json.JSONArray(s.vpnPortalClientList))
         j.put("aclToml", s.aclToml)
         j.put("dnsServer", s.dnsServer)
         j.put("dnsEnabled", s.dnsEnabled)
@@ -232,6 +233,12 @@ object TomlUtils {
             vpnPortalListen = j.optString("vpnPortalListen").ifEmpty { "0.0.0.0:11013" },
             vpnPortalPrivateKey = j.optString("vpnPortalPrivateKey"),
             vpnPortalClients = j.optString("vpnPortalClients"),
+            vpnPortalClientList = j.optJSONArray("vpnPortalClientList")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it)?.takeIf { v -> v.isNotBlank() } }
+            }?.takeIf { it.isNotEmpty() }
+                // 老配置迁移：把多行文本拆成列表
+                ?: j.optString("vpnPortalClients")
+                    .split("\n").map { it.trim() }.filter { it.isNotEmpty() },
             aclToml = j.optString("aclToml"),
             dnsServer = j.optString("dnsServer"),
             dnsEnabled = j.optBoolean("dnsEnabled", false),
@@ -538,8 +545,14 @@ object TomlUtils {
             if (s.vpnPortalPrivateKey.isNotBlank())
                 sb.append("wireguard_private_key = \"${escapeToml(s.vpnPortalPrivateKey.trim())}\"\n")
 
-            // 每行 `名称, 虚拟IP/前缀`；缺名称或 IP 不像 CIDR 的整行跳过
-            for (line in s.vpnPortalClients.split("\n")) {
+            // 列表优先（新 UI 走这个），回退到旧的多行文本。
+            // 每个客户端必须是 `名称, 虚拟IP/前缀` —— 不带 `/前缀` 会被核心直接拒绝
+            // （core.rs: expected NAME=CIDR, for example alice=10.144.0.5/16），
+            // 前缀长度就是门户的子网掩码。
+            val clientLines = s.vpnPortalClientList.ifEmpty {
+                s.vpnPortalClients.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+            }
+            for (line in clientLines) {
                 val parts = line.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
                 if (parts.size < 2) continue
                 val cname = parts[0]

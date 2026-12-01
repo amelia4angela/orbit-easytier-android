@@ -125,12 +125,21 @@ data class ConfigState(
      */
     val vpnPortalPrivateKey: String = "",
     /**
-     * WireGuard 客户端列表，每行 `名称, 虚拟IP/前缀`，例如：
-     * `my-phone, 10.14.14.10/24`
-     *
-     * 对应官方 `[[vpn_portal_config.clients]]` 的 name / virtual_ip。
+     * 旧的多行客户端文本（每行 `名称, 虚拟IP/前缀`）。仅用于读取老配置，
+     * 新数据走 [vpnPortalClientList]。
      */
     val vpnPortalClients: String = "",
+    /**
+     * WireGuard 客户端列表，每项 `名称, 虚拟IP/前缀`，例如 `my-phone, 10.14.14.10/24`。
+     *
+     * 对应官方 `[[vpn_portal_config.clients]]`（name / virtual_ip / groups）。
+     *
+     * **前缀长度就是门户的子网网段**：官方 2.7.1 已废弃单独的
+     * `vpn_portal_client_network_addr` / `_len`（api_manage.proto 标 deprecated），
+     * 改成把掩码写进每个客户端的 CIDR 里，且不带 `/` 会被核心直接拒绝：
+     * `expected NAME=CIDR, for example alice=10.144.0.5/16`。
+     */
+    val vpnPortalClientList: List<String> = emptyList(),
     /**
      * ACL 访问控制 —— 直接写 TOML 片段，原样嵌入最终配置。
      *

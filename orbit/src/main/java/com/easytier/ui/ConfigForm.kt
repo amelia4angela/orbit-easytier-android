@@ -433,9 +433,9 @@ fun ConfigForm(
         //   2. 高级卡内容过长时，靠下的控件会出现「看得见但点不上」——
         //      WireGuard 门户独立成卡后立刻能点，已经验证了这个判断。
         FormCard(
-            title = T("常用设置", "Common Settings", langZh),
+            title = T("常用选项", "Common Options", langZh),
             colors = colors,
-            defaultExpanded = true
+            defaultExpanded = false
         ) {
             // 把连接套接字绑到物理网卡，避免组网路由冲突
             HmToggle(
@@ -975,30 +975,85 @@ fun ConfigForm(
                             langZh
                         )
                     )
-                    HmTextField(
-                        value = config.vpnPortalPrivateKey,
-                        onValueChange = { onConfigChange(config.copy(vpnPortalPrivateKey = it)) },
-                        label = T("服务端私钥", "Server Private Key", langZh),
-                        placeholder = T("留空自动生成", "Empty = auto-generate", langZh),
-                        colors = colors,
-                        hint = T(
-                            "base64 44 字符；留空由核心生成，之后可从导出配置里取",
-                            "base64, 44 chars; empty = core generates one",
-                            langZh
-                        )
-                    )
-                    HmTextField(
-                        value = config.vpnPortalClients,
-                        onValueChange = { onConfigChange(config.copy(vpnPortalClients = it)) },
-                        label = T("客户端列表", "Clients", langZh),
-                        placeholder = "my-phone, 10.14.14.10/24",
-                        singleLine = false,
-                        colors = colors,
-                        hint = T(
-                            "每行「名称, 虚拟IP/前缀」；客户端在 WireGuard App 里填本机地址",
-                            "One per line: name, VIP-with-prefix",
-                            langZh
-                        )
+                    // 私钥不再给输入框：官方 VpnPortalConfig.wireguard_private_key 是
+                    // Option<String>，不填核心自己生成一对密钥，用户没有手填的必要。
+
+                    // 客户端列表 —— 每行一个客户端：名字 + 虚拟IP/前缀。
+                    // **前缀长度就是门户的子网网段**：官方 2.7.1 已把
+                    // vpn_portal_client_network_addr / _len 标为 deprecated，
+                    // 改成写进客户端 CIDR，且不带 `/` 会被核心直接拒绝
+                    // （core.rs: expected NAME=CIDR, for example alice=10.144.0.5/16）。
+                    // 所以这里不用多行文本框，改成可增删的结构化行。
+                    var cList = config.vpnPortalClientList
+                    if (cList.isEmpty()) cList = listOf("")
+                    cList.forEachIndexed { ci, entry ->
+                        val segs = entry.split(",", "，", limit = 2).map { it.trim() }
+                        val cName = segs.getOrElse(0) { "" }
+                        val cCidr = segs.getOrElse(1) { "" }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HmTextField(
+                                value = cName,
+                                onValueChange = { v ->
+                                    val list = cList.toMutableList()
+                                    list[ci] = "$v, $cCidr"
+                                    onConfigChange(config.copy(vpnPortalClientList = list))
+                                },
+                                label = if (ci == 0) T("客户端名称", "Client Name", langZh) else "",
+                                placeholder = "my-phone",
+                                modifier = Modifier.weight(0.75f),
+                                colors = colors,
+                                hint = if (ci == 0)
+                                    T(
+                                        "客户端名字 + 虚拟IP/前缀；前缀就是门户子网（如 /24）",
+                                        "Name + VIP/prefix; the prefix is the portal subnet",
+                                        langZh
+                                    )
+                                else null
+                            )
+                            HmTextField(
+                                value = cCidr,
+                                onValueChange = { v ->
+                                    val list = cList.toMutableList()
+                                    list[ci] = "$cName, $v"
+                                    onConfigChange(config.copy(vpnPortalClientList = list))
+                                },
+                                label = if (ci == 0) T("虚拟 IP / 前缀", "VIP / Prefix", langZh) else "",
+                                placeholder = "10.14.14.10/24",
+                                modifier = Modifier.weight(1f),
+                                colors = colors,
+                                hint = null
+                            )
+                            if (cList.size > 1) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = T("删除这个客户端", "Delete this client", langZh),
+                                    tint = colors.statusBad,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(glassShape(GlassRadius.sm))
+                                        .clickable {
+                                            val list = cList.toMutableList().also { it.removeAt(ci) }
+                                            onConfigChange(config.copy(vpnPortalClientList = list))
+                                        }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "+ " + T("添加客户端", "Add Client", langZh),
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(glassShape(GlassRadius.sm))
+                            .clickable {
+                                onConfigChange(config.copy(vpnPortalClientList = cList + ""))
+                            }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 4.dp, vertical = 8.dp)
                     )
 
                     // 运行状态：谁在线、从哪连的

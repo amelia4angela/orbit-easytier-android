@@ -88,7 +88,6 @@ fun ConfigForm(
     // 由 ConfigTab 在表单根节点下发（运行中 = false）。表单里所有输入组件都读这个值，
     // 不需要在每个调用点重复传 enabled。
     val editable = LocalConfigEditable.current
-    var advancedExpanded by remember { mutableStateOf(false) }
     var secretVisible by remember { mutableStateOf(false) }
 
     Column(
@@ -96,22 +95,11 @@ fun ConfigForm(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // ── Basic Config ──
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 配置分组卡：乳白玻璃（卡片档 = 18dp 柔和阴影）
-                .orbitGlassCard(
-                    tier = GlassTier.SECONDARY,
-                    intensity = if (glass.isDark) 1.15f else 1.0f,
-                    shadowElevation = 18.dp
-                )
-                .padding(16.dp)
+        FormCard(
+            title = T("基本配置", "Basic Config", langZh),
+            colors = colors,
+            defaultExpanded = true
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SectionLabel(T("基本配置", "Basic Config", langZh), colors)
 
                 HmTextField(
                     value = config.networkName,
@@ -378,7 +366,6 @@ fun ConfigForm(
                     placeholder = T("例如 设备名（内部标识，留空自动）", "e.g. my-device (internal ID, auto if empty)", langZh),
                     colors = colors
                 )
-            }
         }
 
         // ── DNS Config (own card, right after Basic Config) ──
@@ -440,68 +427,93 @@ fun ConfigForm(
         }
 
         // ── Advanced Options ──
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 高级选项卡：与上面两张配置卡同一材质
-                .orbitGlassCard(
-                    tier = GlassTier.SECONDARY,
-                    intensity = if (glass.isDark) 1.15f else 1.0f,
-                    shadowElevation = 18.dp
-                )
+        // ── 常用设置 ────────────────────────────────────────────────────────
+        // 从高级卡里提出来的高频开关。理由有两条：
+        //   1. 这些是装完就要调的，埋在「高级选项」里要展开再滚很久才找得到；
+        //   2. 高级卡内容过长时，靠下的控件会出现「看得见但点不上」——
+        //      WireGuard 门户独立成卡后立刻能点，已经验证了这个判断。
+        FormCard(
+            title = T("常用设置", "Common Settings", langZh),
+            colors = colors,
+            defaultExpanded = true
         ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { advancedExpanded = !advancedExpanded }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (advancedExpanded) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
-                            contentDescription = null,
-                            tint = colors.textTertiary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = T("高级选项", "Advanced Options", langZh),
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+            // 把连接套接字绑到物理网卡，避免组网路由冲突
+            HmToggle(
+                checked = config.bindDevice,
+                onCheckedChange = { onConfigChange(config.copy(bindDevice = it)) },
+                label = T("绑定物理网卡", "Bind Physical NIC", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "把连接套接字绑到物理网卡，避免组网路由冲突",
+                    "Bind sockets to physical NICs to avoid route conflicts",
+                    langZh
+                )
+            )
+            // 立即并发打洞优先直连；连不上时可关掉换回保守策略
+            HmToggle(
+                checked = config.aggressiveP2p,
+                onCheckedChange = { onConfigChange(config.copy(aggressiveP2p = it)) },
+                label = T("激进 P2P", "Aggressive P2P", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "立即并发打洞优先直连，连不上可关",
+                    "Punch immediately for direct links",
+                    langZh
+                )
+            )
+            HmToggle(
+                checked = config.latencyFirst,
+                onCheckedChange = { onConfigChange(config.copy(latencyFirst = it)) },
+                label = T("延迟优先", "Latency First", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("优先选低延迟链路", "Prefer low-latency paths", langZh)
+            )
+            HmToggle(
+                checked = config.multiThread,
+                onCheckedChange = { onConfigChange(config.copy(multiThread = it)) },
+                label = T("多线程", "Multi-Thread", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
+            )
+            HmToggle(
+                checked = config.privateMode,
+                onCheckedChange = { onConfigChange(config.copy(privateMode = it)) },
+                label = T("私密模式", "Private Mode", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
+            )
+        }
 
-                AnimatedVisibility(
-                    visible = advancedExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // No TUN mode — moved here from Basic Config (first item)
-                        HmToggle(
-                            checked = config.noTun,
-                            onCheckedChange = { onConfigChange(config.copy(noTun = it)) },
-                            label = T("无 TUN 模式", "No TUN Mode", langZh),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = colors,
-                            hint = T(
-                                "不建虚拟网卡，仅应用内组网，更省电",
-                                "In-app mesh only, no TUN, saves battery",
-                                langZh
-                            )
-                        )
+        FormCard(
+            title = T("高级选项", "Advanced Options", langZh),
+            colors = colors,
+            defaultExpanded = false
+        ) {
+            HmToggle(
+                checked = config.noTun,
+                onCheckedChange = { onConfigChange(config.copy(noTun = it)) },
+                label = T("无 TUN 模式", "No TUN Mode", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "不建虚拟网卡，仅应用内组网，更省电",
+                    "In-app mesh only, no TUN, saves battery",
+                    langZh
+                )
+            )
+            HmToggle(
+                checked = config.exitNode,
+                onCheckedChange = { onConfigChange(config.copy(exitNode = it)) },
+                label = T("出口节点模式", "Exit Node", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T("本机作为流量出口", "Use this device as exit node", langZh)
+            )
 
                         // Network
                         SectionLabel(T("网络", "Network", langZh), colors)
@@ -515,39 +527,8 @@ fun ConfigForm(
                                 hint = T("隧道内不传 IPv6 流量", "No IPv6 traffic inside the tunnel", langZh)
                             )
                         }
-                        // 官方 2.6.4 里 bind_device 是布尔（把 socket 绑到物理网卡），
-                        // 没有「指定网卡名」的字段 → 这里做成开关。
-                        HmToggle(
-                            checked = config.bindDevice,
-                            onCheckedChange = {
-                                onConfigChange(
-                                    config.copy(bindDevice = it)
-                                )
-                            },
-                            label = T("绑定物理网卡", "Bind Physical NIC", langZh),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = colors,
-                            hint = T(
-                                "把连接套接字绑到物理网卡，避免组网路由冲突",
-                                "Bind sockets to physical NICs to avoid route conflicts",
-                                langZh
-                            )
-                        )
-
                         // P2P
                         SectionLabel(T("点对点 (P2P)", "Peer-to-Peer (P2P)", langZh), colors)
-                        HmToggle(
-                            checked = config.aggressiveP2p,
-                            onCheckedChange = { onConfigChange(config.copy(aggressiveP2p = it)) },
-                            label = T("激进 P2P", "Aggressive P2P", langZh),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = colors,
-                            hint = T(
-                                "立即并发打洞优先直连，连不上可关",
-                                "Punch immediately for direct links",
-                                langZh
-                            )
-                        )
                         Column(
                             // 竖排：横排时每张卡只有半屏宽，hint 文字换行太多、读起来费劲。
                             // 竖排每张占满整行，说明文字一行能放下。
@@ -694,14 +675,6 @@ fun ConfigForm(
                                 langZh
                             )
                         )
-                        HmToggle(
-                            checked = config.exitNode,
-                            onCheckedChange = { onConfigChange(config.copy(exitNode = it)) },
-                            label = T("出口节点模式", "Exit Node", langZh),
-                            colors = colors,
-                            hint = T("本机作为流量出口", "Use this device as exit node", langZh)
-                        )
-
                         HmTextField(
                             value = config.proxyNetworks,
                             onValueChange = { onConfigChange(config.copy(proxyNetworks = it)) },
@@ -827,28 +800,6 @@ fun ConfigForm(
 
                         // Performance
                         SectionLabel(T("性能", "Performance", langZh), colors)
-                        Column(
-                            // 竖排：横排时每张卡只有半屏宽，hint 文字会被压得频繁换行、
-                            // 且两张卡内容长短不一时观感很乱。竖排每张占满整行，说明文字读起来清楚得多。
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HmToggle(
-                                checked = config.latencyFirst,
-                                onCheckedChange = { onConfigChange(config.copy(latencyFirst = it)) },
-                                label = T("延迟优先", "Latency First", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("优先选低延迟链路", "Prefer low-latency paths", langZh)
-                            )
-                            HmToggle(
-                                checked = config.multiThread,
-                                onCheckedChange = { onConfigChange(config.copy(multiThread = it)) },
-                                label = T("多线程", "Multi-Thread", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
-                            )
-                        }
                         HmToggle(
                             checked = config.useSmoltcp,
                             onCheckedChange = { onConfigChange(config.copy(useSmoltcp = it)) },
@@ -871,14 +822,6 @@ fun ConfigForm(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = colors,
                                 hint = T("关闭隧道加密，更快但不安全", "No tunnel encryption (insecure)", langZh)
-                            )
-                            HmToggle(
-                                checked = config.privateMode,
-                                onCheckedChange = { onConfigChange(config.copy(privateMode = it)) },
-                                label = T("私密模式", "Private Mode", langZh),
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = colors,
-                                hint = T("不在公网暴露节点信息", "Hide node info from public", langZh)
                             )
                         }
 
@@ -982,62 +925,8 @@ fun ConfigForm(
                             )
                         )
 
-                        // ── WireGuard 门户 ──
-                        // 开启后本机变成 WireGuard 服务端，不支持 EasyTier 的设备
-                        // （手机原生 WireGuard App、路由器、电脑）连上来即可访问整个虚拟网络。
-                        HmToggle(
-                            checked = config.vpnPortalEnabled,
-                            onCheckedChange = { onConfigChange(config.copy(vpnPortalEnabled = it)) },
-                            label = T("WireGuard 门户", "WireGuard Portal", langZh),
-                            colors = colors,
-                            hint = T(
-                                "让标准 WireGuard 客户端直接接入本网络",
-                                "Let plain WireGuard clients join this network",
-                                langZh
-                            )
-                        )
-                        if (config.vpnPortalEnabled) {
-                            HmTextField(
-                                value = config.vpnPortalListen,
-                                onValueChange = { onConfigChange(config.copy(vpnPortalListen = it)) },
-                                label = T("门户监听地址", "Portal Listen", langZh),
-                                placeholder = "0.0.0.0:11013",
-                                colors = colors,
-                                hint = T(
-                                    "host:port，默认 11013 避开 EasyTier 的 11010-11012",
-                                    "host:port; 11013 avoids EasyTier's 11010-11012",
-                                    langZh
-                                )
-                            )
-                            HmTextField(
-                                value = config.vpnPortalPrivateKey,
-                                onValueChange = { onConfigChange(config.copy(vpnPortalPrivateKey = it)) },
-                                label = T("服务端私钥", "Server Private Key", langZh),
-                                placeholder = T("留空自动生成", "Empty = auto-generate", langZh),
-                                colors = colors,
-                                hint = T(
-                                    "base64 44 字符；留空由核心生成，之后可从导出配置里取",
-                                    "base64, 44 chars; empty = core generates one",
-                                    langZh
-                                )
-                            )
-                            HmTextField(
-                                value = config.vpnPortalClients,
-                                onValueChange = { onConfigChange(config.copy(vpnPortalClients = it)) },
-                                label = T("客户端列表", "Clients", langZh),
-                                placeholder = "my-phone, 10.14.14.10/24",
-                                singleLine = false,
-                                colors = colors,
-                                hint = T(
-                                    "每行「名称, 虚拟IP/前缀」；客户端在 WireGuard App 里填本机地址",
-                                    "One per line: name, VIP-with-prefix",
-                                    langZh
-                                )
-                            )
-
-                            // 运行状态：谁在线、从哪连的
-                            PortalStatusBlock(langZh = langZh, colors = colors)
-                        }
+                        // ── 其他 ── ACL 与 WireGuard 门户独立，归到这一组
+                        SectionLabel(T("其他", "Other", langZh), colors)
 
                         // ── 访问控制（ACL）──
                         // 直接写 TOML 片段。官方单条 Rule 有 15 个字段，做表单不现实。
@@ -1065,8 +954,177 @@ fun ConfigForm(
                         if (config.aclToml.isNotBlank()) {
                             AclStatsBlock(langZh = langZh, colors = colors)
                         }
-                    }
+        }
+
+        // ══════════ WireGuard 门户（独立卡）══════════
+        // 从高级卡里提出来单独成卡：它是一个完整的功能模块（服务端 + 客户端管理 + 运行状态），
+        // 埋在高级选项里既不好找，展开后也把高级卡撑得过长。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .orbitGlassCard(
+                    tier = GlassTier.SECONDARY,
+                    intensity = if (glass.isDark) 1.15f else 1.0f,
+                    shadowElevation = 18.dp
+                )
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionLabel(
+                    T("WireGuard 门户", "WireGuard Portal", langZh),
+                    colors
+                )
+                Text(
+                    text = T(
+                        "开启后本机变成 WireGuard 服务端，手机、路由器、电脑用标准 WireGuard 客户端即可接入本网络，无需安装 EasyTier。",
+                        "Turns this device into a WireGuard server — plain WireGuard clients (phones, routers, PCs) can join this network without installing EasyTier.",
+                        langZh
+                    ),
+                    color = colors.textTertiary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+
+                HmToggle(
+                    checked = config.vpnPortalEnabled,
+                    onCheckedChange = { onConfigChange(config.copy(vpnPortalEnabled = it)) },
+                    label = T("启用门户", "Enable Portal", langZh),
+                    colors = colors,
+                    hint = T("关闭时下方配置项隐藏", "Hidden while disabled", langZh)
+                )
+
+                if (config.vpnPortalEnabled) {
+                    HmTextField(
+                        value = config.vpnPortalListen,
+                        onValueChange = { onConfigChange(config.copy(vpnPortalListen = it)) },
+                        label = T("门户监听地址", "Portal Listen", langZh),
+                        placeholder = "0.0.0.0:11013",
+                        colors = colors,
+                        hint = T(
+                            "host:port，默认 11013 避开 EasyTier 的 11010-11012",
+                            "host:port; 11013 avoids EasyTier's 11010-11012",
+                            langZh
+                        )
+                    )
+                    HmTextField(
+                        value = config.vpnPortalPrivateKey,
+                        onValueChange = { onConfigChange(config.copy(vpnPortalPrivateKey = it)) },
+                        label = T("服务端私钥", "Server Private Key", langZh),
+                        placeholder = T("留空自动生成", "Empty = auto-generate", langZh),
+                        colors = colors,
+                        hint = T(
+                            "base64 44 字符；留空由核心生成，之后可从导出配置里取",
+                            "base64, 44 chars; empty = core generates one",
+                            langZh
+                        )
+                    )
+                    HmTextField(
+                        value = config.vpnPortalClients,
+                        onValueChange = { onConfigChange(config.copy(vpnPortalClients = it)) },
+                        label = T("客户端列表", "Clients", langZh),
+                        placeholder = "my-phone, 10.14.14.10/24",
+                        singleLine = false,
+                        colors = colors,
+                        hint = T(
+                            "每行「名称, 虚拟IP/前缀」；客户端在 WireGuard App 里填本机地址",
+                            "One per line: name, VIP-with-prefix",
+                            langZh
+                        )
+                    )
+
+                    // 运行状态：谁在线、从哪连的
+                    PortalStatusBlock(langZh = langZh, colors = colors)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 配置页统一的分组卡：玻璃背景 + 可折叠标题行 + 内容区。
+ *
+ * **为什么要抽这个组件**：原来三张卡（基本配置 / DNS / 高级）各写一遍 Box+Column，
+ * 高级卡还自己维护一套 `expanded` 状态和折叠箭头。而「高级选项」内容越来越长
+ * （8 个分组、30+ 控件），按 Compose 的实测表现：**单个可滚动容器里元素过多时，
+ * 靠下的控件会出现「看得见但点不上」**（触摸命中区域与最终布局不同步）。
+ * 把内容拆进多张短卡是这个问题的正解 —— WireGuard 门户抽出成独立卡后立刻就能点，
+ * 已经验证过。
+ *
+ * @param collapsible 是否可折叠。false 时始终展开、标题行不响应点击。
+ * @param defaultExpanded 初次组合时的展开状态（仅 collapsible=true 有意义）。
+ * @param subtitle 标题右侧的补充说明（例如「已启用门户」）。
+ */
+@Composable
+private fun FormCard(
+    title: String,
+    colors: AppColors,
+    collapsible: Boolean = true,
+    defaultExpanded: Boolean = true,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by remember { mutableStateOf(defaultExpanded) }
+    val glass = glassColors()
+    val showContent = !collapsible || expanded
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .orbitGlassCard(
+                tier = GlassTier.SECONDARY,
+                intensity = if (glass.isDark) 1.15f else 1.0f,
+                shadowElevation = 18.dp
+            )
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (collapsible) Modifier.clickable { expanded = !expanded }
+                        else Modifier
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (collapsible) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Outlined.ExpandLess
+                                          else Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = title,
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        color = colors.textTertiary,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (showContent) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
+                )
             }
         }
     }
@@ -1195,8 +1253,11 @@ internal fun HmTextField(
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 singleLine = singleLine,
-                // 多行时必须显式放开 maxLines，否则 BasicTextField 仍按单行裁剪
-                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                // 多行：给 minLines/maxLines 明确上下界。
+                // **不要用 Int.MAX_VALUE** —— 不设上限时 BasicTextField 在滚动容器里
+                // 可能测出异常高度，把后面的同级内容挤出可交互区域（表现为「下面的控件点不上」）。
+                minLines = if (singleLine) 1 else 3,
+                maxLines = if (singleLine) 1 else 8,
                 modifier = Modifier.fillMaxWidth()
             )
         }

@@ -391,7 +391,10 @@ internal fun ConfigTab(
             )
         }
 
-        Spacer(Modifier.height(8.dp))
+        // 底部留白：让最后几个控件能滚到悬浮导航栏**上方**，否则滚到极限时
+        // 它们仍压在导航栏胶囊下面（y≈2027-2247 @1080x2340），看起来「点不动」。
+        // 64dp 是实测够用且不会让页面尾部空太多的值。
+        Spacer(Modifier.height(64.dp))
             }   // 滚动区 Column 结束
         }       // 冻结区 + 滚动区 外层 Column 结束
     }

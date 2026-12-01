@@ -380,18 +380,41 @@ object TomlUtils {
     }
 
     /**
-     * 官方 `[flags] data_compress_algo` 是 CompressionAlgoPb 枚举的整数值
-     * （proto: Invalid=0, None=1, Zstd=2）。写成 `"zstd"` 字符串会让核心
-     * `serde_json::from_value(..).unwrap()` panic，所以这里必须给整数。
+     * 压缩算法 → 官方 `[flags] data_compress_algo` 的枚举值。
+     *
+     * ## 枚举定义（`easytier-proto/proto/common.proto`）
+     * ```
+     * enum CompressionAlgoPb {
+     *   Invalid = 0;   // 占位，不可配置
+     *   None    = 1;   // 不压缩（核心默认值）
+     *   Zstd    = 2;
+     *   Lzo     = 3;   // 2.7.x 新增
+     * }
+     * ```
+     *
+     * ## 为什么写整数
+     * TOML 里写整数和写字符串（`"Zstd"`）核心**都能解析**（实测 2.7.1 均通过，
+     * dump 时核心自己统一输出成 `data_compress_algo = "Zstd"` 的字符串形式）。
+     * 但 RPC / Web 那条 **JSON** 路径上 `data_compress_algo` 必须是整数 ——
+     * 写 `"zstd"` 会让 `serde_json::from_value(..).unwrap()` panic。
+     * 所以这里统一走整数，两条路径都安全。
+     *
+     * ## 两种算法
+     * - **Zstd**：压缩率高，CPU 开销略大。链路带宽紧张（移动网络 / 跨省）优先。
+     * - **Lzo**：压缩/解压更快，压缩率略低。低端设备或 CPU 受限时更合适。
+     *
+     * Lzo 由 feature `lzo` 门控（`easytier-core/Cargo.toml: lzo = ["dep:lzokay-native"]`），
+     * 而 `lzo` 在 `easytier` crate 的 **default features** 列表里 → 我们编进 APK 的
+     * `.so` 已包含该实现（`strings libeasytier_android_jni.so | grep lzokay` 有命中）。
+     * 若将来用 `--no-default-features` 构建，选项要同步去掉，否则用户选了不生效。
+     *
+     * @return null = 不写这个 flag，让核心用默认的 None
      */
     private fun compressionFlag(v: String): Int? = when (v.trim().lowercase()) {
         "zstd" -> 2
-        // Lzo 是 2.7.1 新增的（proto CompressionAlgoPb.Lzo=3，实现在
-        // easytier-core/src/packet/compressor/lzo.rs，由 feature `lzo` 门控，
-        // 而 `lzo` 在 easytier crate 的 default features 里 → 我们的 .so 已包含）。
-        // 压缩/解压比 zstd 快、压缩率略低。
         "lzo" -> 3
-        else -> null            // ""/none/未识别 → 不写，用核心默认（None）
+        // "" / "none" / 无法识别 → 不写，用核心默认（None = 1）
+        else -> null
     }
 
     /** 有效 peer 列表：结构化节点优先，否则回退 server/port + extraServers。空 uri 不输出。 */
@@ -481,9 +504,13 @@ object TomlUtils {
         // ── 顶层标量 ──
         sb.append("instance_name = \"${escapeToml(s.instanceName.ifEmpty { "default" })}\"\n")
         if (s.hostname.isNotBlank()) sb.append("hostname = \"${escapeToml(s.hostname.trim())}\"\n")
-        if (s.ipAddress.isNotBlank()) {
+        // 防御性剥离：jsonToConfigState 已经在读入时把 /前缀 拆到 ipPrefix 了，
+        // 但分享配置 / 手改文件 / 第三方工具写入都可能把 "10.0.0.2/24" 留在 ip 里。
+        // 不剥就会拼成 "10.0.0.2/24/24"，核心解析直接失败（表现为「启动不了」）。
+        val ipOnly = s.ipAddress.substringBefore('/').trim()
+        if (ipOnly.isNotBlank()) {
             val prefix = s.ipPrefix.ifBlank { "24" }
-            sb.append("ipv4 = \"${escapeToml(s.ipAddress.trim())}/$prefix\"\n")
+            sb.append("ipv4 = \"${escapeToml(ipOnly)}/$prefix\"\n")
         }
         if (s.dhcp) sb.append("dhcp = true\n")
         socks5ProxyUrl(s.socks5)?.let { sb.append("socks5_proxy = \"${escapeToml(it)}\"\n") }
@@ -547,10 +574,18 @@ object TomlUtils {
 
         // ── [vpn_portal_config] ── WireGuard 门户：让标准 WireGuard 客户端接入本网络
         //    只在启用且至少有监听地址时才输出，避免空表让核心以为要启动门户
-        if (s.vpnPortalEnabled && s.vpnPortalListen.contains(":")) {
+        // 校验必须是完整的 IP:PORT —— 核心侧 wireguard_listen 类型是 SocketAddr，
+        // 只判「有没有冒号」会放过 "0.0.0.0"（缺端口 / 或 "abc:def"）这种输入，
+        // 写进去核心解析就失败，整个实例起不来。
+        val portalListen = s.vpnPortalListen.trim()
+        val portalPort = portalListen.substringAfterLast(':', "").toIntOrNull()
+        val portalListenOk = portalListen.contains(":") &&
+            portalPort != null && portalPort in 1..65535 &&
+            portalListen.substringBeforeLast(':').isNotBlank()
+        if (s.vpnPortalEnabled && portalListenOk) {
             sb.append("\n[vpn_portal_config]\n")
             sb.append("enabled = true\n")
-            sb.append("wireguard_listen = \"${escapeToml(s.vpnPortalListen.trim())}\"\n")
+            sb.append("wireguard_listen = \"${escapeToml(portalListen)}\"\n")
             if (s.vpnPortalPrivateKey.isNotBlank())
                 sb.append("wireguard_private_key = \"${escapeToml(s.vpnPortalPrivateKey.trim())}\"\n")
 
@@ -566,7 +601,14 @@ object TomlUtils {
                 if (parts.size < 2) continue
                 val cname = parts[0]
                 val vip = parts[1]
+                // 校验必须严：UI 允许「只填名字没填 IP」的中间态（存成 "name, /24"），
+                // 光判 contains("/") 会放它过去，写出 virtual_ip = "/24" 让核心解析失败
+                // （core.rs 要求 NAME=CIDR，且 CIDR 主体不能为空）。
+                val ipPart = vip.substringBefore('/').trim()
+                val pfxPart = vip.substringAfter('/', "").trim().toIntOrNull()
+                if (ipPart.isEmpty()) continue
                 if (!vip.contains("/")) continue
+                if (pfxPart == null || pfxPart !in 0..32) continue
                 sb.append("\n[[vpn_portal_config.clients]]\n")
                 sb.append("name = \"${escapeToml(cname)}\"\n")
                 sb.append("virtual_ip = \"${escapeToml(vip)}\"\n")

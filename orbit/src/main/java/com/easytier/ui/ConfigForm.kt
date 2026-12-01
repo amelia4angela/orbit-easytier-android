@@ -803,12 +803,20 @@ fun ConfigForm(
                             HmDropdownOption(
                                 label = "zstd",
                                 value = "zstd",
-                                hint = T("压缩率高，CPU 开销稍大", "High ratio, a bit more CPU", langZh)
+                                hint = T(
+                                    "压缩率高，CPU 开销略大；带宽紧张时优先",
+                                    "High ratio, more CPU; best when bandwidth is tight",
+                                    langZh
+                                )
                             ),
                             HmDropdownOption(
                                 label = "lzo",
                                 value = "lzo",
-                                hint = T("压缩/解压更快，压缩率略低", "Faster, slightly lower ratio", langZh)
+                                hint = T(
+                                    "压缩/解压更快，压缩率略低；低端设备更适合",
+                                    "Faster, lower ratio; better on low-end devices",
+                                    langZh
+                                )
                             )
                         )
                         HmDropdownField(
@@ -824,8 +832,8 @@ fun ConfigForm(
                             colors = colors,
                             fallbackValue = config.compression.trim(),
                             hint = T(
-                                "留空不压缩；zstd 压缩率高，lzo 更快",
-                                "Empty = off; zstd = high ratio, lzo = faster",
+                                "留空不压缩。zstd 压得更小但更吃 CPU，lzo 更快但压缩率略低；只在链路带宽紧张时才值得开。",
+                                "Empty = off. zstd compresses smaller but costs more CPU; lzo is faster with a lower ratio — worth it only on tight links.",
                                 langZh
                             )
                         )
@@ -1063,8 +1071,14 @@ fun ConfigForm(
                         // 每次编辑都重拼整条 entry，三栏任改其一都不会丢另外两个值
                         fun put(n: String, ip: String, pfx: String) {
                             val list = cList.toMutableList()
-                            list[ci] = if (n.isBlank() && ip.isBlank()) ""
-                                       else "$n, $ip/${pfx.ifBlank { "24" }}"
+                            // IP 为空时保留「名字」这个中间态（用户可能先打名字再打 IP），
+                            // 但写成 "name, /24" 这种半截值 —— buildToml 那边会校验并跳过，
+                            // 不会把非法 virtual_ip 写进配置。
+                            list[ci] = when {
+                                n.isBlank() && ip.isBlank() -> ""
+                                ip.isBlank() -> "$n, /${pfx.ifBlank { "24" }}"
+                                else -> "$n, $ip/${pfx.ifBlank { "24" }}"
+                            }
                             onConfigChange(config.copy(vpnPortalClientList = list))
                         }
 
@@ -1397,7 +1411,7 @@ private fun NodeActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+                tint = if (enabled) tint else tint.copy(alpha = 0.55f),
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -1431,8 +1445,10 @@ internal fun HmTextField(
         label = "borderColor"
     )
     val bgColor = ComposeColor.Transparent
-    val textColor = if (enabled) colors.textPrimary else colors.textTertiary.copy(alpha = 0.7f)
-    val hintColor = if (enabled) colors.textTertiary else colors.textTertiary.copy(alpha = 0.6f)
+    // 不在文字上再叠 alpha：卡片本身就是半透明玻璃，再乘一层等于「透明叠透明」，
+    // 浅色模式下几乎读不出来。禁用态靠颜色本身（primary→tertiary）区分就够了。
+    val textColor = if (enabled) colors.textPrimary else colors.textTertiary
+    val hintColor = colors.textTertiary
 
     Column(modifier = modifier) {
         if (label.isNotEmpty()) {
@@ -1464,7 +1480,8 @@ internal fun HmTextField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    color = colors.textTertiary.copy(alpha = if (enabled) 0.5f else 0.35f),
+                    // placeholder 用 tertiary 原色（不再压到 50%/35%），否则浅色下看不见
+                    color = colors.textTertiary,
                     fontSize = 14.sp,
                     // 必须限单行：placeholder 一换行 Box 就变高，并排的框立刻错位
                     maxLines = 1,
@@ -1592,13 +1609,13 @@ fun HmToggle(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 label,
-                color = if (enabled) colors.textSecondary else colors.textTertiary.copy(alpha = 0.7f),
+                color = if (enabled) colors.textSecondary else colors.textTertiary,
                 fontSize = 13.sp
             )
             if (hint != null) {
                 Text(
                     text = hint,
-                    color = if (enabled) colors.textTertiary else colors.textTertiary.copy(alpha = 0.55f),
+                    color = colors.textTertiary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 2.dp)

@@ -19,9 +19,13 @@ val LightSurface = Color(0xFFFFFFFF)           // White
 val LightSurfaceDim = Color(0xFFF8F8F8)        // Near-white for secondary cards
 val LightCardBorder = Color(0x1A4285F4)        // Subtle Android-blue border
 
-val LightTextPrimary = Color(0xFF1C1B1F)       // Near-black
-val LightTextSecondary = Color(0xFF6B6B70)     // Muted grey
-val LightTextTertiary = Color(0xFF9E9EA3)      // Light muted
+// 对比度实测定过：卡片本身是半透明玻璃（白卡 + 壁纸透出），文字如果太浅或再叠 alpha
+// 就是「透明上再加透明」，浅色模式下几乎读不出来。
+// 白底上的对比度：#121216 ≈ 18:1 / #44444A ≈ 9.5:1 / #5C5C63 ≈ 6.5:1，全部高于 WCAG AA 的 4.5:1。
+// 改造前 tertiary 是 #9E9EA3（2.8:1），不达标，是「看不清」的主要原因。
+val LightTextPrimary = Color(0xFF121216)       // 近黑
+val LightTextSecondary = Color(0xFF44444A)     // 深灰（原 #6B6B70 偏淡）
+val LightTextTertiary = Color(0xFF5C5C63)      // 中深灰（原 #9E9EA3 太浅）
 
 // ── Light Accent (Android / Google blue) ──
 val LightAccentStart = Color(0xFF4285F4)       // Google Blue 500
@@ -46,9 +50,11 @@ val DarkGlassStrong = Color(0xFF2C2C2C)        // Stronger card
 val DarkGlassBorder = Color(0x26FFFFFF)        // 15% white border
 val DarkNavBar = Color(0xFF1E1E1E)             // Bottom nav bg
 
-val DarkTextPrimary = Color(0xE6FFFFFF)        // 90% white
-val DarkTextSecondary = Color(0x8CFFFFFF)      // 55% white
-val DarkTextTertiary = Color(0x59FFFFFF)       // 35% white
+// 同上：深色卡片是压暗的玻璃，文字不透明度太低会糊成一片。
+// 35% 白在深底上基本只能看出「有字」，提到 62% 才可读。
+val DarkTextPrimary = Color(0xF2FFFFFF)        // 95% white
+val DarkTextSecondary = Color(0xC4FFFFFF)      // 77% white（原 55%）
+val DarkTextTertiary = Color(0x9EFFFFFF)       // 62% white（原 35%）
 
 val DarkAccent = Color(0xFF4285F4)             // Google Blue 500
 val DarkAccentDark = Color(0xFF1967D2)         // Google Blue 700

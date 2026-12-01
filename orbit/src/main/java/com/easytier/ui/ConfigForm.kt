@@ -352,6 +352,14 @@ fun ConfigForm(
                         enabled = !config.dhcp && editable,
                         hint = null
                     )
+                    Text(
+                        text = "/",
+                        color = colors.textTertiary,
+                        fontSize = 15.sp,
+                        // 和输入框本体垂直居中对齐：框上方还有 11sp 的 label 占位，
+                        // 直接 CenterVertically 会偏上，所以往下压 9dp
+                        modifier = Modifier.padding(top = 9.dp)
+                    )
                     HmTextField(
                         value = config.ipPrefix.ifBlank { "24" },
                         onValueChange = { v ->
@@ -360,9 +368,12 @@ fun ConfigForm(
                                 config.copy(ipPrefix = v.filter { it.isDigit() }.take(2))
                             )
                         },
-                        label = T("前缀", "Prefix", langZh),
+                        // label 传一个空格而不是空串：HmTextField 内部是
+                        // `if (label.isNotEmpty()) Text(label)`，空串会让 label 区整个消失，
+                        // 这个框就比旁边那个矮 11sp+3dp。空格能占住高度、又看不见。
+                        label = " ",
                         placeholder = "24",
-                        modifier = Modifier.width(74.dp),
+                        modifier = Modifier.width(64.dp),
                         keyboardType = KeyboardType.Number,
                         colors = colors,
                         enabled = !config.dhcp && editable,
@@ -1015,45 +1026,71 @@ fun ConfigForm(
                     // 改成写进客户端 CIDR，且不带 `/` 会被核心直接拒绝
                     // （core.rs: expected NAME=CIDR, for example alice=10.144.0.5/16）。
                     // 所以这里不用多行文本框，改成可增删的结构化行。
+                    Text(
+                        text = T(
+                            "名称 / 虚拟 IP / 前缀 —— 前缀就是门户的子网掩码（如 24），不填核心会拒绝该客户端",
+                            "Name / VIP / prefix — the prefix is the portal subnet (e.g. 24); the core rejects clients without it",
+                            langZh
+                        ),
+                        color = colors.textTertiary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                     var cList = config.vpnPortalClientList
                     if (cList.isEmpty()) cList = listOf("")
                     cList.forEachIndexed { ci, entry ->
                         val segs = entry.split(",", "，", limit = 2).map { it.trim() }
                         val cName = segs.getOrElse(0) { "" }
-                        val cCidr = segs.getOrElse(1) { "" }
+                        val cCidrFull = segs.getOrElse(1) { "" }
+                        val cIp = cCidrFull.substringBefore('/').trim()
+                        val cPfx = cCidrFull.substringAfter('/', "").trim().ifBlank { "24" }
+
+                        // 每次编辑都重拼整条 entry，三栏任改其一都不会丢另外两个值
+                        fun put(n: String, ip: String, pfx: String) {
+                            val list = cList.toMutableList()
+                            list[ci] = if (n.isBlank() && ip.isBlank()) ""
+                                       else "$n, $ip/${pfx.ifBlank { "24" }}"
+                            onConfigChange(config.copy(vpnPortalClientList = list))
+                        }
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             HmTextField(
                                 value = cName,
-                                onValueChange = { v ->
-                                    val list = cList.toMutableList()
-                                    list[ci] = "$v, $cCidr"
-                                    onConfigChange(config.copy(vpnPortalClientList = list))
-                                },
-                                label = if (ci == 0) T("客户端名称", "Client Name", langZh) else "",
-                                placeholder = "my-phone",
-                                modifier = Modifier.weight(0.75f),
+                                onValueChange = { put(it, cIp, cPfx) },
+                                // 全部用空格 label 占位：HmTextField 是
+                                // `if (label.isNotEmpty()) Text(label)`，
+                                // 空串会让 label 区消失、这一行的框比别行矮一截，行与行就错位了
+                                label = " ",
+                                placeholder = T("名称", "Name", langZh),
+                                modifier = Modifier.weight(0.85f),
                                 colors = colors,
-                                hint = if (ci == 0)
-                                    T(
-                                        "客户端名字 + 虚拟IP/前缀；前缀就是门户子网（如 /24）",
-                                        "Name + VIP/prefix; the prefix is the portal subnet",
-                                        langZh
-                                    )
-                                else null
+                                hint = null
                             )
                             HmTextField(
-                                value = cCidr,
-                                onValueChange = { v ->
-                                    val list = cList.toMutableList()
-                                    list[ci] = "$cName, $v"
-                                    onConfigChange(config.copy(vpnPortalClientList = list))
-                                },
-                                label = if (ci == 0) T("虚拟 IP / 前缀", "VIP / Prefix", langZh) else "",
-                                placeholder = "10.14.14.10/24",
-                                modifier = Modifier.weight(1f),
+                                value = cIp,
+                                onValueChange = { put(cName, it, cPfx) },
+                                label = " ",
+                                placeholder = "10.14.14.10",
+                                modifier = Modifier.weight(1.1f),
+                                colors = colors,
+                                hint = null
+                            )
+                            Text(
+                                text = "/",
+                                color = colors.textTertiary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(top = 9.dp)
+                            )
+                            HmTextField(
+                                value = cPfx,
+                                onValueChange = { put(cName, cIp, it.filter { ch -> ch.isDigit() }.take(2)) },
+                                label = " ",
+                                placeholder = "24",
+                                modifier = Modifier.width(52.dp),
+                                keyboardType = KeyboardType.Number,
                                 colors = colors,
                                 hint = null
                             )
@@ -1063,6 +1100,9 @@ fun ConfigForm(
                                     contentDescription = T("删除这个客户端", "Delete this client", langZh),
                                     tint = colors.statusBad,
                                     modifier = Modifier
+                                        // 和上面那个 "/" 一样下压 9dp：Row 是 CenterVertically，
+                                        // 而每个框上方有 11sp 的 label 占位，不压的话图标会偏上
+                                        .padding(top = 9.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
                                         .clickable {

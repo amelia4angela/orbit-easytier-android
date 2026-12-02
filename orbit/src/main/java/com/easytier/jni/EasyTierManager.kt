@@ -524,11 +524,9 @@ class EasyTierManager private constructor(
                         PortalClient(
                             name = c.optStrAny("name"),
                             virtualIp = c.optStrAny("virtual_ip", "virtualIp"),
-                            state = when (c.optInt("state", 0)) {
-                                1 -> "offline"; 2 -> "connecting"
-                                3 -> "online";  4 -> "error"
-                                else -> c.optStrAny("state").ifEmpty { "unknown" }
-                            },
+                            // 枚举是字符串（VPN_PORTAL_CLIENT_STATE_*），按 optInt 读会恒 0，
+                            // 之前在线数因此永远是 0
+                            state = parsePortalClientState(c),
                             endpoint = c.optStrAny("endpoint"),
                             error = c.optStrAny("error"),
                             clientConfig = c.optStrAny("client_config", "clientConfig")
@@ -581,9 +579,8 @@ class EasyTierManager private constructor(
                     rules.add(
                         AclRuleHit(
                             name = rule?.optStrAny("name").orEmpty().ifEmpty { "#${i + 1}" },
-                            action = when (rule?.optInt("action", 0) ?: 0) {
-                                1 -> "Allow"; 2 -> "Drop"; else -> "Noop"
-                            },
+                            // 同上：Action 枚举序列化成 "Allow"/"Drop" 字符串
+                            action = parseAclAction(rule),
                             // uint64 在 protobuf JSON 里是字符串
                             packets = stat?.optLongAny("packet_count", "packetCount") ?: 0L,
                             bytes = stat?.optLongAny("byte_count", "byteCount") ?: 0L
@@ -687,6 +684,66 @@ class EasyTierManager private constructor(
         } catch (e: Exception) {
             AppLogger.w(TAG, "fetchConfigToml parse failed: ${e.message}")
             null
+        }
+    }
+
+    // ═══════════════════════════════════════════════
+    //  proto 枚举字段解析
+    // ═══════════════════════════════════════════════
+    //
+    // pbjson 把 proto 枚举序列化成**字符串**，不是整数：
+    //   NatType            → "PortRestricted" / "Symmetric" …
+    //   Action             → "Noop" / "Allow" / "Drop"
+    //   VpnPortalClientState → "VPN_PORTAL_CLIENT_STATE_ONLINE" …（proto 里的常量全名）
+    //
+    // 早先这些地方都按 optInt 读，只会拿到默认 0：NAT 恒 Unknown、ACL 统计恒 Noop、
+    // 门户状态显示成一长串常量名且在线数恒 0。以下 helper 统一处理两种形态。
+
+    /** 取字符串形态的枚举值（当前核心的格式）。 */
+    private fun JSONObject.enumText(key: String): String? =
+        (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 取整数形态的枚举值（兜底：万一关掉 preserve_proto_field_names / 老格式）。 */
+    private fun JSONObject.enumNumber(key: String): Int? =
+        (opt(key) as? Number)?.toInt()
+
+    /**
+     * 门户客户端状态 → 内部小写标识（online / offline / connecting / error）。
+     *
+     * 枚举常量名是 `VPN_PORTAL_CLIENT_STATE_ONLINE` 这种全名，按后缀匹配更稳，
+     * 也兼容将来改名。内部统一用小写，[PortalInfo.onlineCount] 依赖这个值。
+     */
+    private fun parsePortalClientState(c: JSONObject): String {
+        c.enumText("state")?.let { raw ->
+            val upper = raw.uppercase()
+            return when {
+                upper.endsWith("_ONLINE") -> "online"
+                upper.endsWith("_OFFLINE") -> "offline"
+                upper.endsWith("_CONNECTING") -> "connecting"
+                upper.endsWith("_ERROR") -> "error"
+                upper.endsWith("_UNSPECIFIED") -> "unknown"
+                else -> raw.lowercase()
+            }
+        }
+        return when (c.enumNumber("state")) {
+            1 -> "offline"; 2 -> "connecting"; 3 -> "online"; 4 -> "error"
+            else -> "unknown"
+        }
+    }
+
+    /** ACL 规则动作 → "Allow" / "Drop" / "Noop"。 */
+    private fun parseAclAction(rule: JSONObject?): String {
+        if (rule == null) return "Noop"
+        rule.enumText("action")?.let { raw ->
+            return when (raw.lowercase()) {
+                "allow" -> "Allow"
+                "drop" -> "Drop"
+                "noop" -> "Noop"
+                else -> raw
+            }
+        }
+        return when (rule.enumNumber("action")) {
+            1 -> "Allow"; 2 -> "Drop"; else -> "Noop"
         }
     }
 

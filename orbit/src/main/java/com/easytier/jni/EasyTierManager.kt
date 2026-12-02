@@ -493,15 +493,25 @@ class EasyTierManager private constructor(
                 AppLogger.w(TAG, "requestPortalInfo: JNI callJsonRpc returned null (inst=$inst, req=$req)")
                 return null
             }
-            AppLogger.d(TAG, "requestPortalInfo raw(${resp.length}B): ${resp.take(600)}")
+            // 不要把响应体打进日志 —— VpnPortalClientInfo.client_config (field 8)
+            // 是完整的 WireGuard 客户端配置，含客户端私钥。日志页会被截图外传，
+            // 只记录结构摘要（字段名 + 客户端数量），足够定位问题又不泄露密钥。
             val root = JSONObject(resp)
+            AppLogger.d(
+                TAG,
+                "requestPortalInfo ok(${resp.length}B): keys=${root.keys().asSequence().toList()} " +
+                    "clients=${root.optJSONObject("vpn_portal_info")
+                        ?.optJSONArray("clients")?.length() ?: root.optJSONObject("vpnPortalInfo")
+                        ?.optJSONArray("clients")?.length()}"
+            )
             val info = root.optJSONObject("vpn_portal_info")
                 ?: root.optJSONObject("vpnPortalInfo")
             if (info == null) {
                 AppLogger.w(
                     TAG,
                     "requestPortalInfo: response has no vpn_portal_info / vpnPortalInfo; keys=" +
-                        root.keys().asSequence().toList() + " raw=${resp.take(300)}"
+                        root.keys().asSequence().toList() +
+                        " form=${resp.take(120).replace(Regex("[A-Za-z0-9+/=]{40,}"), "<redacted>")}"
                 )
                 return null
             }
@@ -553,8 +563,8 @@ class EasyTierManager private constructor(
                 AppLogger.w(TAG, "requestAclStats: JNI callJsonRpc returned null (inst=$inst)")
                 return null
             }
-            AppLogger.d(TAG, "requestAclStats raw(${resp.length}B): ${resp.take(400)}")
             val root = JSONObject(resp)
+            AppLogger.d(TAG, "requestAclStats ok(${resp.length}B): keys=${root.keys().asSequence().toList()}")
             val stats = root.optJSONObject("acl_stats")
                 ?: root.optJSONObject("aclStats")
             if (stats == null) {
@@ -613,8 +623,10 @@ class EasyTierManager private constructor(
                     return resp
                 }
                 AppLogger.d(TAG, "RPC $name.$method → null response, trying next")
-            } catch (t: Throwable) {
-                AppLogger.d(TAG, "RPC $name.$method failed: ${t.message}, trying next")
+            } catch (e: Exception) {
+                // 只捕 Exception：JNI 失败抛的是 RuntimeException。
+                // Error（OOM / StackOverflow）应当传播，不该被这里的重试逻辑吞掉。
+                AppLogger.d(TAG, "RPC $name.$method failed: ${e.message}, trying next")
             }
         }
         AppLogger.w(TAG, "RPC $baseService.$method failed on both name forms")

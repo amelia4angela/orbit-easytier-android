@@ -1335,6 +1335,7 @@ fun ConfigForm(
                     PortalStatusBlock(
                         info = portalInfo,
                         loaded = portalLoaded,
+                        instanceRunning = EasyTierManager.getInstance().isRunningInternal,
                         onReload = { portalReload++ },
                         langZh = langZh,
                         colors = colors
@@ -1825,6 +1826,7 @@ fun HmToggle(
 private fun PortalStatusBlock(
     info: PortalInfo?,
     loaded: Boolean,
+    instanceRunning: Boolean,
     onReload: () -> Unit,
     langZh: Boolean,
     colors: AppColors
@@ -1840,16 +1842,22 @@ private fun PortalStatusBlock(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (!loaded) {
-                    T("读取门户状态…", "Reading portal status…", langZh)
-                } else if (info == null) {
-                    T(
-                        "门户状态不可用（实例未运行）—— 启动后才能看到在线情况和导出客户端配置",
-                        "Portal status unavailable (instance not running) — start it to see clients and export configs",
+                text = when {
+                    !loaded -> T("读取门户状态…", "Reading portal status…", langZh)
+                    info != null ->
+                        T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
+                    // 实例没跑：这时候 RPC 失败是预期行为
+                    !instanceRunning -> T(
+                        "实例未运行 —— 启动后可查看在线情况和导出客户端配置",
+                        "Instance not running — start it to see clients and export configs",
                         langZh
                     )
-                } else {
-                    T("在线 $online / 共 ${list.size}", "$online online / ${list.size} total", langZh)
+                    // 实例在跑却读不到：是 RPC 层出错，不能骗用户说「未运行」
+                    else -> T(
+                        "读取失败（实例在运行）—— 点右侧刷新重试，或到日志页查看 RPC 错误",
+                        "Read failed while the instance is running — retry with the reload button, or check the RPC error in Logs",
+                        langZh
+                    )
                 },
                 color = colors.textTertiary,
                 fontSize = 12.sp,

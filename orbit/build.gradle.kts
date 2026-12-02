@@ -118,6 +118,9 @@ dependencies {
     // 纯 JVM 单测（ACL 序列化的 round-trip 校验）。不需要设备，assembleDebug 不会跑，
     // 用 ./gradlew testDebugUnitTest 触发。
     testImplementation("junit:junit:4.13.2")
+    // Android 的 org.json 在 JVM 单测里是抛 "not mocked" 的 stub，
+    // 而 TomlUtils 的 JSON 往返是本次要测的重点 —— 补一份真实实现。
+    testImplementation("org.json:json:20240303")
 
     // Compose BOM — single source of truth for all androidx.compose.* versions.
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")

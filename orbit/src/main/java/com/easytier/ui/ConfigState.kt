@@ -158,13 +158,17 @@ data class ConfigState(
      */
     val vpnPortalClientList: List<String> = emptyList(),
     /**
-     * ACL 访问控制 —— 直接写 TOML 片段，原样嵌入最终配置。
+     * ACL 的 TOML 片段 —— 现在只作为**持久化载体**，不再由用户直接编辑。
      *
-     * 不提供结构化规则编辑器：官方单条 Rule 有 15 个字段（协议/端口/源目 IP/
-     * 限速/状态跟踪/组匹配…），做成表单既做不完也不好用。这里让用户直接粘贴
-     * 官方格式的片段，所有字段都能用。
+     * 真源是下面的 [aclConfig]（结构化模型），保存时由 AclToml.toToml() 生成
+     * 这个字段；加载时由 AclToml.parse() 反向填充 aclConfig。
      *
-     * 格式示例（枚举值用数字，见 UI 里的对照表）：
+     * 保留这个字段而不是直接序列化 aclConfig 进 JSON，原因有二：
+     *  1. 老配置（此版本之前用户手写的 TOML）必须能原样读出来
+     *  2. 万一解析失败，原文要能完整保存在磁盘上 —— 绝不能因为 App 看不懂
+     *     就把用户的规则清空
+     *
+     * 格式（枚举值用数字，这是核心的 serde 要求，不是字符串）：
      * ```
      * [[acl.acl_v1.chains]]
      * name = "protect"
@@ -181,6 +185,21 @@ data class ConfigState(
      * ```
      */
     val aclToml: String = "",
+    /**
+     * ACL 的结构化配置 —— 这是**唯一真源**，UI 直接编辑它。
+     *
+     * 加载时从 [aclToml] 解析得到；保存时序列化回 [aclToml]，
+     * 于是 TomlUtils.buildToml 的嵌入逻辑一行都不用改。
+     */
+    val aclConfig: AclConfig = AclConfig(),
+    /**
+     * [aclToml] 里有内容但解析失败。
+     *
+     * 为 true 时 UI 必须提示用户「检测到无法解析的旧配置」，
+     * 且保存时**原样保留 aclToml**，不允许用具空的结构化配置覆盖掉它。
+     * 这是防止数据丢失的最后一道闸。
+     */
+    val aclParseFailed: Boolean = false,
     /**
      * 静态路由，逗号/换行分隔的 IPv4 CIDR，例如 `192.168.100.0/24, 10.20.0.0/16`。
      *

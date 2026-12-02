@@ -1,5 +1,7 @@
 package com.easytier
 
+import com.easytier.ui.AclConfig
+import com.easytier.ui.AclToml
 import com.easytier.ui.ConfigState
 import com.easytier.ui.PeerNode
 import org.json.JSONObject
@@ -70,7 +72,9 @@ object TomlUtils {
         j.put("vpnPortalPrivateKey", s.vpnPortalPrivateKey)
         j.put("vpnPortalClients", s.vpnPortalClients)
         j.put("vpnPortalClientList", org.json.JSONArray(s.vpnPortalClientList))
-        j.put("aclToml", s.aclToml)
+        // ACL：结构化配置是唯一真源，这里输出序列化结果。
+        // aclParseFailed 时保留原文 —— 不能因为 App 解析不了就丢掉用户的规则。
+        j.put("aclToml", deriveAclToml(s))
         j.put("dnsServer", s.dnsServer)
         j.put("dnsEnabled", s.dnsEnabled)
         j.put("extraServers", org.json.JSONArray(s.extraServers))
@@ -171,6 +175,11 @@ object TomlUtils {
             migrated
         }
 
+        // 老配置迁移：aclToml 是用户手写的 TOML，尝试解析成结构化模型。
+        // 注意 parse() 对空输入返回空配置、对坏输入返回 null，两者要区分开。
+        val rawAclToml = j.optString("aclToml")
+        val parsedAcl = if (rawAclToml.isBlank()) null else AclToml.parse(rawAclToml)
+
         return ConfigState(
             networkName = j.optString("networkName"),
             secret = j.optString("secret"),
@@ -247,7 +256,10 @@ object TomlUtils {
                 // 老配置迁移：把多行文本拆成列表
                 ?: j.optString("vpnPortalClients")
                     .split("\n").map { it.trim() }.filter { it.isNotEmpty() },
-            aclToml = j.optString("aclToml"),
+            // ACL：老配置（用户手写的 TOML）走解析迁移；解析不了就标记失败、保留原文
+            aclToml = rawAclToml,
+            aclConfig = parsedAcl ?: AclConfig(),
+            aclParseFailed = rawAclToml.isNotBlank() && parsedAcl == null,
             dnsServer = j.optString("dnsServer"),
             dnsEnabled = j.optBoolean("dnsEnabled", false),
             extraServers = legacyExtra,
@@ -503,6 +515,20 @@ object TomlUtils {
      * 官方 TOML 就是明文，导出的配置要能被其他节点直接用，脱敏会破坏互操作性。
      * 密钥保护应由「不要随便分享配置文件」这层约定承担，不由序列化层做手脚。
      */
+    /**
+     * 决定最终要落盘的 ACL TOML 片段。
+     *
+     * 三态：
+     *  - 解析失败的旧配置 → 原样返回 [ConfigState.aclToml]，保住用户数据
+     *  - 启用且有链       → AclToml.toToml(aclConfig)
+     *  - 其它（未启用/清空）→ 空串，等于不配置 ACL
+     */
+    internal fun deriveAclToml(s: ConfigState): String = when {
+        s.aclParseFailed -> s.aclToml
+        s.aclConfig.enabled -> AclToml.toToml(s.aclConfig)
+        else -> ""
+    }
+
     fun buildToml(s: ConfigState): String {
         val sb = StringBuilder()
 
@@ -635,9 +661,11 @@ object TomlUtils {
         // ── ACL ── 用户手写的 TOML 片段原样嵌入。
         //    只做最基本的形态检查（必须含 [[acl. 或 [acl.），避免把无关内容塞进来
         //    导致整个配置解析失败。
-        if (s.aclToml.isNotBlank() && s.aclToml.contains("[acl")) {
+        // ACL 片段：优先用结构化配置生成；解析失败的旧配置原样嵌入
+        val aclSection = deriveAclToml(s).trim()
+        if (aclSection.isNotEmpty() && aclSection.contains("[acl")) {
             sb.append("\n")
-            sb.append(s.aclToml.trim())
+            sb.append(aclSection)
             sb.append("\n")
         }
 

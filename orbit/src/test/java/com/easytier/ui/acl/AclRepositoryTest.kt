@@ -182,6 +182,21 @@ class AclRepositoryTest {
         assertEquals("b", chains.getJSONObject(1).getString("name"))
     }
 
+    // ═════════ enabled 语义 ═════════
+
+    @Test
+    fun `disabled config serializes to empty chains so core gets cleared`() {
+        // apply() 在 enabled=false 时会构造 AclConfig(enabled=true) 的空配置。
+        // 这里验证那个空配置确实产出零条链、零个组 —— 即推给核心后规则被清空。
+        val emptied = AclConfig(enabled = true)
+        val root = JSONObject(AclRepository.buildPatchRequest(emptied, "i"))
+        val aclV1 = root.getJSONObject("patch").getJSONObject("acl").getJSONObject("acl")
+            .getJSONObject("acl_v1")
+        assertEquals("停用后推给核心的必须是空链", 0, aclV1.getJSONArray("chains").length())
+        assertEquals(0, aclV1.getJSONObject("group").getJSONArray("declares").length())
+        assertEquals(0, aclV1.getJSONObject("group").getJSONArray("members").length())
+    }
+
     // ═════════ GetConfig 请求 ═════════
 
     @Test

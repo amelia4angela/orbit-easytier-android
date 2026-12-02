@@ -156,7 +156,15 @@ object AclRepository {
         val instance = mgr.currentInstanceNameInternal
         if (instance.isEmpty()) return AclApplyResult.NotRunning
 
-        val payload = buildPatchRequest(acl, instance)
+        // enabled = false 表示「不启用 ACL」，此时必须推一份**空规则**，
+        // 把核心中原本生效的规则清掉。
+        //
+        // 早先这里直接发 aclV1ToJson(acl)，不看 enabled —— 于是用户关掉 ACL 开关再
+        // 点应用，核心里的旧规则照样留着继续过滤流量，UI 显示「已停用」但实际还在拦。
+        // 这是最容易让人以为"规则删了"的坑。
+        val effective = if (acl.enabled) acl else AclConfig(enabled = true)
+
+        val payload = buildPatchRequest(effective, instance)
         val error = mgr.patchAcl(payload)
         return if (error == null) AclApplyResult.Applied else AclApplyResult.Failed(error)
     }

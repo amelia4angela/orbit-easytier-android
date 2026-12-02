@@ -158,8 +158,19 @@ fun AclManagementScreen(
             colors = colors
         )
 
-        if (!acl.enabled) return@Column
-
+        if (!acl.enabled) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = T(
+                    "ACL 已停用 —— 不会写入配置。若实例正在运行，可用下方按钮清除核心中已生效的规则。",
+                    "ACL disabled — nothing will be written. If the instance is running, use the button below to clear rules still active in the core.",
+                    langZh
+                ),
+                color = colors.textTertiary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        } else {
         Spacer(Modifier.height(10.dp))
 
         AclTabRow(
@@ -376,6 +387,8 @@ fun AclManagementScreen(
             }
         }
 
+        }   // end if (acl.enabled)
+
         // ── 应用到运行中的实例（热更新，不需要重启）──
         Spacer(Modifier.height(14.dp))
 
@@ -383,8 +396,9 @@ fun AclManagementScreen(
         HmTextButton(
             text = when {
                 applying -> T("正在应用…", "Applying…", langZh)
-                running -> T("应用到运行中的实例", "Apply to running instance", langZh)
-                else -> T("实例未运行（配置已保存）", "Instance not running (config saved)", langZh)
+                !running -> T("实例未运行（配置已保存）", "Instance not running (config saved)", langZh)
+                !acl.enabled -> T("清除核心中的 ACL", "Clear ACL from core", langZh)
+                else -> T("应用到运行中的实例", "Apply to running instance", langZh)
             },
             colors = colors,
             onClick = {
@@ -406,11 +420,19 @@ fun AclManagementScreen(
         // 结果就地反馈，不弹窗
         applyResult?.let { r ->
             val (text, color) = when (r) {
-                is AclApplyResult.Applied -> T(
-                    "已生效：规则已推送到核心，无需重启。",
-                    "Applied: rules pushed to the core, no restart needed.",
-                    langZh
-                ) to colors.statusGood
+                is AclApplyResult.Applied -> (if (acl.enabled) {
+                    T(
+                        "已生效：规则已推送到核心，无需重启。",
+                        "Applied: rules pushed to the core, no restart needed.",
+                        langZh
+                    )
+                } else {
+                    T(
+                        "已清除：核心中不再有任何 ACL 规则。",
+                        "Cleared: the core no longer has any ACL rules.",
+                        langZh
+                    )
+                }) to colors.statusGood
                 is AclApplyResult.NotRunning -> T(
                     "实例未运行，配置已保存到本地，下次启动生效。",
                     "Instance not running. Config saved locally and will apply on next start.",

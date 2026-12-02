@@ -474,15 +474,33 @@ class EasyTierManager private constructor(
      */
     fun requestPortalInfo(): PortalInfo? {
         val inst = currentInstanceName
-        if (inst.isEmpty()) return null
+        if (inst.isEmpty()) {
+            // 每个提前返回都要留痕 —— 之前全靠 `?: return null`，UI 上只看到「不可用」，
+            // 完全没法判断卡在哪一步（实例没起？RPC 失败？字段名不对？）。
+            AppLogger.w(TAG, "requestPortalInfo: instance name is empty (not started yet)")
+            return null
+        }
         return try {
             val req = instanceSelectorJson(inst)
             val resp = EasyTierJNI.callJsonRpc(
                 "api.instance.VpnPortalRpc", "GetVpnPortalInfo", req
-            ) ?: return null
-            val info = JSONObject(resp).optJSONObject("vpn_portal_info")
-                ?: JSONObject(resp).optJSONObject("vpnPortalInfo")
-                ?: return null
+            )
+            if (resp == null) {
+                AppLogger.w(TAG, "requestPortalInfo: JNI callJsonRpc returned null (inst=$inst, req=$req)")
+                return null
+            }
+            AppLogger.d(TAG, "requestPortalInfo raw(${resp.length}B): ${resp.take(600)}")
+            val root = JSONObject(resp)
+            val info = root.optJSONObject("vpn_portal_info")
+                ?: root.optJSONObject("vpnPortalInfo")
+            if (info == null) {
+                AppLogger.w(
+                    TAG,
+                    "requestPortalInfo: response has no vpn_portal_info / vpnPortalInfo; keys=" +
+                        root.keys().asSequence().toList() + " raw=${resp.take(300)}"
+                )
+                return null
+            }
 
             val clients = mutableListOf<PortalClient>()
             (info.optJSONArray("clients"))?.let { arr ->
@@ -509,7 +527,7 @@ class EasyTierManager private constructor(
                 clients = clients
             )
         } catch (t: Throwable) {
-            AppLogger.d(TAG, "requestPortalInfo unavailable: ${t.message}")
+            AppLogger.w(TAG, "requestPortalInfo failed: ${t.javaClass.simpleName}: ${t.message}", t)
             null
         }
     }
@@ -527,10 +545,19 @@ class EasyTierManager private constructor(
             val req = instanceSelectorJson(inst)
             val resp = EasyTierJNI.callJsonRpc(
                 "api.instance.AclManageRpc", "GetAclStats", req
-            ) ?: return null
-            val stats = JSONObject(resp).optJSONObject("acl_stats")
-                ?: JSONObject(resp).optJSONObject("aclStats")
-                ?: return null
+            )
+            if (resp == null) {
+                AppLogger.w(TAG, "requestAclStats: JNI callJsonRpc returned null (inst=$inst)")
+                return null
+            }
+            AppLogger.d(TAG, "requestAclStats raw(${resp.length}B): ${resp.take(400)}")
+            val root = JSONObject(resp)
+            val stats = root.optJSONObject("acl_stats")
+                ?: root.optJSONObject("aclStats")
+            if (stats == null) {
+                AppLogger.w(TAG, "requestAclStats: no acl_stats in response, keys=" + root.keys().asSequence().toList())
+                return null
+            }
 
             val rules = mutableListOf<AclRuleHit>()
             stats.optJSONArray("rules")?.let { arr ->

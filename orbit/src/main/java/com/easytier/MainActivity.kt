@@ -1547,9 +1547,14 @@ class MainActivity : ComponentActivity() {
                                         val conn = conns.getJSONObject(ci)
                                         val tunnel = conn.optJSONObject("tunnel")
                                         if (ci == 0) {
+                                            // tunnel_type 是**字符串**字段（common.proto:239），
+                                            // 核心填 "udp"/"tcp"，不是枚举，直接读没问题
                                             protocol = tunnel?.optString("tunnel_type", "?") ?: "?"
-                                            lossRate = conn.optDouble("loss_rate", 0.0)
                                         }
+                                        // 丢包率：取所有连接里的最大值。只读第 0 条时，那条连接
+                                        // 若已关闭或非活跃，loss_rate 恒为 0，界面上丢包永远 0.0%
+                                        val thisLoss = conn.optDouble("loss_rate", 0.0)
+                                        if (thisLoss > lossRate) lossRate = thisLoss
                                         // Detect direct tunnels during first pass — avoids re-scanning conns
                                         // Only UDP is P2P; TCP is relay (EasyTier convention)
                                         if (tunnel != null) {
@@ -1637,12 +1642,8 @@ class MainActivity : ComponentActivity() {
                                 else -> "relay"
                             }
 
-                            var natType = ""
-                            val stunInfo = route.optJSONObject("stun_info")
-                            if (stunInfo != null) {
-                                val natIdx = stunInfo.optInt("udp_nat_type", 0)
-                                if (natIdx in 0..9) natType = natNames[natIdx]
-                            }
+                            // NAT 类型来自 route.stun_info.udp_nat_type（枚举 → 字符串）
+                            val natType = parseNatType(route.optJSONObject("stun_info"), natNames)
 
                             newPeers.add(PeerInfoItem(
                                 isSelf = false,
@@ -1701,6 +1702,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * 解析 NAT 类型。
+     *
+     * proto 里 `StunInfo.udp_nat_type` 是 **NatType 枚举**，pbjson 把它序列化成
+     * **字符串**（"OpenInternet"/"FullCone"/"PortRestricted"/"Symmetric"…，
+     * 见生成的 common.serde.rs）。早先这里按 `optInt` 读整数 → 永远拿到默认 0
+     * → 界面 NAT 列恒为 "Unknown"（用户报的「NAT 不显示」就是这个）。
+     *
+     * 两种形态都兼容：字符串（当前核心）与整数（万一哪天关掉
+     * preserve_proto_field_names）。
+     */
+    private fun parseNatType(stunInfo: JSONObject?, natNames: Array<String>): String {
+        if (stunInfo == null) return ""
+        val raw = stunInfo.opt("udp_nat_type") ?: return ""
+        if (raw is String) {
+            val name = raw.trim()
+            if (name.isEmpty()) return ""
+            // 枚举名与本地显示表同名，大小写不敏感匹配后统一用本地写法
+            return natNames.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
+        }
+        val idx = (raw as? Number)?.toInt() ?: return ""
+        return natNames.getOrNull(idx) ?: ""
+    }
+
     /** Build PeerInfoItem for "my node" from JSON */
     private fun buildMyNodePeerInfo(
         nodeInfo: JSONObject, node: JSONObject, natNames: Array<String>, dt: Double
@@ -1717,8 +1742,7 @@ class MainActivity : ComponentActivity() {
         val hostname = nodeInfo.optString("hostname", "?")
         val version = nodeInfo.optString("version", "?")
         val stunInfo = nodeInfo.optJSONObject("stun_info")
-        val natIdx = stunInfo?.optInt("udp_nat_type", 0) ?: 0
-        val natStr = if (natIdx in 0..9) natNames[natIdx] else ""
+        val natStr = parseNatType(stunInfo, natNames)
 
         var totalTx = 0L; var totalRx = 0L
         for ((_, v) in prevPeerStats) { totalTx += v.second; totalRx += v.first }

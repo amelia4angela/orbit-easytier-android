@@ -266,6 +266,53 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
             Text("›", color = colors.textTertiary, fontSize = 16.sp)
         }
 
+        // 摘要行：上传/下载速率、丢包率、NAT 类型。
+        // 这些原来只在点开后的详情面板里，用户不点就以为「没有这些信息」。
+        val rxText = item.rxSpeed.ifEmpty { if (item.isRelayed) "—" else "0 B/s" }
+        val txText = item.txSpeed.ifEmpty { if (item.isRelayed) "—" else "0 B/s" }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 25.dp, end = 12.dp)
+                .padding(bottom = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "↓ $rxText",
+                color = colors.textTertiary,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+            Text(
+                text = "↑ $txText",
+                color = colors.textTertiary,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+            val lossColor = when {
+                item.lossRate <= 0.0 -> colors.textTertiary
+                item.lossRate < 5.0 -> colors.statusWarn
+                else -> colors.statusBad
+            }
+            Text(
+                text = String.format("%.1f%%", item.lossRate),
+                color = lossColor,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+            if (item.natType.isNotEmpty()) {
+                Text(
+                    text = item.natType,
+                    color = colors.textTertiary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = detailOpen,
             enter = expandVertically() + fadeIn(),
@@ -301,6 +348,9 @@ private fun PeerDetailGrid(item: PeerInfoItem, colors: AppColors, langZh: Boolea
         T("下行", "RX", langZh) to item.rxSpeed.ifEmpty {
             if (item.isRelayed) "—" else "0 B/s"
         },
+        // 累计流量：PeerInfoItem 一直带着 rxBytes/txBytes，之前只显示速率、从不显示累计值
+        T("累计上行", "Total TX", langZh) to formatBytesShort(item.txBytes),
+        T("累计下行", "Total RX", langZh) to formatBytesShort(item.rxBytes),
         T("延迟", "Latency", langZh) to formatLatencyShort(item.latencyUs),
     )
     rows.chunked(2).forEach { pair ->
@@ -322,6 +372,19 @@ private fun PeerDetailGrid(item: PeerInfoItem, colors: AppColors, langZh: Boolea
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
+}
+
+/** 累计字节数 → 可读文本（与速率格式区分：这里是不带 /s 的总量）。 */
+private fun formatBytesShort(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var v = bytes.toDouble()
+    var i = 0
+    while (v >= 1024.0 && i < units.lastIndex) {
+        v /= 1024.0
+        i++
+    }
+    return if (i == 0) "${bytes} B" else String.format("%.1f %s", v, units[i])
 }
 
 private fun formatLatencyShort(us: Long): String = when {

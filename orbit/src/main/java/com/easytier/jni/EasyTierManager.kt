@@ -482,9 +482,13 @@ class EasyTierManager private constructor(
         }
         return try {
             val req = instanceSelectorJson(inst)
-            val resp = EasyTierJNI.callJsonRpc(
-                "api.instance.VpnPortalRpc", "GetVpnPortalInfo", req
-            )
+            // 服务名必须带 `Service` 后缀 —— 核心白名单在
+            // easytier-core/src/management/instance_rpc/full.rs 里按字面量匹配：
+            //   "api.instance.VpnPortalRpcService" => VpnPortalRpc::json_call_method(...)
+            //   _ => Err(InvalidServiceKey)
+            // 少这个后缀会直接落到 `_` 分支被拒，UI 上就只看到「门户状态不可用」，
+            // 而核心侧门户其实一直在正常跑（VpnPortalStarted）。
+            val resp = callInstanceRpc("api.instance.VpnPortalRpc", "GetVpnPortalInfo", req)
             if (resp == null) {
                 AppLogger.w(TAG, "requestPortalInfo: JNI callJsonRpc returned null (inst=$inst, req=$req)")
                 return null
@@ -543,9 +547,8 @@ class EasyTierManager private constructor(
         if (inst.isEmpty()) return null
         return try {
             val req = instanceSelectorJson(inst)
-            val resp = EasyTierJNI.callJsonRpc(
-                "api.instance.AclManageRpc", "GetAclStats", req
-            )
+            // 同样必须带 Service 后缀（AclManageRpcService），理由见 requestPortalInfo
+            val resp = callInstanceRpc("api.instance.AclManageRpc", "GetAclStats", req)
             if (resp == null) {
                 AppLogger.w(TAG, "requestAclStats: JNI callJsonRpc returned null (inst=$inst)")
                 return null
@@ -592,6 +595,32 @@ class EasyTierManager private constructor(
     }
 
     /** 构造 InstanceIdentifier 的 protobuf JSON（oneof 按名字选实例）。 */
+    /**
+     * 调用实例级 RPC，服务名兼容两种写法。
+     *
+     * 核心的白名单（easytier-core/src/management/instance_rpc/full.rs）按字面量匹配
+     * `api.instance.XxxRpcService`（**带 Service 后缀**），不匹配就落到
+     * `_ => Err(InvalidServiceKey)`。但 easytier-proto 里的 `service` 声明是不带后缀的
+     * （`service VpnPortalRpc`），两者不一致 —— 所以这里按「带后缀 → 不带」的顺序各试一次，
+     * 哪个核心版本用哪种都能work。
+     */
+    private fun callInstanceRpc(baseService: String, method: String, payloadJson: String): String? {
+        for (name in listOf("${baseService}Service", baseService)) {
+            try {
+                val resp = EasyTierJNI.callJsonRpc(name, method, payloadJson)
+                if (resp != null) {
+                    AppLogger.d(TAG, "RPC ok: $name.$method (${resp.length}B)")
+                    return resp
+                }
+                AppLogger.d(TAG, "RPC $name.$method → null response, trying next")
+            } catch (t: Throwable) {
+                AppLogger.d(TAG, "RPC $name.$method failed: ${t.message}, trying next")
+            }
+        }
+        AppLogger.w(TAG, "RPC $baseService.$method failed on both name forms")
+        return null
+    }
+
     private fun instanceSelectorJson(inst: String): String {
         val escaped = inst.replace("\\", "\\\\").replace("\"", "\\\"")
         return """{"instance":{"instance_selector":{"name":"$escaped"}}}"""

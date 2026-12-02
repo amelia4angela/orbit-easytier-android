@@ -148,17 +148,18 @@ fun HmDialogPrimaryButton(
 ) {
     val colors = currentColors()
     val shape = remember { glassShape(GlassRadius.sm) }
+    // 主按钮用**纯色**，不叠玻璃效果：
+    // 玻璃高光会在按钮上再压一层半透明白，浅色主题下蓝色会被冲淡成灰蓝，
+    // 主操作的视觉重量反而不如旁边的次级按钮。这里直接用强调色平涂。
     val container: androidx.compose.ui.graphics.Brush = when {
         !enabled -> androidx.compose.ui.graphics.SolidColor(colors.accent.copy(alpha = 0.35f))
         danger -> androidx.compose.ui.graphics.SolidColor(colors.dangerText)
-        else -> colors.accentGradient
+        else -> androidx.compose.ui.graphics.SolidColor(colors.accent)
     }
     Box(
         modifier = modifier
             .clip(shape)
             .background(container)
-            // 品牌色/危险红底不动，只加一层玻璃高光 + 描边
-            .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.45f, paintFill = false)
             .clickable(enabled = enabled) { onClick() }
             // 无障碍最小触控高度（GlassSize.buttonHeight = 46dp ≥ 44dp）
             .heightIn(min = GlassSize.buttonHeight)

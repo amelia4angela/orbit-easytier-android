@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,7 +74,8 @@ fun AclManagementScreen(
 ) {
     val acl: AclConfig = config.aclConfig
     var tab by remember { mutableStateOf(AclTab.CHAINS) }
-    var selectedType by remember { mutableStateOf(AclChainType.INBOUND) }
+    // Int 状态用 mutableIntStateOf：避免每次重组把 Int 装箱成 Integer
+    var selectedType by remember { mutableIntStateOf(AclChainType.INBOUND) }
 
     var ruleEdit by remember { mutableStateOf<RuleEdit?>(null) }
     var applying by remember { mutableStateOf(false) }

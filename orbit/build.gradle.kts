@@ -115,6 +115,10 @@ kotlin {
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
 
+    // 纯 JVM 单测（ACL 序列化的 round-trip 校验）。不需要设备，assembleDebug 不会跑，
+    // 用 ./gradlew testDebugUnitTest 触发。
+    testImplementation("junit:junit:4.13.2")
+
     // Compose BOM — single source of truth for all androidx.compose.* versions.
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)

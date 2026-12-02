@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.AclAction
 import com.easytier.ui.AclChain
-import com.easytier.ui.AclChainType
 import com.easytier.ui.HmSegmented
 import com.easytier.ui.HmSwitch
 import com.easytier.ui.HmTextField
@@ -38,17 +37,16 @@ internal fun actionName(action: Int, langZh: Boolean): String = when (action) {
 /**
  * 链的基本配置。
  *
- * [onChangeChainType] 单独传：改类型会让这条链「搬家」到另一个 Tab，
- * 需要父层同步切换选中的 Tab，否则用户会看到链突然消失。
+ * **不含链类型**：类型由上方常驻的 chips 决定，表单里再来一次就是两套控件做同一件事
+ * （上一版就重复了）。要换类型就切 chips，高亮在哪个 chips 就是哪个类型。
  */
 @Composable
 fun AclChainForm(
     chain: AclChain,
     langZh: Boolean,
-    colors: AppColors = currentColors(),
     onChange: (AclChain) -> Unit,
-    onChangeChainType: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    colors: AppColors = currentColors(),
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
 
@@ -92,15 +90,6 @@ fun AclChainForm(
                 modifier = Modifier.padding(start = 8.dp)
             )
         }
-
-        HmSegmented(
-            label = T("类型", "Type", langZh),
-            options = AclChainType.selectable.map { it to chainTypeName(it, langZh) },
-            selected = chain.chainType,
-            onSelect = onChangeChainType,
-            colors = colors,
-            modifier = Modifier.padding(top = 12.dp)
-        )
 
         HmSegmented(
             label = T("无规则匹配时的动作", "Default action when no rule matches", langZh),

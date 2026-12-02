@@ -1,15 +1,18 @@
 /*
- * 组管理 Tab：声明组（增删改）+ 加入组（勾选本机已声明的组）。
+ * 组管理：声明组（增删改，全部内联）+ 加入组（勾选本机已声明的组）。
+ *
+ * 为什么没有弹窗：编辑区和删除确认都就地展开在列表里，不打断上下文。
+ * 删除确认用「这一行变成 确认删除？[删除][取消]」的形式，而不是弹窗。
  *
  * 「加入组」为什么只能从已声明的组里选：
- * 核心 peer_acl_groups() 的实现是
- *     declares.iter().filter(|id| members.contains(&id.group_name))
- * —— members 只是对 declares 的**名字过滤**，密钥仍然取自 declares。
- * 所以 members 里写一个未声明的组名会被直接丢弃（有单测覆盖这个行为）。
- * 让用户手输组名会造出一个「看着配了、实际不生效」的假配置。
+ * 核心 peer_acl_groups() 是 declares.iter().filter(|id| members.contains(&id.group_name))
+ * —— members 只是对 declares 的**名字过滤**，密钥仍取自 declares。
+ * 所以 members 里写未声明的组名会被直接丢弃。让用户手输会造出一个
+ * 「看着配了、实际不生效」的假配置。
  */
 package com.easytier.ui.acl
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,14 +55,21 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
 
-/** 密钥的展示形态：固定长度星号，不随真实密钥长度变化（避免泄露长度信息）。 */
+/** 密钥展示：固定长度星号，不随真实长度变化（不泄露长度信息）。 */
 private const val SECRET_MASK = "••••••••"
+
+/** 编辑目标：新增 / 第 index 条 / 无。 */
+private sealed interface GroupEditTarget {
+    data object None : GroupEditTarget
+    data object New : GroupEditTarget
+    data class Existing(val index: Int) : GroupEditTarget
+}
 
 @Composable
 private fun GroupIconButton(
     icon: ImageVector,
     contentDescription: String,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
     onClick: () -> Unit,
     enabled: Boolean,
 ) {
@@ -79,12 +90,6 @@ private fun GroupIconButton(
     }
 }
 
-/**
- * 组管理内容。
- *
- * [onChange] 提交整个 AclGroup（declares + members 一起），
- * 因为删除声明组时必须同步清理引用它的 members，否则会留下悬空成员。
- */
 @Composable
 fun AclGroupManagement(
     group: AclGroup,
@@ -95,12 +100,12 @@ fun AclGroupManagement(
 ) {
     val glass = glassColors()
     val editable = LocalConfigEditable.current
-    var editingIndex by remember { mutableStateOf<Int?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf<Int?>(null) }
+    var editTarget by remember { mutableStateOf<GroupEditTarget>(GroupEditTarget.None) }
+    var pendingDelete by remember { mutableStateOf<Int?>(null) }
 
-    // 声明组列表
     Column(modifier = modifier.fillMaxWidth()) {
+
+        // ── 声明组 标题行 ──
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -121,20 +126,40 @@ fun AclGroupManagement(
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
-            Box(modifier = Modifier.padding(start = 8.dp)) {
-                HmTextButton(
-                    text = T("+ 添加", "+ Add", langZh),
-                    colors = colors,
-                    onClick = { showAdd = true },
-                    enabled = editable,
-                    fillWidth = false,
-                )
+            if (editTarget !is GroupEditTarget.New) {
+                Box(modifier = Modifier.padding(start = 8.dp)) {
+                    HmTextButton(
+                        text = T("+ 添加", "+ Add", langZh),
+                        colors = colors,
+                        onClick = { editTarget = GroupEditTarget.New; pendingDelete = null },
+                        enabled = editable,
+                        fillWidth = false
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        if (group.declares.isEmpty()) {
+        // ── 新增组（内联）──
+        if (editTarget is GroupEditTarget.New) {
+            AclGroupInlineEditor(
+                initial = AclGroupDeclare(),
+                isNew = true,
+                langZh = langZh,
+                existingNames = group.declares.map { it.groupName },
+                onCancel = { editTarget = GroupEditTarget.None },
+                onSave = { next ->
+                    onChange(group.copy(declares = group.declares + next))
+                    editTarget = GroupEditTarget.None
+                },
+                colors = colors
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // ── 组列表 ──
+        if (group.declares.isEmpty() && editTarget !is GroupEditTarget.New) {
             Text(
                 text = T("还没有声明任何组", "No groups declared yet", langZh),
                 color = colors.textTertiary,
@@ -143,20 +168,74 @@ fun AclGroupManagement(
             )
         } else {
             group.declares.forEachIndexed { index, declare ->
-                DeclareRow(
-                    declare = declare,
-                    langZh = langZh,
-                    colors = colors,
-                    editable = editable,
-                    onEdit = { editingIndex = index },
-                    onDelete = { confirmDelete = index },
-                )
+                val target = editTarget
+                when {
+                    // 正在编辑这一条 → 就地展开编辑器
+                    target is GroupEditTarget.Existing && target.index == index -> {
+                        AclGroupInlineEditor(
+                            initial = declare,
+                            isNew = false,
+                            langZh = langZh,
+                            existingNames = group.declares.map { it.groupName },
+                            onCancel = { editTarget = GroupEditTarget.None },
+                            onSave = { next ->
+                                val list = group.declares.toMutableList()
+                                list[index] = next
+                                // 改名时同步 members，否则成员引用会指向旧名字失效
+                                val members = if (declare.groupName != next.groupName) {
+                                    group.members.map {
+                                        if (it == declare.groupName) next.groupName else it
+                                    }.distinct()
+                                } else group.members
+                                onChange(group.copy(declares = list, members = members))
+                                editTarget = GroupEditTarget.None
+                            },
+                            colors = colors
+                        )
+                    }
+                    // 等待删除确认 → 这一行变成确认条
+                    pendingDelete == index -> DeleteConfirmRow(
+                        question = T(
+                            "删除组「${declare.groupName}」？引用它的规则会失去这个条件。",
+                            "Delete group \"${declare.groupName}\"? Rules referencing it lose this condition.",
+                            langZh
+                        ),
+                        langZh = langZh,
+                        colors = colors,
+                        onCancel = { pendingDelete = null },
+                        onConfirm = {
+                            val list = group.declares.toMutableList()
+                            if (index in list.indices) list.removeAt(index)
+                            onChange(
+                                group.copy(
+                                    declares = list,
+                                    members = group.members - declare.groupName
+                                )
+                            )
+                            pendingDelete = null
+                        }
+                    )
+                    else -> DeclareRow(
+                        declare = declare,
+                        langZh = langZh,
+                        colors = colors,
+                        editable = editable,
+                        onEdit = {
+                            editTarget = GroupEditTarget.Existing(index)
+                            pendingDelete = null
+                        },
+                        onDelete = {
+                            pendingDelete = index
+                            editTarget = GroupEditTarget.None
+                        }
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        // 加入组
+        // ── 加入组 ──
         Text(
             text = T("加入组", "Join groups", langZh),
             color = colors.textPrimary,
@@ -197,12 +276,12 @@ fun AclGroupManagement(
                     HmSwitch(
                         checked = joined,
                         onCheckedChange = { on ->
-                            val next = if (on) {
-                                (group.members + name).distinct()
-                            } else {
-                                group.members - name
-                            }
-                            onChange(group.copy(members = next))
+                            onChange(
+                                group.copy(
+                                    members = if (on) (group.members + name).distinct()
+                                    else group.members - name
+                                )
+                            )
                         }
                     )
                     Text(
@@ -215,94 +294,58 @@ fun AclGroupManagement(
             }
         }
     }
+}
 
-    // ── 弹窗 ──
-    if (showAdd) {
-        AclGroupEditor(
-            initial = AclGroupDeclare(),
-            isNew = true,
-            langZh = langZh,
-            existingNames = group.declares.map { it.groupName },
-            onDismiss = { showAdd = false },
-            onSave = { next ->
-                onChange(group.copy(declares = group.declares + next))
-                showAdd = false
-            },
-            colors = colors,
+/** 内联删除确认条：文字 + 取消/删除，替代弹窗。 */
+@Composable
+private fun DeleteConfirmRow(
+    question: String,
+    langZh: Boolean,
+    colors: AppColors,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val shape = remember { glassShape(GlassRadius.sm) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(shape)
+            .background(colors.dangerBg)
+            .padding(10.dp)
+    ) {
+        Text(
+            text = question,
+            color = colors.dangerText,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
         )
-    }
-
-    editingIndex?.let { index ->
-        val target = group.declares.getOrNull(index)
-        if (target == null) {
-            editingIndex = null
-        } else {
-            AclGroupEditor(
-                initial = target,
-                isNew = false,
-                langZh = langZh,
-                existingNames = group.declares.map { it.groupName },
-                onDismiss = { editingIndex = null },
-                onSave = { next ->
-                    val list = group.declares.toMutableList()
-                    list[index] = next
-                    // 改名时同步 members，否则成员引用会指向旧名字而失效
-                    val members = if (target.groupName != next.groupName) {
-                        group.members.map { if (it == target.groupName) next.groupName else it }.distinct()
-                    } else {
-                        group.members
-                    }
-                    onChange(group.copy(declares = list, members = members))
-                    editingIndex = null
-                },
-                colors = colors,
-            )
-        }
-    }
-
-    confirmDelete?.let { index ->
-        val target = group.declares.getOrNull(index)
-        if (target == null) {
-            confirmDelete = null
-        } else {
-            AclDialog(
-                title = T("删除组", "Delete group", langZh),
-                onDismiss = { confirmDelete = null },
-                onSave = {
-                    onConfirmDelete(group, index, target.groupName, onChange)
-                    confirmDelete = null
-                },
-                langZh = langZh,
-                colors = colors,
-            ) {
-                Text(
-                    text = T(
-                        "确定删除组「${target.groupName}」？引用它的规则会失去这个匹配条件。",
-                        "Delete group \"${target.groupName}\"? Rules referencing it lose this condition.",
-                        langZh
-                    ),
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("取消", "Cancel", langZh),
+                    colors = colors,
+                    onClick = onCancel
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("删除", "Delete", langZh),
+                    colors = colors,
+                    onClick = onConfirm,
+                    danger = true
                 )
             }
         }
     }
 }
 
-/** 删除声明组：同步把 members 里的引用清掉，避免留下悬空成员。 */
-private fun onConfirmDelete(
-    group: AclGroup,
-    index: Int,
-    name: String,
-    onChange: (AclGroup) -> Unit,
-) {
-    val list = group.declares.toMutableList()
-    if (index in list.indices) list.removeAt(index)
-    onChange(group.copy(declares = list, members = group.members - name))
-}
-
-/** 声明组的一行：组名 + 掩码密钥 + 编辑/删除。 */
+/** 声明组一行：组名 + 掩码密钥 + 编辑/删除。 */
 @Composable
 private fun DeclareRow(
     declare: AclGroupDeclare,

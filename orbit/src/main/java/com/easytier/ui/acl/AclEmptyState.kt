@@ -1,16 +1,12 @@
 /*
- * ACL 空状态 —— 参考图的「盾牌 + 标题 + 说明 + 三个快捷创建按钮」。
+ * ACL 空状态：盾牌 + 标题 + 说明。
  *
- * 为什么单独抽出来：空状态是这个页面唯一一个「教用户怎么开始」的地方，
- * 参考图把它做成了视觉焦点（虚线框 + 大图标）。塞进列表容器里会被挤成一行灰字，
- * 用户看不出这三个按钮是入口。
+ * 这里**不放创建按钮** —— 上方的链类型 chips 常驻，本身就是切换/创建入口。
+ * 再摆三个按钮就是两套入口（上一版就是这么重复的）。
  */
 package com.easytier.ui.acl
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,15 +30,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.AclChainType
-import com.easytier.ui.LocalConfigEditable
 import com.easytier.ui.T
-import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassRadius
-import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
+import com.easytier.ui.theme.currentColors
 
 /** 三种链类型对应的图标（入站朝下、出站朝上、转发双向）。 */
 internal fun chainTypeIcon(type: Int): ImageVector = when (type) {
@@ -59,14 +53,12 @@ internal fun chainTypeName(type: Int, langZh: Boolean): String = when (type) {
 }
 
 /**
- * 规则链空状态。
- *
- * [onCreate] 传入链类型，父层据此新建一条该类型的链。
+ * 规则链空状态。标题写明当前类型，让用户知道自己在哪个 Tab 下。
  */
 @Composable
 fun AclEmptyState(
+    chainType: Int,
     langZh: Boolean,
-    onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     colors: AppColors = currentColors(),
 ) {
@@ -79,7 +71,7 @@ fun AclEmptyState(
             .clip(boxShape)
             .glassSurface(radius = GlassRadius.md, shape = boxShape, intensity = 0.35f)
             .padding(horizontal = 16.dp, vertical = 22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = Icons.Rounded.Shield,
@@ -89,7 +81,11 @@ fun AclEmptyState(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = T("规则链", "Rule chains", langZh),
+            text = T(
+                "还没有${chainTypeName(chainType, true)}链",
+                "No chain of this type yet",
+                langZh
+            ),
             color = colors.textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
@@ -97,8 +93,8 @@ fun AclEmptyState(
         Spacer(Modifier.height(6.dp))
         Text(
             text = T(
-                "访问控制列表，用于限制节点间的通信。",
-                "Access control lists restrict communication between nodes.",
+                "在上方选择这个类型即可创建。访问控制列表用于限制节点间的通信。",
+                "Pick this type above to create one. Access control lists restrict communication between nodes.",
                 langZh
             ),
             color = colors.textTertiary,
@@ -106,62 +102,5 @@ fun AclEmptyState(
             textAlign = TextAlign.Center,
             lineHeight = 16.sp
         )
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AclChainType.selectable.forEach { type ->
-                ChainCreateButton(
-                    type = type,
-                    langZh = langZh,
-                    colors = colors,
-                    onClick = { onPick(type) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-/** 空状态里的单个创建按钮：图标 + 文字，玻璃底 + 强调色描边。 */
-@Composable
-private fun ChainCreateButton(
-    type: Int,
-    langZh: Boolean,
-    colors: AppColors,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val glass = glassColors()
-    val shape = remember { glassShape(GlassRadius.sm) }
-    val enabled = LocalConfigEditable.current
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.5f)
-            .glassPress(enabled = enabled, onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = chainTypeIcon(type),
-                contentDescription = null,
-                tint = if (enabled) glass.accent else colors.textTertiary,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = chainTypeName(type, langZh),
-                color = if (enabled) glass.accent else colors.textTertiary,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
-        }
     }
 }

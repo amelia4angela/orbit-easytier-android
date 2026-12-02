@@ -1,12 +1,14 @@
 /*
  * ACL 管理主界面：Tab（规则链 / 组管理）+ 链类型 chips + 内容编排。
  *
- * 状态全部提升到这里，子组件都是无状态的 —— 项目其他地方（ConfigForm）也是这个
- * 模式，没有引入 ViewModel，保持一致。
+ * 交互原则（按用户要求调整过）：
+ *  1. 不用弹窗 —— 规则编辑、组编辑、删除确认全部就地展开在卡片里
+ *  2. 不重复入口 —— 链类型的唯一入口是 chips；空状态只给文字提示，不再摆
+ *     一组「入站/出站/转发」按钮（上一版和 chips 重复了）
  *
- * 关于「同类型多条链」：底层 chains 是数组，chain_type 可以重复，用户手写的 TOML
- * 完全可能有两 inbound 链。这里把同类型的链全部平铺出来，而不是只取第一条 ——
- * 只取第一条会静默改变 ACL 语义（另一条链的规则凭空消失）。
+ * 关于「同类型多条链」：底层 chains 是数组、chain_type 可重复，手写的 TOML 完全可能
+ * 有两 inbound 链。这里把同类型的链全部平铺，而不是只取第一条 —— 只取第一条会静默
+ * 改变 ACL 语义（另一条链的规则凭空消失）。
  */
 package com.easytier.ui.acl
 
@@ -20,8 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,13 +35,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.easytier.ui.AclAction
 import com.easytier.ui.AclChain
 import com.easytier.ui.AclChainType
 import com.easytier.ui.AclConfig
-import com.easytier.ui.AclStatsBlock
-import com.easytier.ui.AclGroup
 import com.easytier.ui.AclRule
+import com.easytier.ui.AclStatsBlock
 import com.easytier.ui.ConfigState
 import com.easytier.ui.HmTextButton
 import com.easytier.ui.HmToggle
@@ -57,6 +55,9 @@ import com.easytier.ui.theme.AppColors
 
 private enum class AclTab { CHAINS, GROUPS }
 
+/** 当前打开着编辑器的规则：chain 索引 + rule 索引（rule 为 null 表示新增）。 */
+private data class RuleEdit(val chain: Int, val rule: Int?)
+
 @Composable
 fun AclManagementScreen(
     config: ConfigState,
@@ -69,18 +70,11 @@ fun AclManagementScreen(
     var tab by remember { mutableStateOf(AclTab.CHAINS) }
     var selectedType by remember { mutableStateOf(AclChainType.INBOUND) }
 
-    // 规则编辑弹窗：chainIndex + ruleIndex（null 表示新增）
-    var ruleEditChain by remember { mutableStateOf<Int?>(null) }
-    var ruleEditIndex by remember { mutableStateOf<Int?>(null) }
-    // 规则删除确认
-    var ruleDeleteChain by remember { mutableStateOf<Int?>(null) }
-    var ruleDeleteIndex by remember { mutableStateOf<Int?>(null) }
-    // 链删除确认
+    var ruleEdit by remember { mutableStateOf<RuleEdit?>(null) }
+    var ruleDelete by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var chainDelete by remember { mutableStateOf<Int?>(null) }
 
-    fun updateAcl(next: AclConfig) {
-        onConfigChange(config.copy(aclConfig = next))
-    }
+    fun updateAcl(next: AclConfig) = onConfigChange(config.copy(aclConfig = next))
 
     fun updateChain(index: Int, chain: AclChain) {
         val list = acl.chains.toMutableList()
@@ -88,9 +82,27 @@ fun AclManagementScreen(
         updateAcl(acl.copy(chains = list))
     }
 
+    /** 某个类型下还没有链时自动建一条（chips 就是创建入口）。 */
+    fun selectType(type: Int) {
+        selectedType = type
+        ruleEdit = null
+        ruleDelete = null
+        chainDelete = null
+        if (acl.chains.none { it.chainType == type }) {
+            updateAcl(
+                acl.copy(
+                    chains = acl.chains + AclChain(
+                        name = defaultChainName(type, langZh),
+                        chainType = type,
+                    )
+                )
+            )
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
 
-        // ── 旧配置解析失败：原样保留，只给用户一个显式的丢弃入口 ──
+        // ── 旧配置解析失败：原文保留，只给一个显式的丢弃入口 ──
         if (config.aclParseFailed) {
             Box(
                 modifier = Modifier
@@ -134,11 +146,7 @@ fun AclManagementScreen(
             label = T("启用 ACL", "Enable ACL", langZh),
             checked = acl.enabled,
             onCheckedChange = { updateAcl(acl.copy(enabled = it)) },
-            hint = T(
-                "关闭时不写入任何 ACL 配置",
-                "When off, no ACL config is written",
-                langZh
-            ),
+            hint = T("关闭时不写入任何 ACL 配置", "When off, no ACL config is written", langZh),
             colors = colors
         )
 
@@ -146,7 +154,6 @@ fun AclManagementScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // ── Tab 行 ──
         AclTabRow(
             selected = tab,
             langZh = langZh,
@@ -158,40 +165,28 @@ fun AclManagementScreen(
 
         when (tab) {
             AclTab.CHAINS -> {
-                // 链类型 chips（常驻，空状态时同时充当创建入口）
                 ChainTypeChips(
                     selected = selectedType,
                     langZh = langZh,
                     colors = colors,
-                    onSelect = { selectedType = it }
+                    onSelect = { selectType(it) }
                 )
                 Spacer(Modifier.height(12.dp))
 
-                // 该类型下的所有链（正常情况只有一条）
                 val indexes = acl.chains.indices.filter { acl.chains[it].chainType == selectedType }
 
                 if (indexes.isEmpty()) {
+                    // 正常走不到（selectType 会自动建），兜底给个提示
                     AclEmptyState(
+                        chainType = selectedType,
                         langZh = langZh,
-                        colors = colors,
-                        onPick = { type ->
-                            selectedType = type
-                            updateAcl(
-                                acl.copy(
-                                    chains = acl.chains + AclChain(
-                                        name = defaultChainName(type, langZh),
-                                        chainType = type,
-                                    )
-                                )
-                            )
-                        }
+                        colors = colors
                     )
                 } else {
                     indexes.forEachIndexed { order, chainIndex ->
                         val chain = acl.chains[chainIndex]
-                        if (order > 0) Spacer(Modifier.height(16.dp))
+                        if (order > 0) Spacer(Modifier.height(18.dp))
 
-                        // 同类型多链时加一行说明，避免用户以为界面出错
                         if (indexes.size > 1) {
                             Text(
                                 text = T(
@@ -208,18 +203,14 @@ fun AclManagementScreen(
                         AclChainForm(
                             chain = chain,
                             langZh = langZh,
-                            colors = colors,
                             onChange = { updateChain(chainIndex, it) },
-                            onChangeChainType = { newType ->
-                                updateChain(chainIndex, chain.copy(chainType = newType))
-                                selectedType = newType
-                            }
+                            colors = colors
                         )
 
                         Spacer(Modifier.height(12.dp))
 
-                        // 规则列表
-                        if (chain.rules.isEmpty()) {
+                        // ── 规则列表 ──
+                        if (chain.rules.isEmpty() && ruleEdit?.chain != chainIndex) {
                             Text(
                                 text = T(
                                     "还没有规则 —— 这条链会按「默认动作」处理全部流量。",
@@ -231,76 +222,137 @@ fun AclManagementScreen(
                                 lineHeight = 16.sp,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
-                        } else {
-                            chain.rules.forEachIndexed { ruleIndex, rule ->
-                                AclRuleCard(
-                                    rule = rule,
-                                    langZh = langZh,
-                                    colors = colors,
-                                    onToggle = { on ->
-                                        updateChain(
-                                            chainIndex,
-                                            chain.copy(
-                                                rules = chain.rules.toMutableList().also {
-                                                    it[ruleIndex] = rule.copy(enabled = on)
-                                                }
-                                            )
-                                        )
-                                    },
-                                    onEdit = {
-                                        ruleEditChain = chainIndex
-                                        ruleEditIndex = ruleIndex
-                                    },
-                                    onDelete = {
-                                        ruleDeleteChain = chainIndex
-                                        ruleDeleteIndex = ruleIndex
-                                    },
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
+                        }
+
+                        chain.rules.forEachIndexed { ruleIndex, rule ->
+                            val editingThis = ruleEdit?.chain == chainIndex && ruleEdit?.rule == ruleIndex
+                            val deletingThis = ruleDelete == (chainIndex to ruleIndex)
+
+                            when {
+                                editingThis -> {
+                                    AclRuleInlineEditor(
+                                        initial = rule,
+                                        isNew = false,
+                                        langZh = langZh,
+                                        availableGroups = declaredGroupNames(acl),
+                                        onCancel = { ruleEdit = null },
+                                        onSave = { next ->
+                                            val rules = chain.rules.toMutableList()
+                                            if (ruleIndex in rules.indices) rules[ruleIndex] = next
+                                            updateChain(chainIndex, chain.copy(rules = rules))
+                                            ruleEdit = null
+                                        },
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                        colors = colors
+                                    )
+                                }
+                                deletingThis -> {
+                                    InlineDeleteConfirm(
+                                        question = T(
+                                            "删除规则「${rule.name.ifBlank { T("未命名规则", "Unnamed", langZh) }}」？",
+                                            "Delete this rule?",
+                                            langZh
+                                        ),
+                                        langZh = langZh,
+                                        colors = colors,
+                                        onCancel = { ruleDelete = null },
+                                        onConfirm = {
+                                            val rules = chain.rules.toMutableList()
+                                            if (ruleIndex in rules.indices) rules.removeAt(ruleIndex)
+                                            updateChain(chainIndex, chain.copy(rules = rules))
+                                            ruleDelete = null
+                                        },
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                }
+                                else -> {
+                                    AclRuleCard(
+                                        rule = rule,
+                                        langZh = langZh,
+                                        colors = colors,
+                                        onToggle = { on ->
+                                            val rules = chain.rules.toMutableList()
+                                            rules[ruleIndex] = rule.copy(enabled = on)
+                                            updateChain(chainIndex, chain.copy(rules = rules))
+                                        },
+                                        onEdit = {
+                                            ruleEdit = RuleEdit(chainIndex, ruleIndex)
+                                            ruleDelete = null
+                                        },
+                                        onDelete = {
+                                            ruleDelete = chainIndex to ruleIndex
+                                            ruleEdit = null
+                                        },
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                }
                             }
                         }
 
-                        HmTextButton(
-                            text = T("+ 添加规则", "+ Add rule", langZh),
-                            colors = colors,
-                            onClick = {
-                                ruleEditChain = chainIndex
-                                ruleEditIndex = null
-                            }
-                        )
-
-                        Spacer(Modifier.height(6.dp))
-                        HmTextButton(
-                            text = T("删除这条链", "Delete this chain", langZh),
-                            colors = colors,
-                            onClick = { chainDelete = chainIndex },
-                            danger = true
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    HmTextButton(
-                        text = T(
-                            "+ 再加一条${chainTypeName(selectedType, langZh)}链",
-                            "+ Add another ${chainTypeName(selectedType, langZh)} chain",
-                            langZh
-                        ),
-                        colors = colors,
-                        onClick = {
-                            updateAcl(
-                                acl.copy(
-                                    chains = acl.chains + AclChain(
-                                        name = defaultChainName(selectedType, langZh) +
-                                            "-${acl.chains.count { it.chainType == selectedType } + 1}",
-                                        chainType = selectedType,
-                                    )
-                                )
+                        // 新增规则（内联）
+                        val addingHere = ruleEdit?.chain == chainIndex && ruleEdit?.rule == null
+                        if (addingHere) {
+                            AclRuleInlineEditor(
+                                initial = AclRule(),
+                                isNew = true,
+                                langZh = langZh,
+                                availableGroups = declaredGroupNames(acl),
+                                onCancel = { ruleEdit = null },
+                                onSave = { next ->
+                                    updateChain(chainIndex, chain.copy(rules = chain.rules + next))
+                                    ruleEdit = null
+                                },
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                colors = colors
+                            )
+                        } else {
+                            HmTextButton(
+                                text = T("+ 添加规则", "+ Add rule", langZh),
+                                colors = colors,
+                                onClick = {
+                                    ruleEdit = RuleEdit(chainIndex, null)
+                                    ruleDelete = null
+                                    chainDelete = null
+                                }
                             )
                         }
-                    )
 
-                    // 命中统计：ACL 配了不代表规则写对了，这里能看出哪条规则真的在生效。
-                    // 只在进入组合时拉一次，和原配置页的行为一致。
+                        Spacer(Modifier.height(6.dp))
+
+                        // 删除链（内联确认）
+                        if (chainDelete == chainIndex) {
+                            InlineDeleteConfirm(
+                                question = T(
+                                    "删除「${chain.name.ifBlank { T("未命名链", "Unnamed", langZh) }}」？其中的 ${chain.rules.size} 条规则会一起删除。",
+                                    "Delete this chain? Its ${chain.rules.size} rule(s) will be removed.",
+                                    langZh
+                                ),
+                                langZh = langZh,
+                                colors = colors,
+                                onCancel = { chainDelete = null },
+                                onConfirm = {
+                                    val list = acl.chains.toMutableList()
+                                    if (chainIndex in list.indices) list.removeAt(chainIndex)
+                                    updateAcl(acl.copy(chains = list))
+                                    chainDelete = null
+                                    ruleEdit = null
+                                }
+                            )
+                        } else {
+                            HmTextButton(
+                                text = T("删除这条链", "Delete this chain", langZh),
+                                colors = colors,
+                                onClick = {
+                                    chainDelete = chainIndex
+                                    ruleEdit = null
+                                    ruleDelete = null
+                                },
+                                danger = true
+                            )
+                        }
+                    }
+
+                    // 命中统计：ACL 配了不代表规则写对了
                     Spacer(Modifier.height(14.dp))
                     AclStatsBlock(langZh = langZh, colors = colors)
                 }
@@ -316,118 +368,67 @@ fun AclManagementScreen(
             }
         }
     }
+}
 
-    // ══════════ 弹窗 ══════════
+/** 已声明的组名，供规则编辑时的组引用校验。 */
+private fun declaredGroupNames(acl: AclConfig): List<String> =
+    acl.group.declares.map { it.groupName }.filter { it.isNotBlank() }
 
-    val editChainIndex = ruleEditChain
-    if (editChainIndex != null) {
-        val chain = acl.chains.getOrNull(editChainIndex)
-        if (chain == null) {
-            ruleEditChain = null
-            ruleEditIndex = null
-        } else {
-            val idx = ruleEditIndex
-            val initial = idx?.let { chain.rules.getOrNull(it) } ?: AclRule()
-            val availableGroups = acl.group.declares.map { it.groupName }.filter { it.isNotBlank() }
-            AclRuleEditor(
-                initial = initial,
-                isNew = idx == null,
-                langZh = langZh,
-                availableGroups = availableGroups,
-                onDismiss = {
-                    ruleEditChain = null
-                    ruleEditIndex = null
-                },
-                onSave = { next ->
-                    val rules = chain.rules.toMutableList()
-                    if (idx == null) rules.add(next) else if (idx in rules.indices) rules[idx] = next
-                    updateChain(editChainIndex, chain.copy(rules = rules))
-                    ruleEditChain = null
-                    ruleEditIndex = null
-                },
-                colors = colors,
-            )
-        }
-    }
+/** 新建链的默认名字，按类型给个有意义的名字。 */
+private fun defaultChainName(type: Int, langZh: Boolean): String = when (type) {
+    AclChainType.INBOUND -> if (langZh) "入站保护" else "inbound"
+    AclChainType.OUTBOUND -> if (langZh) "出站保护" else "outbound"
+    else -> if (langZh) "转发保护" else "forward"
+}
 
-    val delChain = ruleDeleteChain
-    val delIndex = ruleDeleteIndex
-    if (delChain != null && delIndex != null) {
-        val chain = acl.chains.getOrNull(delChain)
-        val rule = chain?.rules?.getOrNull(delIndex)
-        if (chain == null || rule == null) {
-            ruleDeleteChain = null
-            ruleDeleteIndex = null
-        } else {
-            AclDialog(
-                title = T("删除规则", "Delete rule", langZh),
-                onDismiss = {
-                    ruleDeleteChain = null
-                    ruleDeleteIndex = null
-                },
-                onSave = {
-                    val rules = chain.rules.toMutableList()
-                    if (delIndex in rules.indices) rules.removeAt(delIndex)
-                    updateChain(delChain, chain.copy(rules = rules))
-                    ruleDeleteChain = null
-                    ruleDeleteIndex = null
-                },
-                langZh = langZh,
-                colors = colors,
-            ) {
-                Text(
-                    text = T(
-                        "确定删除规则「${rule.name.ifBlank { T("未命名规则", "Unnamed rule", langZh) }}」？",
-                        "Delete rule \"${rule.name.ifBlank { T("unnamed", "unnamed", langZh) }}\"?",
-                        langZh
-                    ),
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+/** 内联删除确认条（规则/链共用）。 */
+@Composable
+private fun InlineDeleteConfirm(
+    question: String,
+    langZh: Boolean,
+    colors: AppColors,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = remember { glassShape(GlassRadius.sm) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.dangerBg)
+            .padding(10.dp)
+    ) {
+        Text(
+            text = question,
+            color = colors.dangerText,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("取消", "Cancel", langZh),
+                    colors = colors,
+                    onClick = onCancel
                 )
             }
-        }
-    }
-
-    chainDelete?.let { index ->
-        val chain = acl.chains.getOrNull(index)
-        if (chain == null) {
-            chainDelete = null
-        } else {
-            AclDialog(
-                title = T("删除规则链", "Delete chain", langZh),
-                onDismiss = { chainDelete = null },
-                onSave = {
-                    val list = acl.chains.toMutableList()
-                    if (index in list.indices) list.removeAt(index)
-                    updateAcl(acl.copy(chains = list))
-                    chainDelete = null
-                },
-                langZh = langZh,
-                colors = colors,
-            ) {
-                Text(
-                    text = T(
-                        "确定删除「${chain.name.ifBlank { T("未命名链", "Unnamed", langZh) }}」？其中的 ${chain.rules.size} 条规则会一起删除。",
-                        "Delete \"${chain.name.ifBlank { T("unnamed", "unnamed", langZh) }}\"? Its ${chain.rules.size} rule(s) will be removed.",
-                        langZh
-                    ),
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("删除", "Delete", langZh),
+                    colors = colors,
+                    onClick = onConfirm,
+                    danger = true
                 )
             }
         }
     }
 }
-
-/** 新建链的默认名字，按类型给个有意义的名字而不是 "chain-1"。 */
-private fun defaultChainName(type: Int, langZh: Boolean): String =
-    when (type) {
-        AclChainType.INBOUND -> if (langZh) "入站保护" else "inbound"
-        AclChainType.OUTBOUND -> if (langZh) "出站保护" else "outbound"
-        else -> if (langZh) "转发保护" else "forward"
-    }
 
 /** 两个 Tab + 下划线指示器。 */
 @Composable
@@ -443,7 +444,6 @@ private fun AclTabRow(
             text = T("规则链", "Rule chains", langZh),
             active = selected == AclTab.CHAINS,
             accent = glass.accent,
-            textPrimary = colors.textPrimary,
             textTertiary = colors.textTertiary,
             onClick = { onSelect(AclTab.CHAINS) }
         )
@@ -451,7 +451,6 @@ private fun AclTabRow(
             text = T("组管理", "Groups", langZh),
             active = selected == AclTab.GROUPS,
             accent = glass.accent,
-            textPrimary = colors.textPrimary,
             textTertiary = colors.textTertiary,
             onClick = { onSelect(AclTab.GROUPS) }
         )
@@ -463,7 +462,6 @@ private fun AclTabItem(
     text: String,
     active: Boolean,
     accent: androidx.compose.ui.graphics.Color,
-    textPrimary: androidx.compose.ui.graphics.Color,
     textTertiary: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
 ) {
@@ -484,12 +482,12 @@ private fun AclTabItem(
                 .fillMaxWidth(if (active) 1f else 0f)
                 .height(2.dp)
                 .clip(remember { glassShape(1.dp) })
-                .background(if (active) accent else textPrimary.copy(alpha = 0f))
+                .background(if (active) accent else accent.copy(alpha = 0f))
         )
     }
 }
 
-/** 链类型 chips：常驻横排，点击切换当前编辑的链类型。 */
+/** 链类型 chips：唯一的类型入口 + 切换当前编辑的链。 */
 @Composable
 private fun ChainTypeChips(
     selected: Int,

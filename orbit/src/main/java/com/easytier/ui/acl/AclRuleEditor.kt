@@ -7,6 +7,8 @@
 package com.easytier.ui.acl
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.AclAction
@@ -28,50 +32,58 @@ import com.easytier.ui.AclProtocol
 import com.easytier.ui.AclRule
 import com.easytier.ui.FormSection
 import com.easytier.ui.HmSegmented
+import com.easytier.ui.HmTextButton
 import com.easytier.ui.HmSwitch
 import com.easytier.ui.HmTextField
 import com.easytier.ui.T
 import com.easytier.ui.theme.currentColors
+import com.easytier.ui.glass.GlassRadius
+import com.easytier.ui.glass.effects.glassSurface
+import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
 
 /**
- * 规则编辑弹窗。
+ * 规则编辑区（**卡片内联**，不是弹窗）。
+ *
+ * 为什么不弹窗：规则要改的字段多，弹窗里看不到上下文（上面是哪条链、其它规则长什么样），
+ * 而且弹窗叠在长滚动页面上容易和键盘打架。展开在列表里改，改完直接就地收起。
  *
  * [availableGroups] 用于组引用校验：核心对未声明的组是**静默不匹配**，
  * 不拦住的话用户会以为规则生效了。
  */
 @Composable
-fun AclRuleEditor(
+fun AclRuleInlineEditor(
     initial: AclRule,
     isNew: Boolean,
     langZh: Boolean,
     availableGroups: List<String>,
-    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
     onSave: (AclRule) -> Unit,
+    modifier: Modifier = Modifier,
     colors: AppColors = currentColors(),
 ) {
-    var draft by remember { mutableStateOf(initial) }
+    var draft by remember(initial) { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
+    val shape = remember { glassShape(GlassRadius.md) }
 
-    AclDialog(
-        title = if (isNew) {
-            T("添加规则", "Add rule", langZh)
-        } else {
-            T("编辑规则", "Edit rule", langZh)
-        },
-        onDismiss = onDismiss,
-        onSave = {
-            val problem = validateAclRule(draft, availableGroups, langZh)
-            if (problem != null) {
-                error = problem
-            } else {
-                onSave(draft)
-            }
-        },
-        langZh = langZh,
-        errorText = error,
-        colors = colors,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .glassSurface(radius = GlassRadius.md, shape = shape, intensity = 0.75f)
+            .padding(12.dp)
     ) {
+        Text(
+            text = if (isNew) {
+                T("新增规则", "New rule", langZh)
+            } else {
+                T("编辑规则", "Edit rule", langZh)
+            },
+            color = colors.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
         HmTextField(
             value = draft.name,
             onValueChange = { draft = draft.copy(name = it); error = null },
@@ -250,6 +262,39 @@ fun AclRuleEditor(
             Spacer(Modifier.height(4.dp))
         }
 
-        Spacer(Modifier.height(6.dp))
+        if (error != null) {
+            Text(
+                text = error!!,
+                color = colors.dangerText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("取消", "Cancel", langZh),
+                    colors = colors,
+                    onClick = onCancel
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                HmTextButton(
+                    text = T("保存规则", "Save rule", langZh),
+                    colors = colors,
+                    onClick = {
+                        val problem = validateAclRule(draft, availableGroups, langZh)
+                        if (problem != null) error = problem else onSave(draft)
+                    }
+                )
+            }
+        }
     }
 }

@@ -260,6 +260,40 @@ class AclTomlTest {
     // ═════════════════════════════════════════
 
     @Test
+    fun `group-only config is serialized not dropped`() {
+        // 回归测试：只声明组、还没有任何链时，组必须写进 TOML。
+        // 早先 hasContent 只判 chains.isNotEmpty()，这种配置会被整段丢弃。
+        val cfg = AclConfig(
+            enabled = true,
+            chains = emptyList(),
+            group = AclGroup(
+                members = listOf("staff"),
+                declares = listOf(AclGroupDeclare("staff", "s3cr3t")),
+            ),
+        )
+        val toml = AclToml.toToml(cfg)
+        assertTrue("组必须出现在输出里", toml.contains("[acl.acl_v1.group]"))
+        assertTrue(toml.contains("""members = ["staff"]"""))
+        assertTrue(toml.contains("""group_name = "staff"""))
+
+        // 而且必须能解析回来，组信息不丢
+        val back = AclToml.parse(toml)
+        assertNotNull(back)
+        assertEquals(1, back!!.group.declares.size)
+        assertEquals("staff", back.group.declares[0].groupName)
+        assertEquals(listOf("staff"), back.group.members)
+    }
+
+    @Test
+    fun `disabled config still produces nothing even with groups`() {
+        val cfg = AclConfig(
+            enabled = false,
+            group = AclGroup(declares = listOf(AclGroupDeclare("x", "y"))),
+        )
+        assertEquals("关闭 ACL 时不该写任何内容", "", AclToml.toToml(cfg))
+    }
+
+    @Test
     fun `round trip preserves all fields`() {
         val original = AclConfig(
             enabled = true,

@@ -64,7 +64,7 @@ class AclFormatTest {
     fun `valid ipv4 passes`() {
         assertNull(validateAclRule(rule(sourceIps = listOf("10.0.0.1")), emptyList(), false))
         assertNull(validateAclRule(rule(sourceIps = listOf("10.144.144.0/24")), emptyList(), false))
-        assertNull(validateAclRule(rule(destinationIps = listOf("192.168.1.0/16")), emptyList(), false))
+        assertNull(validateAclRule(rule(destinationIps = listOf("192.168.0.0/16")), emptyList(), false))
         assertNull(validateAclRule(rule(sourceIps = listOf("0.0.0.0/0")), emptyList(), false))
     }
 
@@ -117,6 +117,51 @@ class AclFormatTest {
     fun `garbage ip is rejected`() {
         assertNotNull(validateAclRule(rule(sourceIps = listOf("not-an-ip")), emptyList(), false))
         assertNotNull(validateAclRule(rule(destinationIps = listOf("10.0.0")), emptyList(), false))
+    }
+
+    // ═════════ 主机位必须为 0（核心会静默丢弃非零主机位的 CIDR）═════════
+
+    @Test
+    fun `cidr with non-zero host bits is rejected`() {
+        // 核心用 cidr 0.3.2 的 IpCidr::from_str，对非零主机位返回 InvalidHostPart，
+        // 而 ACL 编译是 filter_map —— 解析失败被静默丢弃，规则会变成「不限来源」。
+        assertNotNull("192.168.1.5/24 会被核心丢弃，必须拦住",
+            validateAclRule(rule(sourceIps = listOf("192.168.1.5/24")), emptyList(), false))
+        assertNotNull(validateAclRule(rule(sourceIps = listOf("10.0.0.1/8")), emptyList(), false))
+        assertNotNull(validateAclRule(rule(destinationIps = listOf("10.1.2.3/16")), emptyList(), false))
+    }
+
+    @Test
+    fun `network address cidr is accepted`() {
+        assertNull(validateAclRule(rule(sourceIps = listOf("192.168.1.0/24")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("10.0.0.0/8")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("0.0.0.0/0")), emptyList(), false))
+    }
+
+    @Test
+    fun `bare ip equals slash 32 and is accepted`() {
+        assertNull(validateAclRule(rule(sourceIps = listOf("192.168.1.5")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("192.168.1.5/32")), emptyList(), false))
+    }
+
+    @Test
+    fun `ipv6 cidr host bits are checked too`() {
+        // fd00::/64 合法；fd00::1/64 主机位非零 → 核心会丢弃
+        assertNull(validateAclRule(rule(sourceIps = listOf("fd00::/64")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("::1/128")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("fe80::1")), emptyList(), false))
+        assertNotNull("fd00::1/64 会被核心丢弃",
+            validateAclRule(rule(sourceIps = listOf("fd00::1/64")), emptyList(), false))
+        assertNotNull(validateAclRule(rule(sourceIps = listOf("2607:8700::5/48")), emptyList(), false))
+    }
+
+    @Test
+    fun `ipv6 compression forms are parsed`() {
+        assertNull(validateAclRule(rule(sourceIps = listOf("::/0")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("2607:8700:3400:da5a::/64")), emptyList(), false))
+        assertNull(validateAclRule(rule(sourceIps = listOf("2607:8700:3400:da5a::2/128")), emptyList(), false))
+        // 多个 :: 非法
+        assertNotNull(validateAclRule(rule(sourceIps = listOf("1::2::3")), emptyList(), false))
     }
 
     // ═════════ 组引用 ═════════

@@ -149,9 +149,16 @@ data class AclConfig(
     val isEmpty: Boolean
         get() = chains.isEmpty() && group.isEmpty
 
-    /** 生成 TOML 时是否需要输出内容。 */
+    /**
+     * 生成 TOML 时是否需要输出内容。
+     *
+     * **必须把 group 也算进来**：GroupInfo 可以独立于 chains 存在（先声明组、后写规则是
+     * 常见顺序）。早先这里只判 chains.isNotEmpty()，导致「只声明了组还没建链」时
+     * toToml() 直接返回空串，组被静默丢弃 —— 已经踩过一次，由 AclCoreSampleWriterTest
+     * 生成的 05-group-only 样例发现（那个文件里 ACL 段是空的）。
+     */
     val hasContent: Boolean
-        get() = enabled && chains.isNotEmpty()
+        get() = enabled && (chains.isNotEmpty() || !group.isEmpty)
 
     /** 所有链里所有"危险配置"的链名，保存前用来弹二次确认。 */
     val dangerousChains: List<String>

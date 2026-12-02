@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import com.easytier.ui.AclChain
 import com.easytier.ui.AclChainType
 import com.easytier.ui.AclConfig
 import com.easytier.ui.AclRule
+import com.easytier.jni.EasyTierManager
 import com.easytier.ui.AclStatsBlock
 import com.easytier.ui.ConfigState
 import com.easytier.ui.HmTextButton
@@ -52,6 +54,9 @@ import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AclTab { CHAINS, GROUPS }
 
@@ -71,6 +76,9 @@ fun AclManagementScreen(
     var selectedType by remember { mutableStateOf(AclChainType.INBOUND) }
 
     var ruleEdit by remember { mutableStateOf<RuleEdit?>(null) }
+    var applying by remember { mutableStateOf(false) }
+    var applyResult by remember { mutableStateOf<AclApplyResult?>(null) }
+    val scope = rememberCoroutineScope()
     var ruleDelete by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var chainDelete by remember { mutableStateOf<Int?>(null) }
 
@@ -366,6 +374,61 @@ fun AclManagementScreen(
                     onChange = { updateAcl(acl.copy(group = it)) }
                 )
             }
+        }
+
+        // ── 应用到运行中的实例（热更新，不需要重启）──
+        Spacer(Modifier.height(14.dp))
+
+        val running = EasyTierManager.getInstance().isRunningInternal
+        HmTextButton(
+            text = when {
+                applying -> T("正在应用…", "Applying…", langZh)
+                running -> T("应用到运行中的实例", "Apply to running instance", langZh)
+                else -> T("实例未运行（配置已保存）", "Instance not running (config saved)", langZh)
+            },
+            colors = colors,
+            onClick = {
+                if (applying) return@HmTextButton
+                applying = true
+                applyResult = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { AclRepository.apply(acl) }
+                            .getOrElse { AclApplyResult.Failed(it.message ?: it.toString()) }
+                    }
+                    applyResult = result
+                    applying = false
+                }
+            },
+            enabled = !applying
+        )
+
+        // 结果就地反馈，不弹窗
+        applyResult?.let { r ->
+            val (text, color) = when (r) {
+                is AclApplyResult.Applied -> T(
+                    "已生效：规则已推送到核心，无需重启。",
+                    "Applied: rules pushed to the core, no restart needed.",
+                    langZh
+                ) to colors.statusGood
+                is AclApplyResult.NotRunning -> T(
+                    "实例未运行，配置已保存到本地，下次启动生效。",
+                    "Instance not running. Config saved locally and will apply on next start.",
+                    langZh
+                ) to colors.textTertiary
+                is AclApplyResult.Failed -> T(
+                    "应用失败：${r.message}",
+                    "Apply failed: ${r.message}",
+                    langZh
+                ) to colors.dangerText
+            }
+            Text(
+                text = text,
+                color = color,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
         }
     }
 }

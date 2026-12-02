@@ -633,6 +633,63 @@ class EasyTierManager private constructor(
         return null
     }
 
+    /** 当前实例名（供 ACL 等业务层构造 RPC 用）。 */
+    val currentInstanceNameInternal: String get() = currentInstanceName
+
+    /**
+     * 用 PatchConfig 把整份 ACL 推到运行中的实例 —— 立即生效，不需要重启。
+     *
+     * 核心侧链路：patch_acl() → config.set_acl() → 检测到 services.acl 变化
+     * → peer_manager.reload_acl() → acl_filter.reload_rules()。
+     *
+     * 返回 null 表示成功；否则返回给用户看的错误原文（核心的 anyhow 消息）。
+     * 注意核心的 AclPatch 是**整份替换**，payload 必须带全量 ACL。
+     */
+    fun patchAcl(payloadJson: String): String? {
+        if (currentInstanceName.isEmpty()) return "instance not running"
+        var lastError: String? = null
+        for (name in listOf("api.config.ConfigRpcService", "api.config.ConfigRpc")) {
+            try {
+                val resp = EasyTierJNI.callJsonRpc(name, "PatchConfig", payloadJson)
+                if (resp != null) {
+                    AppLogger.i(TAG, "PatchConfig ok via $name (${resp.length}B)")
+                    return null
+                }
+                lastError = "core returned no response"
+            } catch (e: Exception) {
+                // JNI 失败抛 RuntimeException，message 里带核心的拒绝原因，
+                // 原样传给 UI —— ACL 配错时这是唯一能看到的线索
+                lastError = e.message ?: e.toString()
+                AppLogger.w(TAG, "PatchConfig via $name failed: $lastError")
+            }
+        }
+        return lastError
+    }
+
+    /**
+     * 读回核心当前的完整 TOML 配置（GetConfigResponse.toml_config）。
+     *
+     * 用它而不是读 NetworkConfig.acl 的原因：toml 文本可以直接喂给现有的
+     * TomlUtils.parseTomlToJson → jsonToConfigState 导入链路，省掉再写一套
+     * proto JSON → AclConfig 的反序列化。
+     */
+    fun fetchConfigToml(): String? {
+        if (currentInstanceName.isEmpty()) return null
+        val req = buildString {
+            append("{\"instance\":{\"instance_selector\":{\"name\":\"")
+            append(currentInstanceName.replace("\\", "\\\\").replace("\"", "\\\""))
+            append("\"}}}")
+        }
+        val resp = callInstanceRpc("api.config.ConfigRpc", "GetConfig", req) ?: return null
+        return try {
+            val root = JSONObject(resp)
+            root.optString("toml_config").ifEmpty { root.optString("tomlConfig") }.ifEmpty { null }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "fetchConfigToml parse failed: ${e.message}")
+            null
+        }
+    }
+
     private fun instanceSelectorJson(inst: String): String {
         val escaped = inst.replace("\\", "\\\\").replace("\"", "\\\"")
         return """{"instance":{"instance_selector":{"name":"$escaped"}}}"""

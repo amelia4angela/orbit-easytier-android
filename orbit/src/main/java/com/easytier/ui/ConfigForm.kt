@@ -1,5 +1,6 @@
 package com.easytier.ui
 
+import com.easytier.ui.acl.AclManagementScreen
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1344,128 +1345,20 @@ fun ConfigForm(
         }
 
         // ══════════ 访问控制（ACL）（独立卡）══════════
-        // 和 WireGuard 门户同级：都是「配了要能看见状态」的完整功能块。
+        // 内容由 ui/acl 包负责：Tab（规则链 / 组管理）+ 链类型 chips + 规则卡片。
+        // 这里只做卡片外壳，所有状态都在 ConfigState.aclConfig 里，通过
+        // onConfigChange 回写，和配置页其他卡一致。
         FormCard(
             title = T("访问控制 (ACL)", "Access Control (ACL)", langZh),
             colors = colors,
             defaultExpanded = false
         ) {
-            Text(
-                text = T(
-                    "规则在内核层过滤流量。配错可能让设备连不上网，改「默认动作」时请留意提示。",
-                    "Rules filter traffic in the kernel. A misconfiguration can cut off connectivity — watch the warning when changing the default action.",
-                    langZh
-                ),
-                color = colors.textTertiary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-
-            // 旧配置解析不了：不能悄悄清空，必须让用户看见并自己决定
-            if (config.aclParseFailed) {
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(glassShape(GlassRadius.sm))
-                        .background(colors.dangerBg)
-                        .padding(10.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = T(
-                                "检测到无法解析的旧 ACL 配置。它会被原样保留、继续生效，但没法在这里编辑。",
-                                "An old ACL config could not be parsed. It is kept verbatim and still applies, but cannot be edited here.",
-                                langZh
-                            ),
-                            color = colors.dangerText,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        HmTextButton(
-                            text = T("丢弃旧配置并重新开始", "Discard old config and start over", langZh),
-                            colors = colors,
-                            onClick = {
-                                onConfigChange(
-                                    config.copy(
-                                        aclToml = "",
-                                        aclConfig = AclConfig(),
-                                        aclParseFailed = false,
-                                    )
-                                )
-                            },
-                            danger = true
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            HmToggle(
-                label = T("启用 ACL", "Enable ACL", langZh),
-                checked = config.aclConfig.enabled,
-                onCheckedChange = {
-                    onConfigChange(
-                        config.copy(aclConfig = config.aclConfig.copy(enabled = it))
-                    )
-                },
-                hint = T(
-                    "留空/关闭时不写入任何 ACL 配置",
-                    "When off, no ACL config is written",
-                    langZh
-                ),
+            AclManagementScreen(
+                config = config,
+                onConfigChange = onConfigChange,
+                langZh = langZh,
                 colors = colors
             )
-
-            if (config.aclConfig.enabled) {
-                Spacer(Modifier.height(12.dp))
-
-                config.aclConfig.chains.forEachIndexed { index, chain ->
-                    AclChainBlock(
-                        index = index,
-                        chain = chain,
-                        langZh = langZh,
-                        colors = colors,
-                        onChange = {
-                            onConfigChange(
-                                config.copy(
-                                    aclConfig = config.aclConfig.replaceChain(index, it)
-                                )
-                            )
-                        },
-                        onDelete = {
-                            onConfigChange(
-                                config.copy(
-                                    aclConfig = config.aclConfig.removeChain(index)
-                                )
-                            )
-                        },
-                    )
-                }
-
-                HmTextButton(
-                    text = T("+ 添加链", "+ Add chain", langZh),
-                    colors = colors,
-                    onClick = {
-                        onConfigChange(
-                            config.copy(
-                                aclConfig = config.aclConfig.copy(
-                                    chains = config.aclConfig.chains + AclChain(
-                                        name = "chain-${config.aclConfig.chains.size + 1}",
-                                    )
-                                )
-                            )
-                        )
-                    }
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 运行状态：ACL 配了不代表规则写对了，这里看命中数
-                AclStatsBlock(langZh = langZh, colors = colors)
-            }
         }
     }
 }
@@ -1485,7 +1378,7 @@ fun ConfigForm(
  * @param subtitle 标题右侧的补充说明（例如「已启用门户」）。
  */
 @Composable
-private fun FormCard(
+internal fun FormCard(
     title: String,
     colors: AppColors,
     collapsible: Boolean = true,
@@ -1581,7 +1474,7 @@ private fun FormCard(
  * 默认展开：这些分组里的开关大多是要调的，默认收起反而增加点击次数。
  */
 @Composable
-private fun FormSection(
+internal fun FormSection(
     title: String,
     colors: AppColors,
     defaultExpanded: Boolean = true,
@@ -1975,369 +1868,6 @@ fun <T> HmSegmented(
     }
 }
 
-// ═══════════════════════════════════════════════════════════
-//  ACL 结构化编辑器
-// ═══════════════════════════════════════════════════════════
-
-/** 用逗号/顿号/换行分隔的文本 → 列表（ACL 的 IP、端口等字段共用）。 */
-private fun splitCsv(raw: String): List<String> =
-    raw.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-
-/** 列表 → 逗号分隔文本，用于回填输入框。 */
-private fun joinCsv(values: List<String>): String = values.joinToString(", ")
-
-private fun AclConfig.replaceChain(index: Int, chain: AclChain): AclConfig {
-    val list = chains.toMutableList()
-    if (index in list.indices) list[index] = chain
-    return copy(chains = list)
-}
-
-private fun AclConfig.removeChain(index: Int): AclConfig {
-    val list = chains.toMutableList()
-    if (index in list.indices) list.removeAt(index)
-    return copy(chains = list)
-}
-
-private fun AclChain.replaceRule(index: Int, rule: AclRule): AclChain {
-    val list = rules.toMutableList()
-    if (index in list.indices) list[index] = rule
-    return copy(rules = list)
-}
-
-private fun AclChain.removeRule(index: Int): AclChain {
-    val list = rules.toMutableList()
-    if (index in list.indices) list.removeAt(index)
-    return copy(rules = list)
-}
-
-/** 链类型在 UI 上的显示文案。 */
-private fun chainTypeLabel(type: Int, langZh: Boolean): String = when (type) {
-    AclChainType.INBOUND -> T("入站", "Inbound", langZh)
-    AclChainType.OUTBOUND -> T("出站", "Outbound", langZh)
-    AclChainType.FORWARD -> T("转发", "Forward", langZh)
-    else -> T("未知", "Unknown", langZh)
-}
-
-/** 动作在 UI 上的显示文案。 */
-private fun actionLabel(action: Int, langZh: Boolean): String = when (action) {
-    AclAction.ALLOW -> T("允许", "Allow", langZh)
-    AclAction.DROP -> T("拒绝", "Drop", langZh)
-    else -> T("不处理", "Noop", langZh)
-}
-
-/** 协议在 UI 上的显示文案。 */
-private fun protocolLabel(proto: Int, langZh: Boolean): String = when (proto) {
-    AclProtocol.ANY -> T("任意", "Any", langZh)
-    AclProtocol.TCP -> "TCP"
-    AclProtocol.UDP -> "UDP"
-    AclProtocol.ICMP -> "ICMP"
-    AclProtocol.ICMPV6 -> "ICMPv6"
-    else -> "?"
-}
-
-/**
- * 单条链的编辑块。
- *
- * 用 FormSection（轻量折叠）而不是再嵌一层 FormCard —— 链本身已经在
- * 「访问控制」这张卡里，嵌套玻璃卡会变成一摞浮块，视觉上也重。
- */
-@Composable
-private fun AclChainBlock(
-    index: Int,
-    chain: AclChain,
-    langZh: Boolean,
-    colors: AppColors,
-    onChange: (AclChain) -> Unit,
-    onDelete: () -> Unit,
-) {
-    val title = chain.name.ifBlank { T("未命名链", "Unnamed chain", langZh) }
-    FormSection(
-        title = "$title${if (chain.enabled) "" else T("（已停用）", " (disabled)", langZh)}",
-        colors = colors,
-        defaultExpanded = true,
-    ) {
-        // 危险提示：默认拒绝却没有一条启用的放行规则 —— 会把这个链的流量全拦掉
-        if (chain.isDangerous) {
-            Text(
-                text = T(
-                    "⚠ 默认拒绝且没有启用的放行规则 —— 这条链会拦掉所有流量，可能直接断网。",
-                    "⚠ Default Drop with no enabled Allow rule — this chain blocks everything and may cut off connectivity.",
-                    langZh
-                ),
-                color = colors.dangerText,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-        }
-
-        HmTextField(
-            value = chain.name,
-            onValueChange = { onChange(chain.copy(name = it)) },
-            label = T("链名称", "Chain name", langZh),
-            placeholder = "protect",
-            colors = colors
-        )
-
-        HmSegmented(
-            label = T("链类型", "Chain type", langZh),
-            options = AclChainType.selectable.map { it to chainTypeLabel(it, langZh) },
-            selected = chain.chainType,
-            onSelect = { onChange(chain.copy(chainType = it)) },
-            colors = colors,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmSegmented(
-            label = T("无规则匹配时的动作", "Action when no rule matches", langZh),
-            options = AclAction.selectable.map { it to actionLabel(it, langZh) },
-            selected = chain.defaultAction,
-            onSelect = { onChange(chain.copy(defaultAction = it)) },
-            colors = colors,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmTextField(
-            value = chain.description,
-            onValueChange = { onChange(chain.copy(description = it)) },
-            label = T("描述（可选）", "Description (optional)", langZh),
-            placeholder = "",
-            colors = colors,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmSwitch(
-            checked = chain.enabled,
-            onCheckedChange = { onChange(chain.copy(enabled = it)) },
-            modifier = Modifier.padding(top = 6.dp)
-        )
-        Text(
-            text = T("启用这条链", "Enable this chain", langZh),
-            color = colors.textSecondary,
-            fontSize = 12.sp
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        // ── 规则列表 ──
-        chain.rules.forEachIndexed { ruleIndex, rule ->
-            AclRuleBlock(
-                index = ruleIndex,
-                rule = rule,
-                langZh = langZh,
-                colors = colors,
-                onChange = { onChange(chain.replaceRule(ruleIndex, it)) },
-                onDelete = { onChange(chain.removeRule(ruleIndex)) },
-            )
-        }
-
-        HmTextButton(
-            text = T("+ 添加规则", "+ Add rule", langZh),
-            colors = colors,
-            onClick = {
-                onChange(
-                    chain.copy(
-                        rules = chain.rules + AclRule(
-                            name = "rule-${chain.rules.size + 1}",
-                        )
-                    )
-                )
-            }
-        )
-
-        Spacer(Modifier.height(4.dp))
-        HmTextButton(
-            text = T("删除这条链", "Delete this chain", langZh),
-            colors = colors,
-            onClick = onDelete,
-            danger = true
-        )
-    }
-}
-
-/**
- * 单条规则的编辑块。
- *
- * 字段分层：常用的（名称/动作/协议/源 IP/端口）直接展开，
- * 其余（优先级/目标 IP/源端口/限速/状态跟踪/组）收进「高级」。
- * 列表型字段用逗号分隔的文本框，比一堆 chip 输入在手机上更好操作。
- */
-@Composable
-private fun AclRuleBlock(
-    index: Int,
-    rule: AclRule,
-    langZh: Boolean,
-    colors: AppColors,
-    onChange: (AclRule) -> Unit,
-    onDelete: () -> Unit,
-) {
-    val title = rule.name.ifBlank { T("未命名规则", "Unnamed rule", langZh) }
-    FormSection(
-        title = T("规则 ${index + 1}", "Rule ${index + 1}", langZh) + " · $title",
-        colors = colors,
-        defaultExpanded = false,
-    ) {
-        HmTextField(
-            value = rule.name,
-            onValueChange = { onChange(rule.copy(name = it)) },
-            label = T("规则名称", "Rule name", langZh),
-            placeholder = "allow-lan",
-            colors = colors
-        )
-
-        HmSegmented(
-            label = T("动作", "Action", langZh),
-            options = AclAction.selectable.map { it to actionLabel(it, langZh) },
-            selected = rule.action,
-            onSelect = { onChange(rule.copy(action = it)) },
-            colors = colors,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmSegmented(
-            label = T("协议", "Protocol", langZh),
-            options = AclProtocol.selectable.map { it to protocolLabel(it, langZh) },
-            selected = rule.protocol,
-            onSelect = { onChange(rule.copy(protocol = it)) },
-            colors = colors,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmTextField(
-            value = joinCsv(rule.sourceIps),
-            onValueChange = { onChange(rule.copy(sourceIps = splitCsv(it))) },
-            label = T("源 IP / 网段", "Source IPs", langZh),
-            placeholder = "10.144.144.0/24, 192.168.1.5/32",
-            colors = colors,
-            hint = T("逗号分隔，留空表示不限", "Comma separated; empty = any", langZh),
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        HmTextField(
-            value = joinCsv(rule.ports),
-            onValueChange = { onChange(rule.copy(ports = splitCsv(it))) },
-            label = T("目标端口", "Destination ports", langZh),
-            placeholder = "80, 443, 8000-8100",
-            colors = colors,
-            hint = T("支持单端口和范围，留空表示不限", "Single ports or ranges; empty = any", langZh),
-            modifier = Modifier.padding(top = 10.dp)
-        )
-
-        // ── 高级 ──
-        FormSection(
-            title = T("高级选项", "Advanced", langZh),
-            colors = colors,
-            defaultExpanded = false,
-        ) {
-            HmTextField(
-                value = if (rule.priority == 0) "" else rule.priority.toString(),
-                onValueChange = { onChange(rule.copy(priority = it.toIntOrNull() ?: 0)) },
-                label = T("优先级（0-65535，越大越优先）", "Priority (0-65535, higher wins)", langZh),
-                placeholder = "0",
-                colors = colors,
-                singleLine = true
-            )
-
-            HmTextField(
-                value = joinCsv(rule.destinationIps),
-                onValueChange = { onChange(rule.copy(destinationIps = splitCsv(it))) },
-                label = T("目标 IP / 网段", "Destination IPs", langZh),
-                placeholder = "10.144.144.0/24",
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = joinCsv(rule.sourcePorts),
-                onValueChange = { onChange(rule.copy(sourcePorts = splitCsv(it))) },
-                label = T("源端口", "Source ports", langZh),
-                placeholder = "",
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = rule.description,
-                onValueChange = { onChange(rule.copy(description = it)) },
-                label = T("描述", "Description", langZh),
-                placeholder = "",
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = if (rule.rateLimit == 0) "" else rule.rateLimit.toString(),
-                onValueChange = { onChange(rule.copy(rateLimit = it.toIntOrNull() ?: 0)) },
-                label = T("限速（包/秒，0 = 不限）", "Rate limit (pps, 0 = off)", langZh),
-                placeholder = "0",
-                colors = colors,
-                singleLine = true,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = if (rule.burstLimit == 0) "" else rule.burstLimit.toString(),
-                onValueChange = { onChange(rule.copy(burstLimit = it.toIntOrNull() ?: 0)) },
-                label = T("突发允许量（0 = 不限）", "Burst allowance (0 = off)", langZh),
-                placeholder = "0",
-                colors = colors,
-                singleLine = true,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmToggle(
-                label = T("状态跟踪 (stateful)", "Stateful", langZh),
-                checked = rule.stateful,
-                onCheckedChange = { onChange(rule.copy(stateful = it)) },
-                hint = T(
-                    "开启后已建立的连接不再逐包匹配规则",
-                    "Established connections skip per-packet matching",
-                    langZh
-                ),
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = joinCsv(rule.sourceGroups),
-                onValueChange = { onChange(rule.copy(sourceGroups = splitCsv(it))) },
-                label = T("源组", "Source groups", langZh),
-                placeholder = "",
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmTextField(
-                value = joinCsv(rule.destinationGroups),
-                onValueChange = { onChange(rule.copy(destinationGroups = splitCsv(it))) },
-                label = T("目标组", "Destination groups", langZh),
-                placeholder = "",
-                colors = colors,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-
-            HmSwitch(
-                checked = rule.enabled,
-                onCheckedChange = { onChange(rule.copy(enabled = it)) },
-                modifier = Modifier.padding(top = 6.dp)
-            )
-            Text(
-                text = T("启用这条规则", "Enable this rule", langZh),
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-        HmTextButton(
-            text = T("删除这条规则", "Delete this rule", langZh),
-            colors = colors,
-            onClick = onDelete,
-            danger = true
-        )
-    }
-}
-
 /**
  * 玻璃风格的全宽文字按钮 —— 用于「+ 添加」「删除」这类操作。
  *
@@ -2345,23 +1875,25 @@ private fun AclRuleBlock(
  * ACL 这里需要的是带文字的一行按钮，图标表达不了「+ 添加规则」这种语义。
  */
 @Composable
-private fun HmTextButton(
+internal fun HmTextButton(
     text: String,
     colors: AppColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = LocalConfigEditable.current,
     danger: Boolean = false,
+    /** false 时按内容宽度收缩，用于「+ 添加」这类行内小按钮。 */
+    fillWidth: Boolean = true,
 ) {
     val shape = remember { glassShape(GlassRadius.sm) }
     val glass = glassColors()
     Box(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.4f)
             .glassPress(enabled = enabled, onClick = onClick)
-            .padding(vertical = 9.dp),
+            .padding(horizontal = if (fillWidth) 0.dp else 12.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -2481,7 +2013,7 @@ private fun PortalStatusBlock(
  * 这里直接给出每条规则的命中次数。同样只在进入组合时拉一次。
  */
 @Composable
-private fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
+internal fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
     var stats by remember { mutableStateOf<AclStats?>(null) }
     var loaded by remember { mutableStateOf(false) }
 

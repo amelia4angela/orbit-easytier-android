@@ -138,7 +138,11 @@ fun NodeEditDialog(
 
     var protocol by remember(initial) { mutableStateOf(initial?.protocol ?: "tcp") }
     var address by remember(initial) { mutableStateOf(initial?.address ?: "") }
-    var port by remember(initial) { mutableStateOf(initial?.port ?: "") }
+    // 新增节点时端口预填 11011 的**真实值**。
+    // 早先这里默认空串、只给 placeholder("11011") —— 用户看着框里有 11011 以为已填，
+    // 实际 port 是空，canSave 因此为 false，保存按钮一直是禁用态，点下去毫无反应也
+    // 没有任何提示。这是「添加服务器节点点保存没反应」的真正原因。
+    var port by remember(initial) { mutableStateOf(initial?.port ?: "11011") }
     val canSave = address.isNotBlank() && port.isNotBlank()
 
     HmDialog(
@@ -195,6 +199,23 @@ fun NodeEditDialog(
             keyboardType = KeyboardType.Number,
             colors = colors
         )
+
+        // 按钮禁用时说明原因 —— 否则用户只看到「点了没反应」
+        if (!canSave) {
+            Text(
+                text = when {
+                    address.isBlank() && port.isBlank() ->
+                        T("请填写地址和端口", "Enter address and port", langZh)
+                    address.isBlank() ->
+                        T("请填写服务器地址", "Enter the server address", langZh)
+                    else ->
+                        T("请填写端口", "Enter the port", langZh)
+                },
+                color = colors.textTertiary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+        }
 
         // ── Actions: delete (edit only) / cancel / save ──
         Row(

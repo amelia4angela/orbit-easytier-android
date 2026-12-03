@@ -547,6 +547,20 @@ fun ConfigForm(
                 colors = colors,
                 hint = T("多线程收发，提升吞吐", "Multi-threaded I/O, more throughput", langZh)
             )
+            // 官方 [flags] enable_udp_fec —— UDP 对等连接上的前向纠错，一端开启即双向生效。
+            // 丢包链路（跨境 / 无线）上冗余包可当场补回丢失数据，比等重传快得多；代价是上行流量增加。
+            HmToggle(
+                checked = config.enableUdpFec,
+                onCheckedChange = { onConfigChange(config.copy(enableUdpFec = it)) },
+                label = T("UDP 纠错", "UDP FEC", langZh),
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                hint = T(
+                    "前向纠错补回丢包，丢包链路更稳（费上行）",
+                    "Forward error correction recovers lost packets (uses more uplink)",
+                    langZh
+                )
+            )
             HmToggle(
                 checked = config.privateMode,
                 onCheckedChange = { onConfigChange(config.copy(privateMode = it)) },

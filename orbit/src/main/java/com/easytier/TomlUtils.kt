@@ -49,6 +49,7 @@ object TomlUtils {
         j.put("exitNode", s.exitNode)
         j.put("latencyFirst", s.latencyFirst)
         j.put("multiThread", s.multiThread)
+        j.put("enableUdpFec", s.enableUdpFec)
         j.put("useSmoltcp", s.useSmoltcp)
         j.put("mtu", s.mtu)
         j.put("disableEncrypt", s.disableEncrypt)
@@ -222,6 +223,7 @@ object TomlUtils {
             exitNode = j.optBoolean("exitNode"),
             latencyFirst = j.optBoolean("latencyFirst"),
             multiThread = j.optBoolean("multiThread"),
+            enableUdpFec = j.optBoolean("enableUdpFec"),
             useSmoltcp = j.optBoolean("useSmoltcp"),
             mtu = j.optString("mtu"),
             disableEncrypt = j.optBoolean("disableEncrypt"),
@@ -316,6 +318,8 @@ object TomlUtils {
         BoolFlag("latency_first", "latencyFirst", read = { it.latencyFirst }, write = { c, b -> c.copy(latencyFirst = b) }),
         // 核心默认 multi_thread = true，打开时显式写一次（关闭则保持核心默认）
         BoolFlag("multi_thread", "multiThread", read = { it.multiThread }, write = { c, b -> c.copy(multiThread = b) }),
+        // UDP 前向纠错：一端开启即双向生效，丢包链路上明显降低有效丢包
+        BoolFlag("enable_udp_fec", "enableUdpFec", read = { it.enableUdpFec }, write = { c, b -> c.copy(enableUdpFec = b) }),
         BoolFlag("use_smoltcp", "useSmoltcp", read = { it.useSmoltcp }, write = { c, b -> c.copy(useSmoltcp = b) }),
         BoolFlag("private_mode", "privateMode", read = { it.privateMode }, write = { c, b -> c.copy(privateMode = b) }),
         BoolFlag("accept_dns", "acceptDns", read = { it.acceptDns }, write = { c, b -> c.copy(acceptDns = b) }),
@@ -1457,6 +1461,7 @@ object TomlUtils {
         if (s.exitNode) out.add("出口节点")
         if (s.latencyFirst) out.add("延迟优先")
         if (s.multiThread) out.add("多线程")
+        if (s.enableUdpFec) out.add("UDP 纠错")
         if (s.useSmoltcp) out.add("smoltcp")
         if (s.disableEncrypt) out.add("禁用加密")
         if (s.privateMode) out.add("私有模式")

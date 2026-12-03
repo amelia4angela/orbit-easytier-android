@@ -80,6 +80,14 @@ data class ConfigState(
     // Performance
     val latencyFirst: Boolean = false,
     val multiThread: Boolean = false,
+    /**
+     * UDP 前向纠错 —— 官方 `[flags] enable_udp_fec`（默认 false）。
+     *
+     * 在 UDP 对等连接上双向启用纠错，**仅需一端开启**。
+     * 丢包链路上冗余包可当场恢复丢失数据，明显降低有效丢包（实测 25-35% → 3-10%）。
+     * 代价是上行流量增加（冗余包）。
+     */
+    val enableUdpFec: Boolean = false,
     val useSmoltcp: Boolean = false,
 
     // Security

@@ -128,6 +128,12 @@ class EasyTierManager private constructor(
     companion object {
         private const val TAG = "EasyTierManager"
 
+        /** start() 返回码：已有一次启动在进行中（不是成功，别再等 VIP）。 */
+        const val START_ALREADY_IN_FLIGHT = -2
+
+        /** start() 返回码：核心正以**不同配置**在运行，必须先停止（不是成功）。 */
+        const val START_CONFIG_MISMATCH = -3
+
         @Volatile
         private var instance: EasyTierManager? = null
 
@@ -179,6 +185,16 @@ class EasyTierManager private constructor(
 
     /** 「有一次启动正在进行」标志（替代原来把同步 JNI 放在 @Synchronized 里的做法）。 */
     @Volatile private var startInFlight = false
+
+    /**
+     * 停止代数：每次 stop() 完成后 +1。
+     *
+     * 为什么要它：`stopping` 只在 stop() 执行**期间**为 true。若一次启动的同步 JNI
+     * 恰好在 stop() 结束之后才返回 0，`stopping` 已经复位，启动方就会把 `_isRunning`
+     * 置回 true —— 核心其实刚被杀掉，于是又回到「标志在跑、核心已死」的老问题。
+     * 所以启动方在发起前记下代数，返回时对比，变了就作废本次启动。
+     */
+    @Volatile private var stopEpoch = 0L
 
     @Volatile
     private var _isRunning = false
@@ -237,13 +253,23 @@ class EasyTierManager private constructor(
      */
     fun start(instanceName: String, networkConfig: String, noTunMode: Boolean = false, dnsServer: String? = null): Int {
         val dns = dnsServer?.trim()?.takeIf { it.isNotEmpty() }
-        if (!beginStart(instanceName, networkConfig)) return 0
+        when (val gate = beginStart(instanceName, networkConfig)) {
+            StartGate.OK -> Unit
+            // 已经以**完全相同的配置**在运行：幂等，算成功
+            StartGate.ALREADY_SAME -> return 0
+            // 其它情况一律如实报错。这里绝不能 return 0 —— 0 在调用方等价于「启动成功」，
+            // 会让状态机去等一个根本不存在的实例（「假装成功」）。
+            StartGate.IN_FLIGHT -> return START_ALREADY_IN_FLIGHT
+            StartGate.CONFIG_MISMATCH -> return START_CONFIG_MISMATCH
+        }
         if (dns != null) AppLogger.i(TAG, "Custom DNS will be pushed to TUN: $dns")
 
+        // 记下启动开始时的「代数」：若这期间 stop() 跑过（代数变化），本次启动的结果必须作废。
+        val epochAtStart = stopEpoch
         try {
             val result = EasyTierJNI.runNetworkInstance(networkConfig)
             if (result == 0) {
-                if (stopping) {
+                if (stopping || stopEpoch != epochAtStart) {
                     // 启动期间用户已经点了停止：绝不能把状态翻回「运行中」，
                     // 否则会留下「标志在跑、核心已死」的假状态。这里直接收回。
                     AppLogger.w(TAG, "start finished while stopping — reclaming instance")
@@ -285,16 +311,16 @@ class EasyTierManager private constructor(
      * - 已有启动在进行中：也返回 false（避免并发启动出两个 native 实例）。
      */
     @Synchronized
-    private fun beginStart(instanceName: String, networkConfig: String): Boolean {
+    private fun beginStart(instanceName: String, networkConfig: String): StartGate {
         if (startInFlight) {
             AppLogger.w(TAG, "EasyTier start already in flight — ignoring duplicate start")
-            return false
+            return StartGate.IN_FLIGHT
         }
         if (_isRunning) {
             val same = currentInstanceName == instanceName && currentNetworkConfig == networkConfig
             if (same) {
                 AppLogger.w(TAG, "EasyTier is already running with identical config")
-                return false
+                return StartGate.ALREADY_SAME
             }
             AppLogger.e(
                 TAG,
@@ -302,11 +328,14 @@ class EasyTierManager private constructor(
                     "(running=$currentInstanceName, requested=$instanceName) — refusing to fake success"
             )
             onStatusUpdate?.invoke("Stop the running instance first (config changed)")
-            return false
+            return StartGate.CONFIG_MISMATCH
         }
         startInFlight = true
-        return true
+        return StartGate.OK
     }
+
+    /** [beginStart] 的判定结果。 */
+    private enum class StartGate { OK, ALREADY_SAME, IN_FLIGHT, CONFIG_MISMATCH }
 
     /**
      * 停止 EasyTier 实例（**同步 JNI，必须在 IO 线程调用**）
@@ -344,6 +373,8 @@ class EasyTierManager private constructor(
             tunStartedFor = ""
             _isRunning = false
             stopping = false
+            // 推进代数：让「stop 期间还在跑的启动」在返回时能发现自己的结果已经作废
+            stopEpoch++
         }
 
         onStopped?.invoke()

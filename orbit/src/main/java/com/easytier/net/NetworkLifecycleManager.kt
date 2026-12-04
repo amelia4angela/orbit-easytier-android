@@ -118,6 +118,29 @@ class NetworkLifecycleManager private constructor(app: Context) {
         /** 等 TUN 时的轮询间隔（只读一个 @Volatile 标志，几乎零开销）。 */
         private const val TUN_POLL_INTERVAL_MS = 200L
 
+        /**
+         * 健康探针（`probeNetworkStatusBlocking`，同步 JNI + JSON 解析）的超时。
+         * native 卡死时它永远不会返回，也没有取消点 —— 不设超时会让监控协程永久阻塞，
+         * 连 NATIVE_HANG 检测都跑不到（最需要它的时候反而失效）。
+         */
+        private const val PROBE_TIMEOUT_MS = 3_000L
+
+        /** 隧道稳定 Connected 后的监控降频间隔（2s 常驻同步 JNI 纯耗电）。 */
+        private const val MONITOR_INTERVAL_STEADY_MS = 10_000L
+
+        /**
+         * 进程级自动重试总预算。单会话 8 次 × 无上限会话 = 永远重试；
+         * 这里封顶，只有真正连上或用户手动启动才清零。
+         */
+        private const val MAX_TOTAL_AUTO_RETRIES = 24
+
+        /**
+         * 「网络恢复 → 立即重试」信号的最小间隔。
+         * 没有它会形成：WiFi 弱信号每几秒抖动 → 每个 500ms 去抖窗口都触发一次
+         * hardCleanup + 重建，「指数退避」形同虚设。
+         */
+        private const val URGENT_RETRY_MIN_GAP_MS = 10_000L
+
         /** 建 TUN 失败后的冷却时间：避免每 2s 轮询都打一遍 startService（日志/系统调用风暴）。 */
         private const val TUN_RETRY_COOLDOWN_MS = 5_000L
 
@@ -346,6 +369,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
         )
         lastRequest = req
         policy.reset()
+        // 用户手动启动：清空进程级自动重试预算（否则一旦耗尽，之后每次点击都被拒）
+        totalAutoRetries = 0
+        lastUrgentAt = 0L
         lastTunFailAt = 0L
         val job = scope.async { runStart(myGen, req) }
         return try {
@@ -559,6 +585,21 @@ class NetworkLifecycleManager private constructor(app: Context) {
     @Volatile
     private var selfCleanupInProgress = false
 
+    /** 上一次「网络恢复 → 立即重试」信号的时刻（用于最小间隔去重）。 */
+    @Volatile
+    private var lastUrgentAt = 0L
+
+    /**
+     * **进程级**自动重试总预算。
+     *
+     * 为什么需要：`RecoveryPolicy` 的 8 次上限是「单会话」预算（每次进 runRecovery 都
+     * `policy.reset()`），而监控协程在 CoreFailed 之后仍然存活，几分钟后又会 enterRecovery
+     * 开一轮**全新的 8 次** —— 底层故障持续时就是无上限的「硬杀核心 + 关 TUN → 重建 → 再失败」
+     * 循环。这里再压一层总预算，只有**真正连上**或**用户手动启动**才清零。
+     */
+    @Volatile
+    private var totalAutoRetries = 0
+
     /**
      * 由 [EasyTierVpnService.onRevoke] 在其原有逻辑之后**追加**调用。
      * 只在「本状态机认为隧道活着」时才判为被接管：用户主动 stop() 时状态已是 Stopping，
@@ -580,15 +621,30 @@ class NetworkLifecycleManager private constructor(app: Context) {
         }
         scope.launch {
             val myGen = generation.incrementAndGet()
-            monitorJob?.cancel()
-            monitorJob = null
+            stopMonitor()
             recoveryJob?.cancel()
             recoveryJob = null
-            NetworkDiagnostics.log(
-                "vpn:takeover", DiagCategory.VPN_TAKEOVER,
-                mapOf("generation" to myGen, "prev" to current.toUiLabel(false))
-            )
-            if (isCurrent(myGen)) emitState(NetState.VpnConflict)
+            // 区分两种 revoke：
+            // ① 没有别的 VPN 占着默认网络 → 是用户从系统设置里自己断开的（或我们的 TUN 被系统收走）。
+            //    旧实现一律判 VpnConflict，UI 停在「被其他 VPN 占用」且**核心继续空跑**、不自动重试。
+            // ② 默认网络已被别的 VPN 占住 → 真的被接管。
+            val userDisconnected = !vpnHoldsDefaultNetwork()
+            if (userDisconnected) {
+                NetworkDiagnostics.log(
+                    "vpn:user-disconnect", DiagCategory.VPN_TAKEOVER,
+                    mapOf("generation" to myGen, "prev" to current.toUiLabel(false))
+                )
+                // 隧道没了核心不该继续跑：否则 native 实例带着 socket 空转、还挡着下次启动
+                runCatching { EasyTierManager.getInstance().stop() }
+                    .onFailure { AppLogger.w(TAG, "stop after revoke failed: ${it.message}") }
+                if (isCurrent(myGen)) emitState(NetState.Stopped)
+            } else {
+                NetworkDiagnostics.log(
+                    "vpn:takeover", DiagCategory.VPN_TAKEOVER,
+                    mapOf("generation" to myGen, "prev" to current.toUiLabel(false))
+                )
+                if (isCurrent(myGen)) emitState(NetState.VpnConflict)
+            }
         }
     }
 
@@ -648,8 +704,14 @@ class NetworkLifecycleManager private constructor(app: Context) {
         if (snap.hasInternet) {
             outageLogged = false
             if (cur is NetState.Reconnecting || cur is NetState.WaitingNetwork) {
-                // 网络恢复：允许立即触发一次恢复尝试（不等退避）
-                urgentRetry.trySend(Unit)
+                // 网络恢复：允许立即触发一次恢复尝试（不等退避）。
+                // 但必须限频：WiFi 弱信号 / 门户认证这类几秒抖动一次的场景，否则每个
+                // 500ms 去抖窗口都会立刻打断退避，等于「清理 → 重建」死循环。
+                val nowMs = SystemClock.elapsedRealtime()
+                if (nowMs - lastUrgentAt >= URGENT_RETRY_MIN_GAP_MS) {
+                    lastUrgentAt = nowMs
+                    urgentRetry.trySend(Unit)
+                }
                 // 恢复协程已经退出（等网络等过头）→ 重新拉起，否则状态会卡在 WaitingNetwork。
                 // 正在跑 start 流程时不抢方向盘（那是用户的启动，不是恢复）。
                 if (!startPhaseActive && recoveryJob?.isActive != true) {
@@ -715,6 +777,18 @@ class NetworkLifecycleManager private constructor(app: Context) {
 
     // ── 监控循环（健康判定） ──
 
+    /**
+     * 停止监控循环的统一入口。
+     *
+     * 为什么要封装：旧代码在 `onTunBlocked` 里只写 `monitorJob = null` 而**没有 cancel**，
+     * 那个协程其实还在跑（代数未变，`isCurrent` 仍为真）。于是「新启动的监控 + 孤儿监控」
+     * 会同时 probe / ensureTunEstablished / 互相覆盖状态，而 `stop()` 拿到 null 也取消不掉它。
+     */
+    private fun stopMonitor() {
+        monitorJob?.cancel()
+        monitorJob = null
+    }
+
     private fun startMonitor(gen: Long): Job = scope.launch(Dispatchers.IO) {
         var lastVip: String? = null
         var failStreak = 0
@@ -726,8 +800,14 @@ class NetworkLifecycleManager private constructor(app: Context) {
 
         while (isActive) {
             if (!isCurrent(gen)) return@launch
-            // 同步 JNI + JSON 解析：全在 IO 线程，主线程一个字节都不碰
-            val probe: NetworkProbe? = runCatching { core.probeNetworkStatusBlocking() }.getOrNull()
+            // 同步 JNI + JSON 解析：全在 IO 线程，主线程一个字节都不碰。
+            // 外面套 withTimeoutOrNull + 切到另一个调度器：调用方在 await 时挂起，
+            // 超时才能真正生效（同一调度器里 withContext 会内联执行，超时点根本走不到）。
+            val probe: NetworkProbe? = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+                withContext(Dispatchers.Default) {
+                    runCatching { core.probeNetworkStatusBlocking() }.getOrNull()
+                }
+            }
             if (!isCurrent(gen)) return@launch
             val now = SystemClock.elapsedRealtime()
 
@@ -751,6 +831,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
                         tunFailStreak = 0
                         // **Connected 的唯一发源地**：VIP 已读到 且 isTunUp() 为 true
                         if (_state.value !is NetState.Connected) {
+                            // 真正连上了：下次故障重新获得完整预算
+                            totalAutoRetries = 0
                             emit(gen, NetState.Connected(vip, now))
                             NetworkDiagnostics.trace(
                                 "monitor:connected",
@@ -903,7 +985,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     return@launch
                 }
             }
-            delay(MONITOR_INTERVAL_MS)
+            // 稳定 Connected 期间降频到 10s：2s 一轮的同步 JNI 是持续的耗电来源，
+            // 而稳定期不需要 2s 粒度；过渡/异常状态仍保持 2s。
+            delay(
+                if (_state.value is NetState.Connected) MONITOR_INTERVAL_STEADY_MS
+                else MONITOR_INTERVAL_MS
+            )
         }
     }
 
@@ -1043,7 +1130,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
         )
         // 建 TUN 已确定失败：监控循环不该再跑（下一次用户启动会重建）
-        monitorJob = null
+        // 注意必须 cancel，不能只把字段置 null（否则协程继续跑成孤儿）
+        stopMonitor()
         if (takenByOtherVpn) {
             emit(gen, NetState.VpnConflict)
         } else {
@@ -1153,13 +1241,27 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 return
             }
             attempt++
-            if (policy.exceeded(attempt)) {
+            totalAutoRetries++
+            if (policy.exceeded(attempt) || totalAutoRetries > MAX_TOTAL_AUTO_RETRIES) {
                 // 5) 达上限：转 CoreFailed，停止自动重试（手动启动入口仍可用）
                 NetworkDiagnostics.log(
                     "recovery:exhausted", DiagCategory.STALE_CONNECTION,
-                    mapOf("generation" to gen, "attempts" to (attempt - 1))
+                    mapOf(
+                        "generation" to gen,
+                        "attempts" to (attempt - 1),
+                        "totalAttempts" to totalAutoRetries,
+                        "budget" to MAX_TOTAL_AUTO_RETRIES
+                    )
                 )
-                emit(gen, NetState.CoreFailed("reconnect attempts exhausted (${attempt - 1})"))
+                // 必须显式停掉监控：否则它会在 CoreFailed 后继续跑，并再次 enterRecovery
+                stopMonitor()
+                recoveryJob = null
+                emit(
+                    gen,
+                    NetState.CoreFailed(
+                        "reconnect attempts exhausted (${attempt - 1}, total $totalAutoRetries)"
+                    )
+                )
                 return
             }
 

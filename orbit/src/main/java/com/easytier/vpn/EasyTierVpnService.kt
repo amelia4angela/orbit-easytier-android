@@ -29,6 +29,8 @@ enum class TunEstablishError {
     ESTABLISH_NULL,
     /** 失败同时 `VpnService.prepare()` 不为 null：授权丢了，需要重新授权。 */
     PERMISSION_MISSING,
+    /** 核心拒绝接住 TUN fd（`setTunFd` 返回非 0）—— TUN 建起来了但没人在读包。 */
+    SET_FD_FAILED,
     /** onStartCommand 抛异常（参数非法等）。 */
     UNKNOWN
 }
@@ -89,6 +91,8 @@ class EasyTierVpnService : VpnService() {
     }
 
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
+    /** teardown 幂等：onRevoke 既可能由系统回调，也可能被 EasyTierManager 直接调用。 */
+    @Volatile private var tornDown = false
     private var notificationHelper: NotificationHelper? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -106,6 +110,9 @@ class EasyTierVpnService : VpnService() {
         // 追加（原有顺序不变）：service 自己保证 EasyTierManager 单例存在 ——
         // 进程被系统重建、Activity 从未创建过时，仍能安全地调 getInstance()。
         runCatching { EasyTierManager.init(this) }
+        // 磁贴启动 / 进程被系统重建时 Activity 从未创建过，RuntimeTuning 的档位会是默认值
+        // （通知 5s 一刷、日志按 standard）。这里补一次加载，保证任何入口都生效。
+        runCatching { com.easytier.RuntimeTuning.load(this) }
         notificationHelper = NotificationHelper(this)
         notificationHelper?.createChannels()
         AppLogger.d(TAG, "Service created")
@@ -121,9 +128,20 @@ class EasyTierVpnService : VpnService() {
 
         AppLogger.i(TAG, "onStartCommand: ipv4=$ipv4Address, instance=$name")
 
+        // 幂等：参数一致且 TUN 仍然健在时直接返回，绝不重复 establish。
+        // 重复 establish 会覆盖 vpnInterface 字段（旧 fd 只能等 GC），
+        // 并让核心收到第二次 setTunFd。
+        if (lastEstablished && self != null && vpnInterface != null && establishedIpv4 == ipv4Address) {
+            AppLogger.i(TAG, "onStartCommand: TUN already established for $ipv4Address — skip")
+            return START_STICKY
+        }
+
         try {
             val builder = Builder()
-            builder.setMtu(1400)
+            // 默认 1400（与官方一致）；用户若在配置里设了 MTU 且值合法，则用它，
+            // 避免「UI 上的 MTU 设置空转」。
+            val mtu = intent.getIntExtra("mtu", 0).takeIf { it in 1024..1500 } ?: 1400
+            builder.setMtu(mtu)
 
             val parts = ipv4Address.split("/")
             builder.addAddress(parts[0], if (parts.size > 1) parts[1].toInt() else 24)
@@ -137,10 +155,22 @@ class EasyTierVpnService : VpnService() {
             builder.addRoute("192.168.0.0", 16)
             builder.setSession(name)
 
-            // Custom DNS pushed into the TUN interface (empty = keep system DNS)
+            // Custom DNS pushed into the TUN interface (empty = keep system DNS)。
+            // addDnsServer 对非法地址抛 IllegalArgumentException，早前它会把整条 TUN 建立
+            // 拖进 catch(Throwable) 并被记成 UNKNOWN；现在先校验，非法就降级为系统 DNS。
             intent.getStringExtra("dns_server")?.trim()?.takeIf { it.isNotEmpty() }?.let { dns ->
-                builder.addDnsServer(dns)
-                AppLogger.i(TAG, "TUN DNS server set to $dns")
+                // 只接受 IP 字面量（IPv4 点分 / 含冒号的 IPv6），不做 DNS 解析
+                // （`InetAddress.parseNumericAddress` 是隐藏 API，编译期不可见）
+                val ok = isIpv4Literal(dns) ||
+                    (dns.contains(':') && runCatching { java.net.InetAddress.getByName(dns) }.isSuccess)
+                if (!ok) {
+                    AppLogger.w(TAG, "忽略非法 DNS(\"$dns\")：不是 IP 字面量，回退系统 DNS")
+                }
+                if (ok) {
+                    runCatching { builder.addDnsServer(dns) }
+                        .onSuccess { AppLogger.i(TAG, "TUN DNS server set to $dns") }
+                        .onFailure { AppLogger.w(TAG, "addDnsServer(\"$dns\") 失败，回退系统 DNS：${it.message}") }
+                }
             }
 
             // ── 网络层修复（对齐官方 APK 的 VpnService 配置）─────────────────────
@@ -156,12 +186,12 @@ class EasyTierVpnService : VpnService() {
             //    本 TUN 只声明了 IPv4 路由（proxyCidrs + 三条私有段）；若不显式放行
             //    IPv6，Android 会把 IPv6 黑洞化，而连接公网 peer（比如
             //    chao.hsh-chao.top → 240e:…）走的正是 IPv6。allowFamily 需要 API 33+。
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runCatching { builder.allowFamily(OsConstants.AF_INET6) }
-                    .onFailure { AppLogger.e(TAG, "allowFamily(AF_INET6) failed", it) }
-            } else {
-                AppLogger.i(TAG, "API ${Build.VERSION.SDK_INT} < 33，跳过 allowFamily(AF_INET6)")
-            }
+            // `allowFamily(int)` 自 **API 21** 起可用（官方文档 "Added in API level 21"），
+            // minSdk = 23 已完全覆盖，因此无条件调用。
+            // 早前误写成 `>= TIRAMISU(33)`，导致 Android 5.1–12L 上 IPv6 一直被系统黑洞，
+            // IPv6 peer（如 chao.hsh-chao.top → 240e:…）根本连不上。
+            runCatching { builder.allowFamily(OsConstants.AF_INET6) }
+                .onFailure { AppLogger.e(TAG, "allowFamily(AF_INET6) failed", it) }
 
             // ③ 阻塞模式：与官方 APK 对齐，setTunFd 之后核心按阻塞方式读包。
             runCatching { builder.setBlocking(true) }
@@ -169,12 +199,20 @@ class EasyTierVpnService : VpnService() {
 
             AppLogger.i(
                 TAG,
-                "TUN 配置: mtu=1400 routes=${proxyCidrs + listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")} " +
-                    "disallowSelf=true allowFamilyV6=${Build.VERSION.SDK_INT >= 33} blocking=true"
+                "TUN 配置: mtu=$mtu routes=${proxyCidrs + listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")} " +
+                    "disallowSelf=true allowFamilyV6=true blocking=true"
             )
+
+            // 覆盖字段前先收掉上一个 TUN：旧代码直接赋值覆盖，fd 只能等 GC，重建 TUN 就漏一个。
+            runCatching { vpnInterface?.close() }
+            vpnInterface = null
 
             vpnInterface = builder.establish()
             if (vpnInterface == null) {
+                // 同一 service 实例上可能残留上一轮的「已建立」状态（restartVpnService 等路径），
+                // 必须清掉，否则 isTunUp() 仍为 true，ensureTunEstablished 会直接返回 ALREADY_UP。
+                lastEstablished = false
+                establishedIpv4 = null
                 // 第四批：把失败原因留在静态字段上（TUN 参数一行未改），
                 // 由 EasyTierManager.ensureTunEstablished() 立刻读走 → 状态机不再傻等 10s。
                 lastEstablishError = if (vpnPermissionLost()) {
@@ -194,19 +232,29 @@ class EasyTierVpnService : VpnService() {
             }
             val fd = iface.fd
             AppLogger.i(TAG, "setTunFd name=$name fd=$fd")
-            // 追加（不改参数）：establish() 成功即证明 TUN 真的建起来了，供状态机判定 Connected
+            val result = EasyTierJNI.setTunFd(name, fd)
+            if (result != 0) {
+                // 核心没接住这个 fd：TUN 建起来了但没人在读包。
+                // **绝不能**把 lastEstablished 置 true —— isTunUp() 是状态机判定 Connected 的
+                // 唯一依据，置错会让 UI 报「已连接」，而 10/8 等被劫持的流量全变黑洞，
+                // 且重连逻辑永远不会触发。这里直接拆掉这个 TUN 并让上层立刻看到失败。
+                val err = EasyTierJNI.getLastError()
+                lastEstablished = false
+                establishedIpv4 = null
+                lastEstablishError = TunEstablishError.SET_FD_FAILED
+                lastEstablishErrorAt = SystemClock.elapsedRealtime()
+                AppLogger.e(TAG, "setTunFd failed: result=$result error=$err — tearing down TUN")
+                runCatching { vpnInterface?.close() }
+                vpnInterface = null
+                return START_NOT_STICKY
+            }
+            // 只有核心确实接住 fd 之后才算 TUN 可用（供状态机判定 Connected）
             lastEstablished = true
             establishedIpv4 = ipv4Address
+            tornDown = false
             // 第四批：**只有成功才清错误**，让「上一次失败原因」能被状态机读到
             lastEstablishError = TunEstablishError.NONE
-            AppLogger.i(TAG, "TUN established: $ipv4Address")
-            val result = EasyTierJNI.setTunFd(name, fd)
-            if (result == 0) {
-                AppLogger.i(TAG, "TUN fd set: fd=$fd")
-            } else {
-                val err = EasyTierJNI.getLastError()
-                AppLogger.e(TAG, "setTunFd failed: result=$result error=$err")
-            }
+            AppLogger.i(TAG, "TUN established: $ipv4Address (fd=$fd)")
 
             // ── Foreground notification ──
             currentIp = parts[0]
@@ -232,9 +280,13 @@ class EasyTierVpnService : VpnService() {
 
         } catch (t: Throwable) {
             AppLogger.e(TAG, "onStartCommand exception", t)
-            // 第四批：异常同样是「establish 失败」，必须让状态机看见
-            lastEstablishError = TunEstablishError.UNKNOWN
-            lastEstablishErrorAt = SystemClock.elapsedRealtime()
+            // 只有「TUN 还没建立」时异常才等价于 establish 失败。
+            // establish + setTunFd 都已成功（lastEstablished == true）之后，
+            // 通知/前台服务之类的异常不能让状态机误判成 TUN_BLOCKED（假失败）。
+            if (!lastEstablished) {
+                lastEstablishError = TunEstablishError.UNKNOWN
+                lastEstablishErrorAt = SystemClock.elapsedRealtime()
+            }
         }
         return START_STICKY
     }
@@ -261,12 +313,22 @@ class EasyTierVpnService : VpnService() {
         // Cancel the notification so nothing lingers in the shade after disconnect
         notificationHelper?.cancel()
         self = null
-        // Android VpnService.super.onDestroy() tears down the TUN internally.
-        // Do NOT manually close vpnInterface here — that's what onRevoke is for.
+        // 显式关闭：android.net.VpnService 的方法表里没有重写 onDestroy，
+        // super.onDestroy() 走的只是 Service.onDestroy()，不会关这个 ParcelFileDescriptor。
+        // 不关就只能等 GC，重建 TUN 时会持续漏 fd。
+        runCatching { vpnInterface?.close() }
+        vpnInterface = null
         super.onDestroy()
     }
 
     override fun onRevoke() {
+        // 幂等：EasyTierManager.stop() / notifyExternalRevoke() 会把 onRevoke 当普通方法直接调，
+        // 而 onRevoke 自己又会回调它们，可能走两遍清理（两次 super.onRevoke、重复诊断事件）。
+        if (tornDown) {
+            AppLogger.d(TAG, "onRevoke: already torn down — skip")
+            return
+        }
+        tornDown = true
         AppLogger.d(TAG, "onRevoke: closing fd")
         // 追加（原有行为不变）：fd 已关闭，TUN 不再算「起来了」。
         // 第四批：同 onDestroy —— 不清 lastEstablishError，保留最后一次失败原因。
@@ -290,6 +352,10 @@ class EasyTierVpnService : VpnService() {
         try {
             NetworkLifecycleManager.getInstance(this).onVpnRevoked()
         } catch (_: Exception) { }
+
+        // 隧道已被撤销：服务不该继续以 started 状态挂着（否则 self 残留一个没有 TUN 的实例，
+        // 会让 EasyTierManager 的 serviceAlive 判断误认为「正在起」）。
+        runCatching { stopSelf() }
 
         super.onRevoke()
     }
@@ -316,6 +382,15 @@ class EasyTierVpnService : VpnService() {
     /** Called by MainActivity to update the IP shown in the notification. */
     fun updateIp(newIp: String?) {
         currentIp = newIp
+    }
+
+    /** IPv4 点分十进制字面量校验（不做 DNS 解析）。 */
+    private fun isIpv4Literal(s: String): Boolean {
+        val parts = s.trim().split('.')
+        if (parts.size != 4) return false
+        return parts.all { p ->
+            p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() in 0..255
+        }
     }
 
     private fun parseCidr(cidr: String): Pair<String, Int>? {

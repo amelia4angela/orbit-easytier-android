@@ -15,7 +15,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- RECEIVE_BOOT_COMPLETED 已移除：全仓没有任何 BOOT_COMPLETED receiver，
+         这条权限声明的「开机自启」并不存在（用户也明确否掉过自动拉起）。 -->
     <!-- In-app APK update: hand the downloaded file to the system package installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -74,6 +75,11 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <!-- targetSdk 34 要求 specialUse 型前台服务声明用途说明（Play 审核也读这一项）。
+                 缺了运行时不受影响，但「FGS 用途申报不完整」会被判不合规。 -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VpnService mesh tunnel: keeps the EasyTier overlay network socket alive while the app is in background" />
         </service>
 
         <!-- Quick Settings tile: one-tap start / stop from the notification shade -->

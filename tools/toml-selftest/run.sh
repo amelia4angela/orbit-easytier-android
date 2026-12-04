@@ -55,6 +55,8 @@ java -cp "$KC:$STD:$REFLECT:$TROVE:$DAEMON:$COROUTINES:$ANN" org.jetbrains.kotli
   -classpath "$DEPS:$STD" -d "$OUT" -no-reflect -nowarn \
   "$REPO/orbit/src/main/java/com/easytier/TomlUtils.kt" \
   "$REPO/orbit/src/main/java/com/easytier/ui/ConfigState.kt" \
+  Stubs.kt \
+  StubsUi.kt \
   SelfTest.kt
 
 java -cp "$OUT:$DEPS:$STD" SelfTestKt

@@ -156,17 +156,25 @@ class EasyTierManager private constructor(
     }
 
     // ── 实例状态 ──
-    private var currentInstanceName: String = ""
-    private var currentNoTunMode: Boolean = false
+    // 这几个字段跨线程读写（start 在调用方 IO 线程写，probe/tunKey 在监控协程读，
+    // getStatus 在主线程读），缺 @Volatile 会读到陈旧实例名 → 误判 stale-vip / 无谓重建 TUN。
+    @Volatile private var currentInstanceName: String = ""
+    @Volatile private var currentNoTunMode: Boolean = false
     /** Custom DNS to push into the TUN interface (null = keep system DNS) */
-    private var currentDnsServer: String? = null
+    @Volatile private var currentDnsServer: String? = null
+    /** 最近一次成功启动用的 TOML（用于取用户配置的 MTU 等） */
+    @Volatile private var currentNetworkConfig: String = ""
+    /** startService 抛出的异常（用于区分「暂时性后台限制」与「终态失败」） */
+    @Volatile private var lastStartServiceError: Throwable? = null
 
     @Volatile
     private var _isRunning = false
     val isRunningInternal: Boolean get() = _isRunning
 
+    @Volatile
     private var currentIpv4: String? = null
         private set
+    @Volatile
     private var currentProxyCidrs: List<String> = emptyList()
         private set
 
@@ -204,24 +212,27 @@ class EasyTierManager private constructor(
      *
      * @return JNI 结果码，0 = 成功；-1 = 抛异常；其它为 native 错误码
      */
+    @Synchronized
     fun start(instanceName: String, networkConfig: String, noTunMode: Boolean = false, dnsServer: String? = null): Int {
         if (_isRunning) {
             AppLogger.w(TAG, "EasyTier is already running")
             return 0
         }
 
-        currentInstanceName = instanceName
-        currentNoTunMode = noTunMode
-        currentDnsServer = dnsServer?.trim()?.takeIf { it.isNotEmpty() }
-        // 新的一次启动：上一轮 TUN 的参数记忆作废（实例名可能变了）
-        tunStartedFor = ""
-        if (currentDnsServer != null) {
-            AppLogger.i(TAG, "Custom DNS will be pushed to TUN: $currentDnsServer")
-        }
+        val dns = dnsServer?.trim()?.takeIf { it.isNotEmpty() }
+        if (dns != null) AppLogger.i(TAG, "Custom DNS will be pushed to TUN: $dns")
 
         return try {
             val result = EasyTierJNI.runNetworkInstance(networkConfig)
             if (result == 0) {
+                // 参数只在**真正启动成功**后才落库：否则失败时 currentInstanceName 会变成
+                // 一个并不存在的实例名，后续 tunKey / RPC / probe 全部基于错误身份。
+                currentInstanceName = instanceName
+                currentNoTunMode = noTunMode
+                currentDnsServer = dns
+                currentNetworkConfig = networkConfig
+                // 新的一次启动：上一轮 TUN 的参数记忆作废（实例名可能变了）
+                tunStartedFor = ""
                 _isRunning = true
                 AppLogger.i(TAG, "EasyTier instance started: $instanceName")
                 onStatusUpdate?.invoke("Starting...")
@@ -242,6 +253,7 @@ class EasyTierManager private constructor(
      * 停止 EasyTier 实例（**同步 JNI，必须在 IO 线程调用**）
      * 这是停止 VPN 的唯一途径 — Activity 销毁不会调用此方法
      */
+    @Synchronized
     fun stop() {
         if (!_isRunning) {
             AppLogger.w(TAG, "EasyTier is not running")
@@ -249,25 +261,26 @@ class EasyTierManager private constructor(
             return
         }
 
-        _isRunning = false
-
+        // 顺序与锁都很关键：
+        // ① 先停 Rust 实例，让它不再持有这个 fd 读包 —— 旧实现先 close(fd) 再 stopAllInstances，
+        //    核心可能在已关闭（甚至已被复用的）fd 号上继续 read/write。
+        // ② `_isRunning` 必须**最后**才置 false。旧实现先置 false 再清理，中间窗口进来的
+        //    start() 会看到 false 直接启动，随后被这一轮 in-flight 的 stopAllInstances() 杀掉，
+        //    _isRunning 却留在 true，之后所有 start() 都 return 0「假装成功」。
         try {
-            // 1. 关闭 TUN fd 先于 stopService（v66 官方顺序）
-            try { EasyTierVpnService.self?.onRevoke() } catch (_: Exception) { }
-
-            // 2. 停止 VpnService
-            stopVpnService()
-
-            // 3. 停止 Rust 实例
-            EasyTierJNI.stopAllInstances()
+            runCatching { EasyTierJNI.stopAllInstances() }
+                .onFailure { AppLogger.e(TAG, "stopAllInstances failed", it) }
+            runCatching { EasyTierVpnService.self?.onRevoke() }
+                .onFailure { AppLogger.w(TAG, "onRevoke failed: ${it.message}") }
+            runCatching { stopVpnService() }
+                .onFailure { AppLogger.w(TAG, "stopVpnService failed: ${it.message}") }
             AppLogger.i(TAG, "EasyTier instance stopped: $currentInstanceName")
-
-            // 4. 重置状态
+        } finally {
+            // 无论上面哪一步失败，状态都必须复位（否则 UI 显示已停止、内部还以为在跑）
             currentIpv4 = null
             currentProxyCidrs = emptyList()
             tunStartedFor = ""
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Exception in stop", e)
+            _isRunning = false
         }
 
         onStopped?.invoke()
@@ -276,6 +289,7 @@ class EasyTierManager private constructor(
     // ── VpnService 生命周期 ──
 
     /** 重启 VpnService（IP/CIDR 变化时）。@return false = startService 没发出去 */
+    @Synchronized
     fun restartVpnService(ipv4: String, proxyCidrs: List<String>): Boolean {
         try {
             if (currentNoTunMode) {
@@ -304,14 +318,24 @@ class EasyTierManager private constructor(
             intent.putStringArrayListExtra("proxy_cidrs", ArrayList(proxyCidrs))
             intent.putExtra("instance_name", currentInstanceName)
             currentDnsServer?.let { intent.putExtra("dns_server", it) }
+            tunMtuFrom(currentNetworkConfig)?.let { intent.putExtra("mtu", it) }
+            lastStartServiceError = null
             appContext.startService(intent)
             AppLogger.i(TAG, "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, DNS: $currentDnsServer")
             true
         } catch (e: Exception) {
+            // 记录异常类型：Android 12+ 后台启动限制抛 IllegalStateException 属**暂时性**失败，
+            // 不能和 SecurityException 一样被判成终态 TUN_BLOCKED。
+            lastStartServiceError = e
             AppLogger.e(TAG, "Exception in startVpnService", e)
             false
         }
     }
+
+    /** 从生成的 TOML 里取用户配置的 MTU（`[flags] mtu = N`）；没有或越界返回 null。 */
+    private fun tunMtuFrom(toml: String): Int? =
+        Regex("(?m)^\\s*mtu\\s*=\\s*(\\d{3,4})\\s*$").find(toml)
+            ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1024..1500 }
 
     /**
      * **确保 VIP 对应的 TUN 已经建立** —— 这是「谁建 TUN」的唯一入口。
@@ -384,10 +408,16 @@ class EasyTierManager private constructor(
                 startVpnService(ipv4, proxyCidrs)
             }
             if (!startedOk) {
-                // startService 自己就失败了：不会有 onStartCommand，也不会有 establish ——
-                // 立刻报 blocked（等 establish 超时是纯白等）
+                // startService 自己就失败了：不会有 onStartCommand，也不会有 establish。
                 tunStartedFor = ""
-                AppLogger.e(TAG, "ensureTun: startService failed for $ipv4 — blocked")
+                val err = lastStartServiceError
+                // 后台启动限制是**暂时性**的（回到前台/拿到豁免后可能成功），
+                // 判成终态 TUN_BLOCKED 会让自动恢复彻底放弃。
+                if (err is IllegalStateException) {
+                    AppLogger.w(TAG, "ensureTun: startService blocked by background limits — retryable")
+                    return TunEnsureResult.FAILED
+                }
+                AppLogger.e(TAG, "ensureTun: startService failed for $ipv4 — blocked", err)
                 return TunEnsureResult.TUN_BLOCKED
             }
             tunStartedFor = key
@@ -401,8 +431,10 @@ class EasyTierManager private constructor(
                 return TunEnsureResult.TUN_BLOCKED
             }
             TunEnsureResult.STARTING
-        } catch (t: Throwable) {
-            AppLogger.e(TAG, "ensureTun: failed", t)
+        } catch (e: Exception) {
+            // 只捕 Exception：Error（OOM / StackOverflow / UnsatisfiedLinkError）应当传播，
+            // 不该被重试逻辑吞成「可重试的 TUN 失败」（与本文件 callInstanceRpc 的策略一致）。
+            AppLogger.e(TAG, "ensureTun: failed", e)
             TunEnsureResult.FAILED
         }
     }
@@ -430,8 +462,10 @@ class EasyTierManager private constructor(
         return key.isNotEmpty() && key == tunKey(ipv4, proxyCidrs)
     }
 
+    // key 必须覆盖所有影响 Builder 的参数：只改自定义 DNS 而 key 不变时，
+    // ensureTunEstablished 会返回 ALREADY_UP，新 DNS 永远不会被 push 进 TUN。
     private fun tunKey(ipv4: String, proxyCidrs: List<String>): String =
-        "$currentInstanceName|$ipv4|${proxyCidrs.sorted().joinToString(",")}"
+        "$currentInstanceName|$ipv4|${currentDnsServer ?: ""}|$currentNoTunMode|${proxyCidrs.sorted().joinToString(",")}"
 
     /** 停止 VpnService — 使用 applicationContext */
     @Synchronized
@@ -833,7 +867,13 @@ class EasyTierManager private constructor(
                 return null
             }
 
-            AppLogger.d(TAG, "Network info: $node")
+            // 不要每轮打完整 JSON：监控 2s 一轮，日志环形缓冲默认只有 100 条，
+            // 200 秒就会把真正的诊断现场冲干净。只留一行摘要。
+            AppLogger.d(
+                TAG,
+                "Network info: ipv4=${node.optString("ipv4")} " +
+                    "peers=${node.optJSONArray("peers")?.length() ?: 0} len=${node.length()}"
+            )
 
             val errMsg = node.optString("error_msg", "").takeIf { it.isNotEmpty() }
             // peer 数：peers 与 routes 里出现的 peer_id 去重（客户端连上服务器通常只有 routes 有记录）
@@ -940,6 +980,7 @@ class EasyTierManager private constructor(
      * Only fires the onVpnRevoked callback if _isRunning is still true
      * (the user did NOT intentionally stop via stop()).
      */
+    @Synchronized
     fun notifyExternalRevoke() {
         if (_isRunning) {
             AppLogger.w(TAG, "External VPN revoke detected — another app took over")

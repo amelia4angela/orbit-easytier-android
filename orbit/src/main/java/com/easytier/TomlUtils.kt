@@ -276,7 +276,70 @@ object TomlUtils {
     // ═══════════════════════════════════════════════
 
     /** Escape a string value for TOML double-quoted string. */
-    private fun escapeToml(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
+    /**
+     * TOML basic string 转义。
+     *
+     * 旧实现只转义 `\` 和 `"`，而 TOML 的 basic string **不允许裸控制字符**：
+     * 从 JSON 导入的 secret / 网络名里带 `\n`、`\r`、`\t`、`0x00-0x1F` 就会生成非法 TOML，
+     * 核心解析失败 → 实例起不来（症状只是「连不上」）。
+     */
+    private fun escapeToml(s: String): String {
+        val sb = StringBuilder(s.length + 8)
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                else -> if (ch < ' ') sb.append("\\u%04X".format(ch.code)) else sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 是否 IP 字面量（IPv4 点分 / 含冒号的 IPv6）。**不做 DNS 解析**：
+     * `InetAddress.parseNumericAddress` 是隐藏 API 不可用，`getByName` 对纯字面量不会查 DNS。
+     */
+    private fun isIpLiteral(raw: String): Boolean {
+        val t = raw.trim()
+        if (isIpv4(t)) return true
+        if (!t.contains(':')) return false
+        return runCatching { java.net.InetAddress.getByName(t) }.isSuccess
+    }
+
+    /** 合法 IPv4 点分十进制（四段 0–255，无前导空白）。 */
+    private fun isIpv4(s: String): Boolean {
+        val parts = s.trim().split('.')
+        if (parts.size != 4) return false
+        return parts.all { p ->
+            p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() in 0..255
+        }
+    }
+
+    /**
+     * IPv4 CIDR 规范化。
+     *
+     * 核心用 `cidr::Ipv4Cidr` 解析 routes / [[proxy_network]]，**主机位非零会直接报错**
+     * （"host part of address was not zero"），整份配置随之解析失败、实例根本起不来。
+     * 用户把网关地址当网段填（192.168.1.5/24）是极常见的输入，这里归一化成 192.168.1.0/24；
+     * 无法解析的返回 null，由调用方跳过并记日志，绝不把垃圾写进配置。
+     */
+    private fun sanitizeCidr(raw: String): String? {
+        val t = raw.trim()
+        val addr = t.substringBefore('/').trim()
+        if (!isIpv4(addr)) return null
+        val len = t.substringAfter('/', "").trim().toIntOrNull() ?: return null
+        if (len !in 0..32) return null
+        val n = addr.split('.').fold(0L) { acc, p -> (acc shl 8) or p.toLong() }
+        val mask = if (len == 0) 0L else (0xFFFFFFFFL shl (32 - len)) and 0xFFFFFFFFL
+        val net = n and mask
+        val out = (3 downTo 0).joinToString(".") { (((net shr (it * 8)) and 0xFF)).toString() }
+        return "$out/$len"
+    }
 
     /** Bracket a bare IPv6 host; already-bracketed (or IPv4/hostname) values pass through. */
     private fun formatHost(addr: String): String =
@@ -370,8 +433,14 @@ object TomlUtils {
         val t = v.trim()
         if (t.isEmpty()) return null
         if (t.contains("://")) return t
-        val port = t.filter { it.isDigit() }
-        return if (port.isEmpty()) null else "socks5://0.0.0.0:$port"
+        // 旧实现把输入里所有数字拼成端口：192.168.1.5:1080 → 12341080，
+        // 越界会让 url::Url 解析失败 → 整份配置解析失败、实例起不来。
+        val port = t.filter { it.isDigit() }.toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            AppLogger.w("TomlUtils", "忽略非法 SOCKS5 端口(\"$v\")")
+            return null
+        }
+        return "socks5://0.0.0.0:$port"
     }
 
     /** 反向：`socks5://0.0.0.0:1080` → `1080`（UI 只编辑端口）。 */
@@ -477,6 +546,9 @@ object TomlUtils {
         // 核心默认 bind_device = true，所以只有"关闭"才需要显式写出来。
         // 旧实现反过来（只有开时写 true），导致关掉开关后核心仍按默认 true 运行。
         if (!s.bindDevice) f["bind_device"] = "false"
+        // 核心默认 multi_thread = true，所以"关闭"必须显式写 false，
+        // 否则这个开关形同虚设（旧实现只能写 true）。
+        if (!s.multiThread) f["multi_thread"] = "false"
 
         // 激进 P2P：唯一决定 need_p2p；开启时不输出 lazy_p2p / disable_*_hole_punching
         if (s.aggressiveP2p) f["need_p2p"] = "true"
@@ -553,20 +625,35 @@ object TomlUtils {
         socks5ProxyUrl(s.socks5)?.let { sb.append("socks5_proxy = \"${escapeToml(it)}\"\n") }
 
         // 官方顶层 exit_nodes 是「虚拟 IP 数组」，不是表
-        val exitVips = splitList(s.exitNodes).filter { it.contains('.') || it.contains(':') }
+        val exitVips = splitList(s.exitNodes).filter { raw ->
+            // 核心类型是 Vec<IpAddr>，解析失败会让整份配置解析失败
+            val ok = isIpLiteral(raw)
+            if (!ok) AppLogger.w("TomlUtils", "忽略非法 exit_nodes 地址(\"$raw\")")
+            ok
+        }
         if (exitVips.isNotEmpty())
             sb.append("exit_nodes = [${exitVips.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
 
         // ── 顶层 listeners / routes（都是字符串数组，留空则整行省略 = 用核心默认）──
         // listeners: Option<Vec<url::Url>>，必须是合法 URL（tcp://host:port / udp://...）
-        val listenerList = splitList(s.listeners).filter { it.contains("://") }
+        val listenerList = splitList(s.listeners).filter { raw ->
+            // 核心类型是 Vec<url::Url>，非法 URL 会让整份配置解析失败
+            val ok = runCatching {
+                val u = java.net.URI(raw.trim())
+                u.scheme != null && u.host != null && u.port in 1..65535
+            }.getOrDefault(false)
+            if (!ok) AppLogger.w("TomlUtils", "忽略非法 listeners 地址(\"$raw\")")
+            ok
+        }
         if (listenerList.isNotEmpty())
             sb.append("listeners = [${listenerList.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
 
         // routes: Option<Vec<cidr::Ipv4Cidr>>，只接受带 / 的 IPv4 CIDR，避免把垃圾写进核心
-        val routeList = splitList(s.routes).filter {
-            val t = it.trim()
-            t.contains("/") && t.substringBefore("/").count { c -> c == '.' } == 3
+        val routeList = splitList(s.routes).mapNotNull { raw ->
+            sanitizeCidr(raw) ?: run {
+                AppLogger.w("TomlUtils", "忽略非法 routes CIDR(\"$raw\")：不是合法 IPv4 网段")
+                null
+            }
         }
         if (routeList.isNotEmpty())
             sb.append("routes = [${routeList.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")
@@ -585,12 +672,32 @@ object TomlUtils {
         //    [[proxy_networks]] + proxy_network_cidr 是错的，核心不认识）
         for (entry in splitList(s.proxyNetworks)) {
             val parts = entry.split("->")
-            val real = parts[0].trim()
-            if (real.isEmpty()) continue
+            val real = sanitizeCidr(parts[0])
+            if (real == null) {
+                AppLogger.w(
+                    "TomlUtils",
+                    "忽略非法 [[proxy_network]] CIDR(\"${parts[0]}\")：核心会拒绝整份配置"
+                )
+                continue
+            }
             sb.append("\n[[proxy_network]]\n")
             sb.append("cidr = \"${escapeToml(real)}\"\n")
-            val mapped = parts.getOrNull(1)?.trim().orEmpty()
-            if (mapped.isNotEmpty()) sb.append("mapped_cidr = \"${escapeToml(mapped)}\"\n")
+            val mappedRaw = parts.getOrNull(1)?.trim().orEmpty()
+            if (mappedRaw.isNotEmpty()) {
+                val mapped = sanitizeCidr(mappedRaw)
+                when {
+                    mapped == null ->
+                        AppLogger.w("TomlUtils", "忽略非法 mapped_cidr(\"$mappedRaw\")")
+                    // 核心 add_proxy_cidr 要求两侧前缀长度相等
+                    // （Mapped CIDR must have the same network length as the original CIDR）
+                    mapped.substringAfter('/') != real.substringAfter('/') ->
+                        AppLogger.w(
+                            "TomlUtils",
+                            "忽略 mapped_cidr(\"$mapped\")：前缀长度必须与 cidr(\"$real\") 相同"
+                        )
+                    else -> sb.append("mapped_cidr = \"${escapeToml(mapped)}\"\n")
+                }
+            }
         }
 
         // ── [[port_forward]] ── 官方字段 bind_addr / dst_addr / proto
@@ -619,21 +726,24 @@ object TomlUtils {
         val portalListenOk = portalListen.contains(":") &&
             portalPort != null && portalPort in 1..65535 &&
             portalListen.substringBeforeLast(':').isNotBlank()
-        if (s.vpnPortalEnabled && portalListenOk) {
+        // 私钥是核心的硬性要求（portal_master_and_server_key 里 filter 掉空串后直接 bail）。
+        // **不能在序列化函数里生成密钥**：buildToml 一次会话里会被保存预览 / 分享 / 启动 /
+        // 磁贴各调一次，每次生成不同的 key —— 导出的 WireGuard 客户端配置与运行中的实例
+        // 永远不是同一把，全部握手失败。缺 key 时由调用方准备（UI 启用门户时生成并落盘），
+        // 这里只如实报告并**跳过整个门户段**。
+        val portalKey = s.vpnPortalPrivateKey.trim()
+        val portalReady = s.vpnPortalEnabled && portalListenOk && portalKey.isNotEmpty()
+        if (s.vpnPortalEnabled && !portalReady) {
+            AppLogger.w(
+                "TomlUtils",
+                "跳过 [vpn_portal_config]：listen=\"$portalListen\" key=" +
+                    (if (portalKey.isEmpty()) "缺失" else "已设置") + "（需合法 IP:PORT 且已有私钥）"
+            )
+        }
+        if (portalReady) {
             sb.append("\n[vpn_portal_config]\n")
             sb.append("enabled = true\n")
             sb.append("wireguard_listen = \"${escapeToml(portalListen)}\"\n")
-            // 私钥是核心的硬性要求（portal_master_and_server_key 里 filter 掉空串后直接 bail）。
-            // 调用方必须在进这里之前保证非空 —— UI 启用门户时生成、startEasyTier 再兜底一次。
-            // 万一还是空的，这里补一个随机值让本次启动能成，同时记一条日志说明它会丢客户端配置。
-            val portalKey = s.vpnPortalPrivateKey.trim().ifBlank {
-                AppLogger.w(
-                    "TomlUtils",
-                    "vpn_portal_config enabled without a private key; generating a throwaway one " +
-                        "(previously issued client configs will stop working)"
-                )
-                com.easytier.WireGuardKey.generatePrivateKey()
-            }
             sb.append("wireguard_private_key = \"${escapeToml(portalKey)}\"\n")
 
             // 列表优先（新 UI 走这个），回退到旧的多行文本。
@@ -653,7 +763,7 @@ object TomlUtils {
                 // （core.rs 要求 NAME=CIDR，且 CIDR 主体不能为空）。
                 val ipPart = vip.substringBefore('/').trim()
                 val pfxPart = vip.substringAfter('/', "").trim().toIntOrNull()
-                if (ipPart.isEmpty()) continue
+                if (ipPart.isEmpty() || !isIpv4(ipPart)) continue
                 if (!vip.contains("/")) continue
                 if (pfxPart == null || pfxPart !in 0..32) continue
                 sb.append("\n[[vpn_portal_config.clients]]\n")
@@ -1007,10 +1117,13 @@ object TomlUtils {
         // 这种情况核心启动时 TUN 没有地址，导入后用户在「本地 IP」栏看到空白，以为没识别成功。
         // 处理：直接开启 DHCP，让核心自己分配地址（比硬塞一个固定 IP 更安全，不会和组网内其他设备撞）。
         var finalCfg = cfg
-        if (finalCfg.ipAddress.isBlank() && !finalCfg.dhcp) {
-            finalCfg = finalCfg.copy(dhcp = true)
+        if (finalCfg.ipAddress.isBlank()) {
+            // 只要本地 IP 为空就打开 DHCP，并且**一定**给提示：
+            // 旧实现只在 dhcp 原本为 false 时才提示，而宽松扫描自己也会把 dhcp 置 true，
+            // 于是「IP 空 + DHCP 被自动开」这条路一条提示都没有，用户不知道发生了什么。
+            if (!finalCfg.dhcp) finalCfg = finalCfg.copy(dhcp = true)
             warnings.add("文件里没写本地 IP，已自动开启 DHCP（由 EasyTier 核心自动分配地址）")
-        } else if (finalCfg.ipAddress.isNotBlank() && finalCfg.ipPrefix.isBlank()) {
+        } else if (finalCfg.ipPrefix.isBlank()) {
             finalCfg = finalCfg.copy(ipPrefix = "24")
         }
 

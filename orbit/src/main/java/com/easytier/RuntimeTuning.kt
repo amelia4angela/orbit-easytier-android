@@ -41,6 +41,8 @@ object RuntimeTuning {
     // ── 日志上限 ──
     private const val LOG_LINES_STANDARD = 100
     private const val LOG_LINES_STRICT = 30
+    /** 「不做任何限制」档：取 AppLogger.setLimits 允许的上限（coerceIn(1, 10_000)）。 */
+    private const val LOG_LINES_OFF = 10_000
     private const val LOG_AGE_STANDARD_MS = 3L * 24 * 60 * 60 * 1000   // 3 天
     private const val LOG_AGE_STRICT_MS = 6L * 60 * 60 * 1000          // 6 小时
 
@@ -77,12 +79,17 @@ object RuntimeTuning {
         applyToLogger()
     }
 
-    /** 把当前档位对应到 AppLogger 的条数 / 保留时长。 */
+    /**
+     * 把当前档位对应到 AppLogger 的条数 / 保留时长。
+     *
+     * `MEMORY_OFF`（UI 文案是「不做任何限制」）原来落进 else 分支，与 standard 完全等价 ——
+     * 一个能保存但行为不变的假开关。这里给它真正的语义：条数放到上限、保留时长不限。
+     */
     fun applyToLogger() {
-        if (strict) {
-            AppLogger.setLimits(LOG_LINES_STRICT, LOG_AGE_STRICT_MS)
-        } else {
-            AppLogger.setLimits(LOG_LINES_STANDARD, LOG_AGE_STANDARD_MS)
+        when {
+            memoryLimit == MEMORY_OFF -> AppLogger.setLimits(LOG_LINES_OFF, Long.MAX_VALUE)
+            strict -> AppLogger.setLimits(LOG_LINES_STRICT, LOG_AGE_STRICT_MS)
+            else -> AppLogger.setLimits(LOG_LINES_STANDARD, LOG_AGE_STANDARD_MS)
         }
     }
 

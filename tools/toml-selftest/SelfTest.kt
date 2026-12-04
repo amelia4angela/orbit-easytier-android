@@ -33,7 +33,7 @@ fun fullConfig() = ConfigState(
     dhcp = false,
     disableIpv6 = true,
     noTun = true,
-    bindDevice = TomlUtils.BIND_DEVICE_ON,
+    bindDevice = true,
     p2pOnly = true,
     lazyP2p = true,               // 激进 P2P 打开时不该输出
     aggressiveP2p = true,
@@ -58,7 +58,7 @@ fun fullConfig() = ConfigState(
     portForward = "udp://0.0.0.0:12345/10.126.126.1:23456",
     encryptAlgo = "aes-256-gcm",
     compression = "zstd",
-    proxyNetworks = "192.168.1.0/24, 10.0.0.0/8->172.16.0.0/16",
+    proxyNetworks = "192.168.1.0/24, 10.0.0.0/8->172.0.0.0/8",
     exitNodes = "10.144.144.6",
     nodes = listOf(
         PeerNode("tcp", "2001:db8::1", "11010"),
@@ -89,7 +89,9 @@ fun main() {
         fun s(k: String) = flags.get(k)
         check(b("enable_ipv6") == false, "disableIpv6 → flags.enable_ipv6 = false")
         check(b("enable_encryption") == false, "disableEncrypt → flags.enable_encryption = false")
-        check(b("bind_device") == true, "bindDevice → flags.bind_device = true (布尔)")
+        // 核心默认 bind_device = true，所以开启时不输出该键；只有"关闭"才写 false
+        // （旧实现反过来，导致关掉开关后核心仍按默认 true 运行）。
+        check(b("bind_device") == null, "bindDevice=true → 不输出 bind_device（核心默认 true）")
         check(b("need_p2p") == true, "aggressiveP2p → flags.need_p2p = true")
         check(!flags.contains("lazy_p2p"), "激进 P2P 时不输出 lazy_p2p")
         check(!flags.contains("disable_tcp_hole_punching"), "激进 P2P 时不输出 disable_tcp_*")
@@ -144,7 +146,9 @@ fun main() {
     val proxies = toml.getArray("proxy_network")
     check(proxies?.size() == 2, "[[proxy_network]] 两条")
     check(proxies?.getTable(0)?.getString("cidr") == "192.168.1.0/24", "proxy_network.cidr")
-    check(proxies?.getTable(1)?.getString("mapped_cidr") == "172.16.0.0/16", "proxy_network.mapped_cidr (a->b)")
+    // 核心要求两侧前缀长度相等（Mapped CIDR must have the same network length as the original CIDR），
+    // 所以样例用 /8 -> /8；前缀不等长会被生成器丢弃。
+    check(proxies?.getTable(1)?.getString("mapped_cidr") == "172.0.0.0/8", "proxy_network.mapped_cidr (a->b)")
 
     val pf = toml.getArray("port_forward")?.getTable(0)
     check(pf?.getString("bind_addr") == "0.0.0.0:12345", "port_forward.bind_addr")
@@ -156,13 +160,13 @@ fun main() {
     check(back.disableIpv6, "回读 enable_ipv6=false → disableIpv6")
     check(back.disableEncrypt, "回读 enable_encryption=false → disableEncrypt")
     check(back.noTun, "回读 no_tun")
-    check(back.bindDevice == TomlUtils.BIND_DEVICE_ON, "回读 bind_device=true → 开启")
+    check(back.bindDevice, "回读 bind_device=true → 开启")
     check(back.aggressiveP2p, "回读 need_p2p → aggressiveP2p")
     check(back.mtu == "1300", "回读 mtu")
     check(back.compression == "zstd", "回读 data_compress_algo=2 → zstd")
     check(back.socks5 == "1080", "回读 socks5_proxy → 端口")
     check(back.portForward == "udp://0.0.0.0:12345/10.126.126.1:23456", "回读 [[port_forward]] 三字段 → CLI 串")
-    check(back.proxyNetworks == "192.168.1.0/24,10.0.0.0/8->172.16.0.0/16", "回读 [[proxy_network]]")
+    check(back.proxyNetworks == "192.168.1.0/24,10.0.0.0/8->172.0.0.0/8", "回读 [[proxy_network]] (${back.proxyNetworks})")
     check(back.exitNodes == "10.144.144.6", "回读 exit_nodes 数组")
     check(back.nodes.size == 2 && back.nodes[0].address == "[2001:db8::1]", "回读 peer 节点(${back.nodes})")
 
@@ -222,7 +226,7 @@ fun main() {
     check(ls.disableIpv6, "parseLenient: enable_ipv6=false → disableIpv6")
     check(ls.disableEncrypt, "parseLenient: enable_encryption=false → disableEncrypt")
     check(ls.noTun, "parseLenient: no_tun")
-    check(ls.bindDevice == TomlUtils.BIND_DEVICE_ON, "parseLenient: bind_device")
+    check(ls.bindDevice, "parseLenient: bind_device")
     check(ls.aggressiveP2p, "parseLenient: need_p2p → aggressiveP2p")
     check(ls.p2pOnly, "parseLenient: p2p_only")
     check(ls.enableKcpProxy && ls.disableKcpInput && ls.enableQuicProxy && ls.disableQuicInput,
@@ -234,7 +238,7 @@ fun main() {
     check(ls.compression == "zstd", "parseLenient: data_compress_algo → zstd")
     check(ls.socks5 == "1080", "parseLenient: socks5_proxy → 端口")
     check(ls.portForward == "udp://0.0.0.0:12345/10.126.126.1:23456", "parseLenient: port_forward")
-    check(ls.proxyNetworks == "192.168.1.0/24,10.0.0.0/8->172.16.0.0/16", "parseLenient: proxy_network (${ls.proxyNetworks})")
+    check(ls.proxyNetworks == "192.168.1.0/24,10.0.0.0/8->172.0.0.0/8", "parseLenient: proxy_network (${ls.proxyNetworks})")
     check(ls.exitNodes == "10.144.144.6", "parseLenient: exit_nodes (${ls.exitNodes})")
     check(ls.powerSaving, "parseLenient: disable_upnp → powerSaving")
     check(ls.nodes.size == 2, "parseLenient: peers")
@@ -300,7 +304,49 @@ fun main() {
         check(res.state.aggressiveP2p, "user JSON: aggressiveP2p")
         check(res.state.dhcp, "user JSON: 空 IP → 自动开启 DHCP")
         check(res.state.ipAddress.isBlank(), "user JSON: IP 留空交给 DHCP (${res.state.ipAddress})")
-        check(res.warnings.any { it.contains("DHCP") }, "user JSON: 兜底要有提示")
+        check(
+            res.warnings.any { it.contains("DHCP") },
+            "user JSON: 兜底要有提示（实际 warnings=${res.warnings}）"
+        )
+    }
+
+    // ── 10) 配置生成的健壮性（本次审查新增）──
+    run {
+        // 主机位非零的 CIDR：核心 cidr::Ipv4Cidr 会拒绝整份配置，必须归一化
+        val st = ConfigState(proxyNetworks = "192.168.1.5/24", routes = "10.1.2.3/8")
+        val toml = TomlUtils.buildToml(st)
+        val doc = Toml.parse(toml)
+        check(!doc.hasErrors(), "CIDR 归一化后 TOML 合法")
+        val pn = doc.getArray("proxy_network")
+        val cidr = pn?.getTable(0)?.getString("cidr") ?: ""
+        check(cidr == "192.168.1.0/24", "主机位清零: 192.168.1.5/24 -> $cidr")
+        check(toml.contains("10.0.0.0/8"), "routes 主机位清零: 10.1.2.3/8 -> 10.0.0.0/8")
+
+        // 非法 CIDR 必须被丢掉而不是原样写进配置
+        val st2 = ConfigState(proxyNetworks = "999.1.1.1/24", routes = "not-a-cidr")
+        val toml2 = TomlUtils.buildToml(st2)
+        check(!toml2.contains("999.1.1.1"), "非法 proxy_network 被丢弃")
+        check(!toml2.contains("not-a-cidr"), "非法 routes 被丢弃")
+
+        // 含换行/制表/控制字符的 secret：TOML basic string 不允许裸控制字符
+        val st3 = ConfigState(secret = "a\nb\tc\u0001d\"e\\\\f")
+        val toml3 = TomlUtils.buildToml(st3)
+        check(!Toml.parse(toml3).hasErrors(), "控制字符已转义，TOML 仍合法")
+        val back = Toml.parse(toml3).getTable("network_identity")?.getString("network_secret")
+        check(back == "a\nb\tc\u0001d\"e\\\\f", "控制字符往返一致")
+
+        // socks5 端口越界：旧实现把输入里所有数字拼起来 -> 12341080，url 解析失败
+        val st4 = ConfigState(socks5 = "192.168.1.5:1080")
+        val toml4 = TomlUtils.buildToml(st4)
+        check(!toml4.contains("12341080"), "socks5 端口不再拼接成越界值")
+
+        // multi_thread 关闭必须显式写 false（核心默认 true）
+        val st5 = ConfigState(multiThread = false)
+        check(TomlUtils.buildToml(st5).contains("multi_thread = false"), "multi_thread=false 会写进 flags")
+
+        // 门户启用但没有私钥 -> 整个 [vpn_portal_config] 段不输出（不再偷偷生成随机 key）
+        val st6 = ConfigState(vpnPortalEnabled = true, vpnPortalPrivateKey = "", vpnPortalListen = "0.0.0.0:51820")
+        check(!TomlUtils.buildToml(st6).contains("[vpn_portal_config]"), "缺私钥时不输出门户段")
     }
 
     println()

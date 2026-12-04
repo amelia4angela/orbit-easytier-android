@@ -2,10 +2,12 @@ package com.easytier.vpn
 
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.system.OsConstants
 import com.easytier.AppLogger
 import com.easytier.NotificationHelper
 import com.easytier.jni.EasyTierJNI
@@ -140,6 +142,36 @@ class EasyTierVpnService : VpnService() {
                 builder.addDnsServer(dns)
                 AppLogger.i(TAG, "TUN DNS server set to $dns")
             }
+
+            // ── 网络层修复（对齐官方 APK 的 VpnService 配置）─────────────────────
+            //
+            // ① 本 App 自身的流量绕过 VPN。
+            //    缺这一条时：TUN 一建立、默认网络被接管，核心自己的出站 socket
+            //    （pingpong 心跳 / peer 重连）会被自己的 tun 收走，对面看到的是
+            //    「握手成功 → 约 12 秒后对端静默关闭」，而本 App 日志完全空白。
+            runCatching { builder.addDisallowedApplication(packageName) }
+                .onFailure { AppLogger.e(TAG, "addDisallowedApplication failed", it) }
+
+            // ② IPv6 绕过 VPN。
+            //    本 TUN 只声明了 IPv4 路由（proxyCidrs + 三条私有段）；若不显式放行
+            //    IPv6，Android 会把 IPv6 黑洞化，而连接公网 peer（比如
+            //    chao.hsh-chao.top → 240e:…）走的正是 IPv6。allowFamily 需要 API 33+。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { builder.allowFamily(OsConstants.AF_INET6) }
+                    .onFailure { AppLogger.e(TAG, "allowFamily(AF_INET6) failed", it) }
+            } else {
+                AppLogger.i(TAG, "API ${Build.VERSION.SDK_INT} < 33，跳过 allowFamily(AF_INET6)")
+            }
+
+            // ③ 阻塞模式：与官方 APK 对齐，setTunFd 之后核心按阻塞方式读包。
+            runCatching { builder.setBlocking(true) }
+                .onFailure { AppLogger.e(TAG, "setBlocking failed", it) }
+
+            AppLogger.i(
+                TAG,
+                "TUN 配置: mtu=1400 routes=${proxyCidrs + listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")} " +
+                    "disallowSelf=true allowFamilyV6=${Build.VERSION.SDK_INT >= 33} blocking=true"
+            )
 
             vpnInterface = builder.establish()
             if (vpnInterface == null) {

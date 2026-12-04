@@ -134,6 +134,9 @@ class EasyTierManager private constructor(
         /** start() 返回码：核心正以**不同配置**在运行，必须先停止（不是成功）。 */
         const val START_CONFIG_MISMATCH = -3
 
+        /** start() 返回码：本次启动被 stop()/外部接管作废（实例已收回，不是成功）。 */
+        const val START_SUPERSEDED = -4
+
         @Volatile
         private var instance: EasyTierManager? = null
 
@@ -183,8 +186,14 @@ class EasyTierManager private constructor(
      */
     @Volatile private var stopping = false
 
-    /** 「有一次启动正在进行」标志（替代原来把同步 JNI 放在 @Synchronized 里的做法）。 */
-    @Volatile private var startInFlight = false
+    /**
+     * 「有一次启动正在进行」，值是那次启动所属的 [stopEpoch]（0 = 没有进行中的启动）。
+     *
+     * 为什么不用布尔：native 可能永久卡住，若标志只能由 start() 自己的 finally 清除，
+     * 一旦卡死就永久拒绝启动（返回 -2），应用再也起不来核心。带上代数后，
+     * stop() / 外部接管 / 停止超时兜底都能把它作废（写 0），下一次启动才能继续。
+     */
+    @Volatile private var startInFlightEpoch = 0L
 
     /**
      * 停止代数：每次 stop() 完成后 +1。
@@ -239,7 +248,9 @@ class EasyTierManager private constructor(
      * 原来这里还会 post 一个主线程监控循环；现在监控由
      * `com.easytier.net.NetworkLifecycleManager` 的协程循环负责，本方法只负责启动核心。
      *
-     * @return JNI 结果码，0 = 成功；-1 = 抛异常；其它为 native 错误码
+     * @return `0` = 成功（含「同配置已在运行」的幂等）；
+     *         `-1` = 抛异常；`-2` = 已有启动在进行中；`-3` = 核心正以其他配置运行；
+     *         `-4` = 本次启动被停止/接管作废；其它负数为 native 错误码。
      */
     /**
      * 启动 EasyTier 实例（**同步 JNI，必须在 IO 线程调用**）
@@ -248,7 +259,7 @@ class EasyTierManager private constructor(
      * 而 stop() / startVpnService() / ensureTunEstablished() 都要同一把实例监视器 ——
      * 一旦把这段 JNI 放进锁里，native 卡住时用户点「停止」会永久阻塞（界面完全没反应），
      * 而且每次重试都会再占掉一个 Dispatchers.IO 线程。所以：
-     * - 「启动」之间的串行化改用 [startInFlight] 标志（见 [beginStart]）；
+     * - 「启动」之间的串行化改用 [startInFlightEpoch] 标志（见 [beginStart]）；
      * - 停止路径永远能立刻进锁执行，不被 native 拖住。
      */
     fun start(instanceName: String, networkConfig: String, noTunMode: Boolean = false, dnsServer: String? = null): Int {
@@ -270,11 +281,12 @@ class EasyTierManager private constructor(
             val result = EasyTierJNI.runNetworkInstance(networkConfig)
             if (result == 0) {
                 if (stopping || stopEpoch != epochAtStart) {
-                    // 启动期间用户已经点了停止：绝不能把状态翻回「运行中」，
-                    // 否则会留下「标志在跑、核心已死」的假状态。这里直接收回。
-                    AppLogger.w(TAG, "start finished while stopping — reclaming instance")
+                    // 启动期间用户已经点了停止 / 被外部接管：绝不能把状态翻回「运行中」，
+                    // 也**不能返回 0** —— 0 在调用方等价于「启动成功」，会让状态机去等一个
+                    // 已经被我们收回的实例（又是假成功）。这里返回独立的「已被取代」码。
+                    AppLogger.w(TAG, "start superseded by stop (epoch $epochAtStart -> $stopEpoch)")
                     runCatching { EasyTierJNI.stopAllInstances() }
-                    return result
+                    return START_SUPERSEDED
                 }
                 // 参数只在**真正启动成功**后才落库：否则失败时 currentInstanceName 会变成
                 // 一个并不存在的实例名，后续 tunKey / RPC / probe 全部基于错误身份。
@@ -298,7 +310,10 @@ class EasyTierManager private constructor(
             onStatusUpdate?.invoke("Error: ${e.message}")
             return -1
         } finally {
-            startInFlight = false
+            // 只清「属于本次启动」的标记：期间可能已被 stop() 换代，别把新一代的标志清掉
+            if (startInFlightEpoch == epochAtStart + 1 || startInFlightEpoch == epochAtStart) {
+                startInFlightEpoch = 0L
+            }
         }
     }
 
@@ -312,9 +327,16 @@ class EasyTierManager private constructor(
      */
     @Synchronized
     private fun beginStart(instanceName: String, networkConfig: String): StartGate {
-        if (startInFlight) {
-            AppLogger.w(TAG, "EasyTier start already in flight — ignoring duplicate start")
-            return StartGate.IN_FLIGHT
+        if (startInFlightEpoch != 0L) {
+            // 只有「属于当前这一代」的启动才算真的在飞；代数已经变了说明那次启动
+            // 已被 stop()/接管作废（native 可能永远不返回），此时必须放行新启动，
+            // 否则会永久 -2、应用再也起不来核心。
+            if (startInFlightEpoch > stopEpoch) {
+                AppLogger.w(TAG, "EasyTier start already in flight — ignoring duplicate start")
+                return StartGate.IN_FLIGHT
+            }
+            AppLogger.w(TAG, "startInFlight epoch $startInFlightEpoch is stale (stopEpoch=$stopEpoch) — reclaiming")
+            startInFlightEpoch = 0L
         }
         if (_isRunning) {
             val same = currentInstanceName == instanceName && currentNetworkConfig == networkConfig
@@ -330,7 +352,7 @@ class EasyTierManager private constructor(
             onStatusUpdate?.invoke("Stop the running instance first (config changed)")
             return StartGate.CONFIG_MISMATCH
         }
-        startInFlight = true
+        startInFlightEpoch = stopEpoch
         return StartGate.OK
     }
 
@@ -343,9 +365,9 @@ class EasyTierManager private constructor(
      */
     @Synchronized
     fun stop() {
-        // 注意：`startInFlight` 也要进来清理 —— 启动正在进行（同步 JNI 还没返回）时
+        // 注意：`startInFlightEpoch` 也要进来清理 —— 启动正在进行（同步 JNI 还没返回）时
         // 用户点停止，`_isRunning` 还是 false，但 native 实例可能已经起来了。
-        if (!_isRunning && !startInFlight) {
+        if (!_isRunning && startInFlightEpoch == 0L) {
             AppLogger.w(TAG, "EasyTier is not running")
             tunStartedFor = ""
             return
@@ -373,7 +395,8 @@ class EasyTierManager private constructor(
             tunStartedFor = ""
             _isRunning = false
             stopping = false
-            // 推进代数：让「stop 期间还在跑的启动」在返回时能发现自己的结果已经作废
+            // 作废任何在飞的启动，再推进代数（顺序：先清标志再换代）
+            startInFlightEpoch = 0L
             stopEpoch++
         }
 
@@ -1057,6 +1080,30 @@ class EasyTierManager private constructor(
         currentProxyCidrs = emptyList()
         // TUN 已被硬清理关掉：参数记忆一起作废，下一轮必须重新建
         tunStartedFor = ""
+        // 显式作废在飞启动并推进代数：以前这一步靠「hardCleanup 里先调了 core.stop()」隐式完成，
+        // 但 core.stop() 卡死或走别的路径时就漏了，导致 flag 永远为真、启动永久被拒。
+        stopping = false
+        startInFlightEpoch = 0L
+        stopEpoch++
+    }
+
+    /**
+     * **停止超时兜底**：native 的 stop 永不返回时，`stop()` 的 finally 永远不执行，
+     * `_isRunning` / `stopping` / `startInFlightEpoch` 会停在脏值上，用户再点停止/启动都不对。
+     * 这里只复位**纯软件状态**，不碰 native（反正也碰不到），让「再点一次」能真正生效。
+     *
+     * 由 NetworkLifecycleManager 在 STOP_TIMEOUT_MS 超时后调用。
+     */
+    @Synchronized
+    fun forceResetAfterStopTimeout() {
+        AppLogger.w(TAG, "forceResetAfterStopTimeout: native stop timed out — resetting software state")
+        _isRunning = false
+        stopping = false
+        currentIpv4 = null
+        currentProxyCidrs = emptyList()
+        tunStartedFor = ""
+        startInFlightEpoch = 0L
+        stopEpoch++
     }
 
     /** 获取当前状态 */
@@ -1088,7 +1135,10 @@ class EasyTierManager private constructor(
             Thread({ runCatching { notifyExternalRevoke() } }, "easytier-revoke").start()
             return
         }
-        if (_isRunning) {
+        // 注意也要覆盖 `startInFlightEpoch != 0`：启动进行中 _isRunning 还是 false，
+        // 但 native 实例可能已经起来了。旧判断只看 _isRunning，会把「启动途中被别的 VPN 顶掉」
+        // 当成「用户主动停止」直接跳过，随后那次启动返回 0 → 标志变成「在跑」而环境已丢。
+        if (_isRunning || startInFlightEpoch != 0L) {
             AppLogger.w(TAG, "External VPN revoke detected — another app took over")
             _isRunning = false
 
@@ -1101,6 +1151,9 @@ class EasyTierManager private constructor(
             currentIpv4 = null
             currentProxyCidrs = emptyList()
             tunStartedFor = ""
+            // 作废在飞的启动 + 推进代数（让那次启动返回时能发现结果已失效）
+            startInFlightEpoch = 0L
+            stopEpoch++
 
             onVpnRevoked?.invoke()
         } else {

@@ -504,8 +504,25 @@ class NetworkLifecycleManager private constructor(app: Context) {
         if (rc != 0) {
             // 这两种是 EasyTierManager 自己拒绝的（根本没调 JNI），getLastError() 里是上一轮的
             // 陈旧错误串，直接用它会让用户看到完全无关的报错。给出准确文案。
+            // 被取代（stop/接管发生在启动返回之前）：不是失败，交给 superseded() 收敛，
+            // 绝不能报错也不能当成功。
+            if (rc == EasyTierManager.START_SUPERSEDED) {
+                NetworkDiagnostics.log(
+                    "start:superseded", DiagCategory.CORE_START_FAIL,
+                    mapOf("generation" to gen, "code" to rc)
+                )
+                return@withLock superseded()
+            }
+            // 启动已在进行中：这是**暂时性**状态（比如上一轮的 native 还没返回），
+            // 不能进 CoreFailed 终态（那会让自动恢复彻底停手），交回上层稍后重试。
+            if (rc == EasyTierManager.START_ALREADY_IN_FLIGHT) {
+                NetworkDiagnostics.log(
+                    "start:already-in-flight", DiagCategory.CORE_START_FAIL,
+                    mapOf("generation" to gen, "code" to rc)
+                )
+                return@withLock Result.failure(IllegalStateException("上一次启动还在进行中"))
+            }
             val ownReason = when (rc) {
-                EasyTierManager.START_ALREADY_IN_FLIGHT -> "上一次启动还在进行中，请稍候"
                 EasyTierManager.START_CONFIG_MISMATCH -> "核心正以其他配置运行，请先停止再启动"
                 else -> null
             }
@@ -541,6 +558,11 @@ class NetworkLifecycleManager private constructor(app: Context) {
     }
 
     private fun startMonitorAndLog(gen: Long, req: StartRequest, t0: Long) {
+        // 过期的代不要顶掉当前活着的监控（否则会装入一个立刻退出、且 stop() 也取消不掉的死 job）
+        if (!isCurrent(gen)) {
+            NetworkDiagnostics.trace("start:skip-monitor-stale-gen", mapOf("generation" to gen))
+            return
+        }
         monitorJob?.cancel()
         monitorJob = startMonitor(gen)
         NetworkDiagnostics.trace(
@@ -590,6 +612,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
             // 超时后**绝不能**报 Stopped：核心可能还活着，UI 却显示已断开，
             // 流量会继续被一条没有核心在服务的 TUN 收走（全黑洞），这是 VPN 应用最坏的失败模式。
             // 先异步兜底清理，同时如实置「停止失败」，让用户能再点一次。
+            // native 的 stop 卡住了：stop() 的 finally 永远不会跑，_isRunning/stopping/
+            // startInFlightEpoch 会停在脏值上，导致「再点停止」排队、「再点启动」被拒。
+            // 这里只复位软件状态（不碰 native，反正碰不到），保证用户还能重试。
+            runCatching { core.forceResetAfterStopTimeout() }
+                .onFailure { AppLogger.w(TAG, "forceResetAfterStopTimeout failed: ${it.message}") }
+            releaseProbeExecutor()
             scope.launch { hardCleanup() }
             if (isCurrent(gen)) {
                 emit(gen, NetState.CoreFailed("停止失败：核心无响应（${STOP_TIMEOUT_MS}ms 未返回）"))
@@ -636,8 +664,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
     @Volatile
     private var probeExecutor: java.util.concurrent.ExecutorService = newProbeExecutor()
 
-    /** 累计替换次数：阻塞 JNI 不可中断，每次超时都会泄漏一条线程，需要设上限并留诊断。 */
-    private var probeExecutorReplacements = 0
+    /** 累计泄漏的探针线程数（只增不清；隧道完全停止时才随 executor 归零）。 */
+    private var probeExecutorLeaks = 0
 
     /**
      * **进程级**自动重试总预算。
@@ -848,10 +876,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         probeExecutor
             .submit<NetworkProbe?> { runCatching { core.probeNetworkStatusBlocking() }.getOrNull() }
             .get(PROBE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .let {
-                probeExecutorReplacements = 0
-                ProbeResult(it, timedOut = false)
-            }
+            .let { ProbeResult(it, timedOut = false) }
     } catch (e: java.util.concurrent.TimeoutException) {
         replaceProbeExecutor("timeout")
         ProbeResult(probe = null, timedOut = true)
@@ -876,12 +901,17 @@ class NetworkLifecycleManager private constructor(app: Context) {
      */
     private fun replaceProbeExecutor(why: String) {
         runCatching { probeExecutor.shutdownNow() }
-        probeExecutorReplacements++
-        if (probeExecutorReplacements > MAX_PROBE_EXECUTOR_REPLACEMENTS) {
+        // 累计泄漏数：**只增不清**（只有隧道真正停止时才随 executor 一起归零），
+        // 否则「中途成功一次」就把计数清零，长时间 native 卡死时永远触发不到上限。
+        probeExecutorLeaks++
+        if (probeExecutorLeaks > MAX_PROBE_EXECUTOR_REPLACEMENTS) {
+            // 到这里说明 native 反复卡死，再换新线程只会无限堆线程 —— 不再新建，
+            // 后续探针会排在卡死的线程后面并一律超时，由 NATIVE_HANG 恢复流程处理。
             NetworkDiagnostics.log(
                 "probe:executor-exhausted", DiagCategory.NATIVE_HANG,
-                mapOf("replacements" to probeExecutorReplacements, "why" to why)
+                mapOf("leaks" to probeExecutorLeaks, "why" to why, "action" to "stop-replacing")
             )
+            return
         }
         probeExecutor = newProbeExecutor()
     }
@@ -899,10 +929,18 @@ class NetworkLifecycleManager private constructor(app: Context) {
         monitorJob = null
     }
 
-    /** 隧道彻底停止时回收探针线程（长时间不连网不该留一条常驻线程）。 */
+    /**
+     * 隧道彻底停止时回收探针线程（长时间不连网不该留一条常驻线程）。
+     *
+     * **必须换新实例**：只 shutdown 不换的话，字段里留着一个已终止的 executor，
+     * 下一次启动的第一个探针 submit 必然抛 RejectedExecutionException →
+     * 被当成「超时」→ 每次 stop→start 都往诊断里塞一条假的 NATIVE_HANG。
+     */
+    @Synchronized
     private fun releaseProbeExecutor() {
         runCatching { probeExecutor.shutdown() }
-        probeExecutorReplacements = 0
+        probeExecutor = newProbeExecutor()
+        probeExecutorLeaks = 0
     }
 
     private fun startMonitor(gen: Long): Job = scope.launch(Dispatchers.IO) {

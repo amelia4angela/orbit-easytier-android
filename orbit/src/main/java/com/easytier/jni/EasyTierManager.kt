@@ -167,6 +167,16 @@ class EasyTierManager private constructor(
     /** startService 抛出的异常（用于区分「暂时性后台限制」与「终态失败」） */
     @Volatile private var lastStartServiceError: Throwable? = null
 
+    /**
+     * 「用户/我们自己正在主动停止」标志。
+     *
+     * 为什么需要：`stop()` 现在把 `_isRunning` 放到 finally 才置 false（修并发 start 的竞态），
+     * 而 `onRevoke()` 内部会回调 [notifyExternalRevoke]，那条路径靠 `if (_isRunning)` 区分
+     * 「用户主动停止」与「被别的 VPN 顶掉」。`_isRunning` 不再提前置 false 之后，这个判别就失效了：
+     * 每次正常停止都会被误当成「被接管」，产生假告警 + 重复 close/stopAllInstances + 误触发回调。
+     */
+    @Volatile private var stopping = false
+
     @Volatile
     private var _isRunning = false
     val isRunningInternal: Boolean get() = _isRunning
@@ -267,6 +277,7 @@ class EasyTierManager private constructor(
         // ② `_isRunning` 必须**最后**才置 false。旧实现先置 false 再清理，中间窗口进来的
         //    start() 会看到 false 直接启动，随后被这一轮 in-flight 的 stopAllInstances() 杀掉，
         //    _isRunning 却留在 true，之后所有 start() 都 return 0「假装成功」。
+        stopping = true
         try {
             runCatching { EasyTierJNI.stopAllInstances() }
                 .onFailure { AppLogger.e(TAG, "stopAllInstances failed", it) }
@@ -281,6 +292,7 @@ class EasyTierManager private constructor(
             currentProxyCidrs = emptyList()
             tunStartedFor = ""
             _isRunning = false
+            stopping = false
         }
 
         onStopped?.invoke()
@@ -465,7 +477,7 @@ class EasyTierManager private constructor(
     // key 必须覆盖所有影响 Builder 的参数：只改自定义 DNS 而 key 不变时，
     // ensureTunEstablished 会返回 ALREADY_UP，新 DNS 永远不会被 push 进 TUN。
     private fun tunKey(ipv4: String, proxyCidrs: List<String>): String =
-        "$currentInstanceName|$ipv4|${currentDnsServer ?: ""}|$currentNoTunMode|${proxyCidrs.sorted().joinToString(",")}"
+        "$currentInstanceName|$ipv4|${currentDnsServer ?: ""}|${tunMtuFrom(currentNetworkConfig) ?: ""}|${proxyCidrs.sorted().joinToString(",")}"
 
     /** 停止 VpnService — 使用 applicationContext */
     @Synchronized
@@ -982,15 +994,20 @@ class EasyTierManager private constructor(
      */
     @Synchronized
     fun notifyExternalRevoke() {
+        if (stopping) {
+            // 这是我们自己 stop() 触发的 revoke，不是「被别的 VPN 顶掉」，什么都不用做
+            AppLogger.d(TAG, "notifyExternalRevoke skipped — our own stop() is in progress")
+            return
+        }
         if (_isRunning) {
             AppLogger.w(TAG, "External VPN revoke detected — another app took over")
             _isRunning = false
 
-            // Clean up the Rust instance and VPN service completely
-            // so the next start() is a fresh, clean launch
+            // 清理顺序与 stop() 保持一致：**先停核心**（让它交出 fd），再关 fd、再停服务。
+            // 顺序反了会让核心在已关闭（甚至已被复用）的 fd 号上继续 read/write。
+            try { EasyTierJNI.stopAllInstances() } catch (_: Exception) { }
             try { EasyTierVpnService.self?.onRevoke() } catch (_: Exception) { }
             stopVpnService()
-            EasyTierJNI.stopAllInstances()
 
             currentIpv4 = null
             currentProxyCidrs = emptyList()

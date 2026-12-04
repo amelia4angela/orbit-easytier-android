@@ -283,9 +283,9 @@ object TomlUtils {
         if (addr.contains(':') && !addr.startsWith("[")) "[$addr]" else addr
 
     /**
-     * 1:1 布尔开关：ConfigState 字段 ↔ EasyTier 2.6.4 `[flags]` 键。
+     * 1:1 布尔开关：ConfigState 字段 ↔ EasyTier `[flags]` 键。
      *
-     * 键名取自 easytier 2.6.4 的 `easytier/src/proto/common.proto`
+     * 键名取自 easytier `easytier/src/proto/common.proto`
      * (message FlagsInConfig)，序列化形态见同版本 `easytier/src/common/config.rs`
      * 里的 `Config { flags: Option<serde_json::Map<..>> }` + `gen_flags()`：
      * 开关只能写在 `[flags]` 段，写在顶层会被 serde 静默忽略。
@@ -462,11 +462,11 @@ object TomlUtils {
     }
 
     /**
-     * `[flags]` 段内容（官方 2.6.4 FlagsInConfig）。返回 键 → 已格式化的 TOML 右值。
+     * `[flags]` 段内容（官方 FlagsInConfig）。返回 键 → 已格式化的 TOML 右值。
      *
      * 顺序敏感的三个特殊项：
      *  - `enable_ipv6` / `enable_encryption` 是正向开关，UI 存的是「禁用」，需要取反；
-     *  - `bind_device` 在 2.6.4 是布尔（把 socket 绑到物理网卡），没有网卡名参数；
+     *  - `bind_device` 是布尔（把 socket 绑到物理网卡），没有网卡名参数；
      *  - `need_p2p` 只由 aggressiveP2p 生成（原「需要 P2P」开关已合并，见 P2P_SOFT_KEYS）。
      */
     private fun buildFlags(s: ConfigState): Map<String, String> {
@@ -494,8 +494,8 @@ object TomlUtils {
         compressionFlag(s.compression)?.let { f["data_compress_algo"] = it.toString() }
 
         // ── 省电模式（EasyTier 层）──
-        // EasyTier 2.6.4 没有可配置的心跳 / peer 轮询间隔（`easytier-core --help` 与
-        // 2.6.4 的 config.rs 里都没有 interval 类字段），能用且安全的是关掉 UPnP：
+        // EasyTier 核心没有可配置的心跳 / peer 轮询间隔（`easytier-core --help` 与
+        // config.rs 里都没有 interval 类字段），能用且安全的是关掉 UPnP：
         // 否则核心会周期性做 SSDP 组播和 WANIPConnection 端口映射探测，每次都会
         // 唤醒无线电。stun_servers / lazy_p2p 会削弱 NAT 探测与打洞，这里刻意不动。
         // 省电模式与「禁用 UPnP」独立开关：任一开启都要关掉 UPnP
@@ -507,7 +507,7 @@ object TomlUtils {
     /**
      * Build TOML string from [ConfigState] for the EasyTier daemon.
      *
-     * 结构对齐 EasyTier 2.6.4 `Config`（easytier/src/common/config.rs）：
+     * 结构对齐 EasyTier `Config`（easytier/src/common/config.rs）：
      * 顶层标量必须在任何表头之前，否则 TOML 会把它们并入上一个表；
      * 所有 flag 类开关进 `[flags]`。
      */
@@ -691,7 +691,7 @@ object TomlUtils {
      * Parse raw TOML text into a JSONObject with the same keys as [configStateToJson].
      *
      * 同时吃两种格式：
-     *  - EasyTier 2.6.4 官方：开关在 `[flags]`，网段是 `[[proxy_network]] cidr`，
+     *  - EasyTier 官方：开关在 `[flags]`，网段是 `[[proxy_network]] cidr`，
      *    端口转发是 `[[port_forward]] bind_addr/dst_addr/proto`，`socks5_proxy` 是 URL；
      *  - 旧版 orbit 导出的「顶层裸 flag」格式 —— 迁移读取，不丢字段。
      */

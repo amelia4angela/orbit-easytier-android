@@ -79,7 +79,10 @@ data class ConfigState(
 
     // Performance
     val latencyFirst: Boolean = false,
-    val multiThread: Boolean = false,
+    // 默认 true = 与核心默认一致。改成显式写 multi_thread=false 之后，这个默认值
+    // 决定了「从没碰过开关的用户」是单线程还是多线程 —— 必须是 true，否则所有历史
+    // 配置在下次保存时都会被静默降级成单线程核心。
+    val multiThread: Boolean = true,
     /**
      * UDP 前向纠错 —— 官方 `[flags] enable_udp_fec`（默认 false）。
      *

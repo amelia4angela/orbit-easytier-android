@@ -999,6 +999,13 @@ class EasyTierManager private constructor(
             AppLogger.d(TAG, "notifyExternalRevoke skipped — our own stop() is in progress")
             return
         }
+        // 这个方法会被系统在**主线程**的 onRevoke 里直接调用，而下面要做同步 JNI
+        // （stopAllInstances）与 stopService。持锁 + 主线程 = ANR 风险，先挪到后台线程。
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            AppLogger.w(TAG, "notifyExternalRevoke called on main thread — dispatching to background")
+            Thread({ runCatching { notifyExternalRevoke() } }, "easytier-revoke").start()
+            return
+        }
         if (_isRunning) {
             AppLogger.w(TAG, "External VPN revoke detected — another app took over")
             _isRunning = false

@@ -98,8 +98,11 @@ class EasyTierVpnService : VpnService() {
     }
 
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
-    /** teardown 幂等：onRevoke 既可能由系统回调，也可能被 EasyTierManager 直接调用。 */
-    @Volatile private var tornDown = false
+    /**
+     * teardown 幂等：onRevoke 既可能由系统回调（主线程），也可能被 EasyTierManager 直接调用（IO 线程）。
+     * 必须用原子 CAS —— `if (tornDown) return; tornDown = true` 是 check-then-set，两个线程会同时通过。
+     */
+    private val tornDown = java.util.concurrent.atomic.AtomicBoolean(false)
     private var notificationHelper: NotificationHelper? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -212,16 +215,19 @@ class EasyTierVpnService : VpnService() {
                     "disallowSelf=true allowFamilyV6=true blocking=true"
             )
 
-            // 覆盖字段前先收掉上一个 TUN：旧代码直接赋值覆盖，fd 只能等 GC，重建 TUN 就漏一个。
-            runCatching { vpnInterface?.close() }
+            // 重建前先作废「已建立」状态：此刻旧 fd 即将关闭，isTunUp() 必须立刻变 false，
+            // 否则后面的 catch 分支会因 lastEstablished 仍为 true 而吞掉真失败，
+            // 让状态机误判 Connected（假连接）。
+            val previousIface = vpnInterface
+            lastEstablished = false
+            establishedIpv4 = null
+            establishedSig = ""
             vpnInterface = null
 
             vpnInterface = builder.establish()
             if (vpnInterface == null) {
-                // 同一 service 实例上可能残留上一轮的「已建立」状态（restartVpnService 等路径），
-                // 必须清掉，否则 isTunUp() 仍为 true，ensureTunEstablished 会直接返回 ALREADY_UP。
-                lastEstablished = false
-                establishedIpv4 = null
+                // establish 失败：旧接口也不能留（它后面会被关掉，隧道已不可用）
+                runCatching { previousIface?.close() }
                 // 第四批：把失败原因留在静态字段上（TUN 参数一行未改），
                 // 由 EasyTierManager.ensureTunEstablished() 立刻读走 → 状态机不再傻等 10s。
                 lastEstablishError = if (vpnPermissionLost()) {
@@ -261,11 +267,14 @@ class EasyTierVpnService : VpnService() {
                 runCatching { stopSelf() }
                 return START_NOT_STICKY
             }
+            // 新 fd 已经交给核心了，这时才关旧接口：立刻 close 会让刚释放的 fd 号被
+            // establish() 重新用掉，而核心可能还在读旧 fd 号（读到的其实是新 TUN）。
+            runCatching { previousIface?.close() }
             // 只有核心确实接住 fd 之后才算 TUN 可用（供状态机判定 Connected）
             lastEstablished = true
             establishedIpv4 = ipv4Address
             establishedSig = sig
-            tornDown = false
+            tornDown.set(false)
             // 第四批：**只有成功才清错误**，让「上一次失败原因」能被状态机读到
             lastEstablishError = TunEstablishError.NONE
             AppLogger.i(TAG, "TUN established: $ipv4Address (fd=$fd)")
@@ -320,13 +329,18 @@ class EasyTierVpnService : VpnService() {
         AppLogger.d(TAG, "onDestroy")
         // 追加（原有行为不变）：TUN 已随 service 一起没了。
         // 第四批：这里**刻意不清 lastEstablishError** —— 状态机要靠它解释「为什么没连上」。
-        lastEstablished = false
-        establishedIpv4 = null
+        // 只有「当前 self 还是我」时才复位静态状态：stop→start 快速交错时，
+        // 旧实例的 onDestroy 可能在新实例创建之后才跑，无条件清会把新实例的状态抹掉。
+        if (self === this) {
+            lastEstablished = false
+            establishedIpv4 = null
+            establishedSig = ""
+            self = null
+        }
         // Stop notification updates
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         // Cancel the notification so nothing lingers in the shade after disconnect
         notificationHelper?.cancel()
-        self = null
         // 显式关闭：android.net.VpnService 的方法表里没有重写 onDestroy，
         // super.onDestroy() 走的只是 Service.onDestroy()，不会关这个 ParcelFileDescriptor。
         // 不关就只能等 GC，重建 TUN 时会持续漏 fd。
@@ -338,22 +352,23 @@ class EasyTierVpnService : VpnService() {
     override fun onRevoke() {
         // 幂等：EasyTierManager.stop() / notifyExternalRevoke() 会把 onRevoke 当普通方法直接调，
         // 而 onRevoke 自己又会回调它们，可能走两遍清理（两次 super.onRevoke、重复诊断事件）。
-        if (tornDown) {
+        if (!tornDown.compareAndSet(false, true)) {
             AppLogger.d(TAG, "onRevoke: already torn down — skip")
             return
         }
-        tornDown = true
         AppLogger.d(TAG, "onRevoke: closing fd")
         // 追加（原有行为不变）：fd 已关闭，TUN 不再算「起来了」。
         // 第四批：同 onDestroy —— 不清 lastEstablishError，保留最后一次失败原因。
-        lastEstablished = false
-        establishedIpv4 = null
-        establishedSig = ""
+        if (self === this) {
+            lastEstablished = false
+            establishedIpv4 = null
+            establishedSig = ""
+            self = null
+        }
         mainHandler.removeCallbacks(notificationUpdateRunnable)
         notificationHelper?.cancel()
         try { vpnInterface?.close() } catch (_: Exception) { }
         vpnInterface = null
-        self = null
 
         // Notify EasyTierManager about external revoke (another VPN app took over).
         // If the user intentionally stopped, _isRunning is already false,

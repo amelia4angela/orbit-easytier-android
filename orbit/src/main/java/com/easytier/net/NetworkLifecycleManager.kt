@@ -95,15 +95,19 @@ class NetworkLifecycleManager private constructor(app: Context) {
         const val HEALTH_FAIL_STREAK = 3
 
         /**
-         * 断线判定窗口 = 3 × 2s = 6s（英文注释写在常量上，方便日志/测试对齐）。
+         * 过渡态（Connecting / EstablishingTun）的断线判定窗口 = 3 × 2s = 6s。
          *
-         * **这是有意保守的**（第二批决策，第三批保持原状并显式化）：
-         * Wi-Fi ↔ 蜂窝切换、核心重握、DHCP 重分配这类抖动通常 1~4s 内恢复，
-         * 6s 窗口内恢复就完全不重建隧道；更激进（例如 2s）会把正常抖动误判成断线，
-         * 触发一次「清理 → 重建核心」的昂贵流程。要调这个值，请同时改
-         * [HEALTH_FAIL_STREAK] 或 [MONITOR_INTERVAL_MS]，别只改一个。
+         * **有意保守**：Wi-Fi ↔ 蜂窝切换、核心重握、DHCP 重分配这类抖动通常 1~4s 内恢复，
+         * 6s 窗口内恢复就完全不重建隧道。
+         *
+         * 注意：Connected **稳态**的监控间隔已降频到 [MONITOR_INTERVAL_STEADY_MS]（10s），
+         * 所以稳态下实际窗口是 3 × 10s = 30s，不是这个值。给日志上报实际生效的窗口，
+         * 别让排查的人按 6s 去对时间线。
          */
         const val HEALTH_FAIL_WINDOW_MS = HEALTH_FAIL_STREAK * MONITOR_INTERVAL_MS
+
+        /** 稳态（Connected）下连续失败多少次判失效后对应的实际窗口。 */
+        private fun steadyFailWindowMs(): Long = HEALTH_FAIL_STREAK * MONITOR_INTERVAL_STEADY_MS
 
         /** 核心已启动但迟迟没分到 VIP 的上限（DHCP / 握手需要时间，给足 30s）。 */
         const val CONNECT_TIMEOUT_MS = 30_000L
@@ -124,6 +128,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
          * 连 NATIVE_HANG 检测都跑不到（最需要它的时候反而失效）。
          */
         private const val PROBE_TIMEOUT_MS = 3_000L
+
+        /** 连续几次探针超时就认定 native 卡死、直接走恢复（超时不计入 failStreak）。 */
+        private const val PROBE_TIMEOUT_STREAK_TO_RECOVER = 3
 
         /** 隧道稳定 Connected 后的监控降频间隔（2s 常驻同步 JNI 纯耗电）。 */
         private const val MONITOR_INTERVAL_STEADY_MS = 10_000L
@@ -589,6 +596,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
     @Volatile
     private var lastUrgentAt = 0L
 
+    /** 探针专用单线程执行器（超时后会被整体替换，见 [probeWithTimeout]）。 */
+    @Volatile
+    private var probeExecutor: java.util.concurrent.ExecutorService = newProbeExecutor()
+
     /**
      * **进程级**自动重试总预算。
      *
@@ -784,6 +795,36 @@ class NetworkLifecycleManager private constructor(app: Context) {
      * 那个协程其实还在跑（代数未变，`isCurrent` 仍为真）。于是「新启动的监控 + 孤儿监控」
      * 会同时 probe / ensureTunEstablished / 互相覆盖状态，而 `stop()` 拿到 null 也取消不掉它。
      */
+    /**
+     * 带超时的探针调用。
+     *
+     * 为什么要专属 executor：`core.probeNetworkStatusBlocking()` 是**同步 JNI**，native 卡死时
+     * 既不返回也没有取消点。`withTimeoutOrNull` 只能取消协程，救不了卡住的调用；
+     * 而共享的 Dispatchers.Default（CPU 池）被卡住会连带拖停其他组件。
+     * 这里用单线程守护 executor + `future.get(timeout)`：超时就**弃用这条线程**换一条新的，
+     * 最多泄漏一个线程，不会污染共享池，也不会让后续探针排在一个死线程后面。
+     */
+    private fun probeWithTimeout(): ProbeResult = try {
+        probeExecutor
+            .submit<NetworkProbe?> { runCatching { core.probeNetworkStatusBlocking() }.getOrNull() }
+            .get(PROBE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .let { ProbeResult(it, timedOut = false) }
+    } catch (e: java.util.concurrent.TimeoutException) {
+        runCatching { probeExecutor.shutdownNow() }
+        probeExecutor = newProbeExecutor()
+        ProbeResult(probe = null, timedOut = true)
+    } catch (t: Throwable) {
+        ProbeResult(probe = null, timedOut = false)
+    }
+
+    private fun newProbeExecutor(): java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "easytier-probe").apply { isDaemon = true }
+        }
+
+    /** 探针结果：区分「拿不到数据」与「超时」——后者不能算成核心没 VIP。 */
+    private data class ProbeResult(val probe: NetworkProbe?, val timedOut: Boolean)
+
     private fun stopMonitor() {
         monitorJob?.cancel()
         monitorJob = null
@@ -797,17 +838,36 @@ class NetworkLifecycleManager private constructor(app: Context) {
         var noPeerSince = 0L
         var nodeUnreachableLogged = false
         var tunFailStreak = 0
+        var probeTimeoutStreak = 0
 
         while (isActive) {
             if (!isCurrent(gen)) return@launch
             // 同步 JNI + JSON 解析：全在 IO 线程，主线程一个字节都不碰。
-            // 外面套 withTimeoutOrNull + 切到另一个调度器：调用方在 await 时挂起，
-            // 超时才能真正生效（同一调度器里 withContext 会内联执行，超时点根本走不到）。
-            val probe: NetworkProbe? = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
-                withContext(Dispatchers.Default) {
-                    runCatching { core.probeNetworkStatusBlocking() }.getOrNull()
+            // 用专属 executor + future.get(timeout)：`withTimeoutOrNull` 对**阻塞型**任务是无效的
+            // （实测：withContext 会等子任务真正结束，native 卡死时照样永久挂住），
+            // 而 Dispatchers.Default 是 CPU 池（= 核数个线程），几个卡死的探针就能把它占死，
+            // 连带拖停 NetworkMonitor / 日志页。
+            val probeRes = probeWithTimeout()
+            if (probeRes.timedOut) {
+                probeTimeoutStreak++
+                NetworkDiagnostics.log(
+                    "monitor:probe-timeout", DiagCategory.NATIVE_HANG,
+                    mapOf("generation" to gen, "consecutive" to probeTimeoutStreak)
+                )
+                if (probeTimeoutStreak >= PROBE_TIMEOUT_STREAK_TO_RECOVER) {
+                    stopMonitor()
+                    enterRecovery(
+                        reason = "native-hang",
+                        category = DiagCategory.NATIVE_HANG,
+                        detail = mapOf("generation" to gen, "consecutive" to probeTimeoutStreak)
+                    )
+                    return@launch
                 }
+                delay(MONITOR_INTERVAL_MS)
+                continue
             }
+            probeTimeoutStreak = 0
+            val probe: NetworkProbe? = probeRes.probe
             if (!isCurrent(gen)) return@launch
             val now = SystemClock.elapsedRealtime()
 
@@ -922,7 +982,11 @@ class NetworkLifecycleManager private constructor(app: Context) {
                         mapOf(
                             "generation" to gen,
                             "consecutive" to failStreak,
-                            "windowMs" to HEALTH_FAIL_WINDOW_MS,
+                            "windowMs" to if (_state.value is NetState.Connected) {
+                                steadyFailWindowMs()
+                            } else {
+                                HEALTH_FAIL_WINDOW_MS
+                            },
                             "state" to cur.toUiLabel(false),
                             "coreRunning" to (probe?.coreRunning ?: false)
                         )
@@ -1302,6 +1366,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
             if (!networkMonitor.snapshot().hasInternet) {
                 // 没有网络：等网络，不消耗重试次数（等回来会由 urgentRetry 唤醒）
                 attempt--
+                // 进程级预算同样要退回来：断网时每轮等 30s，若不退还，24 次预算
+                // ≈12 分钟无网就会被判终态 CoreFailed，网络恢复后也不再自愈。
+                totalAutoRetries--
                 netWaitRounds++
                 emit(gen, NetState.WaitingNetwork("network-lost"))
                 val slowed = netWaitRounds > MAX_NETWORK_WAIT_ROUNDS
@@ -1411,7 +1478,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
         val deadline = SystemClock.elapsedRealtime() +
             CONNECT_TIMEOUT_MS + TUN_ESTABLISH_TIMEOUT_MS
         while (isCurrent(gen) && SystemClock.elapsedRealtime() < deadline) {
-            val probe = runCatching { core.probeNetworkStatusBlocking() }.getOrNull()
+            // 与监控循环共用同一套超时封装：恢复路径以前是裸调，native 卡死时会被永久阻塞
+            val probe = probeWithTimeout().probe
             if (probe?.ipv4 != null) {
                 if (req.noTunMode) return true          // 无 TUN 模式：VIP 到手即隧道可用
                 when (ensureTunReady(gen, probe.ipv4, probe.cidrs)) {

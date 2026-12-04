@@ -294,7 +294,12 @@ object TomlUtils {
                 '\t' -> sb.append("\\t")
                 '\b' -> sb.append("\\b")
                 '\u000C' -> sb.append("\\f")
-                else -> if (ch < ' ') sb.append("\\u%04X".format(ch.code)) else sb.append(ch)
+                // TOML 1.0：basic string 里除 tab 外的控制字符 **以及 U+007F(DEL)** 都必须转义。
+                // 旧条件只覆盖 0x00-0x1F，实测 DEL 原样输出会让 tomlj / 核心报
+                // `Unexpected '\u007f', expected " or a character`。
+                else -> if (ch < ' ' || ch == '\u007F') {
+                    sb.append(String.format(java.util.Locale.ROOT, "\\u%04X", ch.code))
+                } else sb.append(ch)
             }
         }
         return sb.toString()
@@ -311,14 +316,27 @@ object TomlUtils {
         return runCatching { java.net.InetAddress.getByName(t) }.isSuccess
     }
 
-    /** 合法 IPv4 点分十进制（四段 0–255，无前导空白）。 */
+    /**
+     * 合法 IPv4 点分十进制（四段 0–255）。
+     *
+     * 只认 ASCII 数字：`Char.isDigit()` 是 Unicode 语义，全角「１.2.3.4」也能过。
+     * **拒绝前导零**：Rust 的 `Ipv4Addr::from_str` 不接受 `010.0.0.1`，原样写进
+     * `exit_nodes` 会让核心报 `invalid IP address syntax`、整份配置解析失败。
+     */
     private fun isIpv4(s: String): Boolean {
         val parts = s.trim().split('.')
         if (parts.size != 4) return false
         return parts.all { p ->
-            p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() in 0..255
+            p.isNotEmpty() && p.length <= 3 &&
+                p.all { it in '0'..'9' } &&
+                !(p.length > 1 && p[0] == '0') &&
+                p.toInt() in 0..255
         }
     }
+
+    /** 把合法 IPv4 重新格式化成规范十进制（去掉前导零等非规范写法）。 */
+    private fun normalizeIpv4(s: String): String =
+        s.trim().split('.').joinToString(".") { it.toIntOrNull()?.toString() ?: it }
 
     /**
      * IPv4 CIDR 规范化。
@@ -332,7 +350,9 @@ object TomlUtils {
         val t = raw.trim()
         val addr = t.substringBefore('/').trim()
         if (!isIpv4(addr)) return null
-        val len = t.substringAfter('/', "").trim().toIntOrNull() ?: return null
+        val lenRaw = t.substringAfter('/', "").trim()
+        if (lenRaw.isEmpty() || lenRaw.length > 2 || !lenRaw.all { it in '0'..'9' }) return null
+        val len = lenRaw.toInt()
         if (len !in 0..32) return null
         val n = addr.split('.').fold(0L) { acc, p -> (acc shl 8) or p.toLong() }
         val mask = if (len == 0) 0L else (0xFFFFFFFFL shl (32 - len)) and 0xFFFFFFFFL
@@ -433,14 +453,21 @@ object TomlUtils {
         val t = v.trim()
         if (t.isEmpty()) return null
         if (t.contains("://")) return t
-        // 旧实现把输入里所有数字拼成端口：192.168.1.5:1080 → 12341080，
-        // 越界会让 url::Url 解析失败 → 整份配置解析失败、实例起不来。
-        val port = t.filter { it.isDigit() }.toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            AppLogger.w("TomlUtils", "忽略非法 SOCKS5 端口(\"$v\")")
+        // ① UI 只填端口（最常见）
+        t.toIntOrNull()?.let { p ->
+            if (p in 1..65535) return "socks5://0.0.0.0:$p"
+            AppLogger.w("TomlUtils", "忽略非法 SOCKS5 端口(\"$v\")：$p 不在 1..65535")
             return null
         }
-        return "socks5://0.0.0.0:$port"
+        // ② 用户直接粘 host:port —— 旧实现把所有数字拼成端口（192.168.1.5:1080 → 12341080），
+        //    越界后整条被丢掉，用户静默失去代理。
+        val host = t.substringBeforeLast(':', "")
+        val port = t.substringAfterLast(':', "").toIntOrNull()
+        if (host.isNotBlank() && port != null && port in 1..65535) {
+            return "socks5://$host:$port"
+        }
+        AppLogger.w("TomlUtils", "忽略非法 SOCKS5 配置(\"$v\")：既不是端口也不是 host:port")
+        return null
     }
 
     /** 反向：`socks5://0.0.0.0:1080` → `1080`（UI 只编辑端口）。 */
@@ -625,11 +652,18 @@ object TomlUtils {
         socks5ProxyUrl(s.socks5)?.let { sb.append("socks5_proxy = \"${escapeToml(it)}\"\n") }
 
         // 官方顶层 exit_nodes 是「虚拟 IP 数组」，不是表
-        val exitVips = splitList(s.exitNodes).filter { raw ->
-            // 核心类型是 Vec<IpAddr>，解析失败会让整份配置解析失败
-            val ok = isIpLiteral(raw)
-            if (!ok) AppLogger.w("TomlUtils", "忽略非法 exit_nodes 地址(\"$raw\")")
-            ok
+        val exitVips = splitList(s.exitNodes).mapNotNull { raw ->
+            // 核心类型是 Vec<IpAddr>，解析失败会让整份配置解析失败。
+            // 这里顺便规范化 IPv4（去前导零），别把用户原文直接写进核心。
+            val t = raw.trim()
+            when {
+                isIpv4(t) -> normalizeIpv4(t)
+                isIpLiteral(t) -> t
+                else -> {
+                    AppLogger.w("TomlUtils", "忽略非法 exit_nodes 地址(\"$raw\")")
+                    null
+                }
+            }
         }
         if (exitVips.isNotEmpty())
             sb.append("exit_nodes = [${exitVips.joinToString(", ") { "\"${escapeToml(it)}\"" }}]\n")

@@ -160,11 +160,25 @@ class QuickStartTile : TileService() {
             if (cfg.networkName.isBlank() || cfg.secret.isBlank() ||
                 cfg.server.isBlank() || cfg.port.isBlank()
             ) return null
+            // 门户启用但没有私钥：必须在这里补一个并落盘。否则 buildToml 会整段跳过
+            // [vpn_portal_config]，磁贴启动的实例没有 WireGuard 门户，而 UI 完全看不出来
+            // （MainActivity 的启动链路有同样的兜底，磁贴这条路以前漏了）。
+            var fixed = cfg
+            if (cfg.vpnPortalEnabled &&
+                !com.easytier.WireGuardKey.isValid(cfg.vpnPortalPrivateKey)
+            ) {
+                fixed = cfg.copy(
+                    vpnPortalPrivateKey = com.easytier.WireGuardKey.generatePrivateKey()
+                )
+                runCatching {
+                    json.writeText(com.easytier.TomlUtils.configStateToJson(fixed).toString())
+                }.onFailure { AppLogger.w(TAG, "portal key 落盘失败: ${it.message}") }
+            }
             SilentConfig(
-                name = cfg.instanceName.ifEmpty { "default" },
-                toml = com.easytier.TomlUtils.buildToml(cfg),
-                noTun = cfg.noTun,
-                dns = cfg.dnsServer.takeIf { cfg.dnsEnabled }
+                name = fixed.instanceName.ifEmpty { "default" },
+                toml = com.easytier.TomlUtils.buildToml(fixed),
+                noTun = fixed.noTun,
+                dns = fixed.dnsServer.takeIf { fixed.dnsEnabled }
             )
         } catch (e: Exception) {
             AppLogger.w(TAG, "loadSavedConfig failed: ${e.message}")

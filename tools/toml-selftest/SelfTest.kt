@@ -335,10 +335,33 @@ fun main() {
         val back = Toml.parse(toml3).getTable("network_identity")?.getString("network_secret")
         check(back == "a\nb\tc\u0001d\"e\\\\f", "控制字符往返一致")
 
-        // socks5 端口越界：旧实现把输入里所有数字拼起来 -> 12341080，url 解析失败
-        val st4 = ConfigState(socks5 = "192.168.1.5:1080")
-        val toml4 = TomlUtils.buildToml(st4)
-        check(!toml4.contains("12341080"), "socks5 端口不再拼接成越界值")
+        // socks5：纯端口 → 0.0.0.0:port；host:port 保留 host；越界丢弃
+        check(
+            TomlUtils.buildToml(ConfigState(socks5 = "1080")).contains("socks5://0.0.0.0:1080"),
+            "socks5 纯端口 1080"
+        )
+        check(
+            TomlUtils.buildToml(ConfigState(socks5 = "192.168.1.5:1080"))
+                .contains("socks5://192.168.1.5:1080"),
+            "socks5 host:port 保留 host"
+        )
+        check(
+            !TomlUtils.buildToml(ConfigState(socks5 = "192.168.1.5:1080")).contains("12341080"),
+            "socks5 不再把所有数字拼成端口"
+        )
+        check(
+            !TomlUtils.buildToml(ConfigState(socks5 = "65536")).contains("socks5_proxy"),
+            "socks5 越界端口被丢弃"
+        )
+
+        // U+007F(DEL) 也必须转义：旧条件只覆盖 0x00-0x1F
+        val tomlDel = TomlUtils.buildToml(ConfigState(secret = "del\u007fchar"))
+        check(!Toml.parse(tomlDel).hasErrors(), "DEL(U+007F) 已转义")
+
+        // exit_nodes 前导零：核心 IpAddr 拒绝 010.0.0.1，必须丢弃而不是原样写出
+        val tomlExit = TomlUtils.buildToml(ConfigState(exitNodes = "010.0.0.1, 10.1.1.1"))
+        check(!tomlExit.contains("010.0.0.1"), "exit_nodes 前导零被丢弃")
+        check(tomlExit.contains("10.1.1.1"), "exit_nodes 合法地址保留")
 
         // multi_thread 关闭必须显式写 false（核心默认 true）
         val st5 = ConfigState(multiThread = false)

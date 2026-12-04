@@ -502,6 +502,21 @@ class NetworkLifecycleManager private constructor(app: Context) {
             return@withLock Result.failure(e)
         }
         if (rc != 0) {
+            // 这两种是 EasyTierManager 自己拒绝的（根本没调 JNI），getLastError() 里是上一轮的
+            // 陈旧错误串，直接用它会让用户看到完全无关的报错。给出准确文案。
+            val ownReason = when (rc) {
+                EasyTierManager.START_ALREADY_IN_FLIGHT -> "上一次启动还在进行中，请稍候"
+                EasyTierManager.START_CONFIG_MISMATCH -> "核心正以其他配置运行，请先停止再启动"
+                else -> null
+            }
+            if (ownReason != null) {
+                NetworkDiagnostics.log(
+                    "start:refused", DiagCategory.CORE_START_FAIL,
+                    mapOf("generation" to gen, "code" to rc, "reason" to ownReason)
+                )
+                emit(gen, NetState.CoreFailed(ownReason))
+                return@withLock Result.failure(IllegalStateException(ownReason))
+            }
             val err = runCatching { EasyTierJNI.getLastError() }.getOrNull()
             NetworkDiagnostics.log(
                 "start:core-failed", DiagCategory.CORE_START_FAIL,

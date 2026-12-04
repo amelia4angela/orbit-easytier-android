@@ -177,6 +177,9 @@ class EasyTierManager private constructor(
      */
     @Volatile private var stopping = false
 
+    /** 「有一次启动正在进行」标志（替代原来把同步 JNI 放在 @Synchronized 里的做法）。 */
+    @Volatile private var startInFlight = false
+
     @Volatile
     private var _isRunning = false
     val isRunningInternal: Boolean get() = _isRunning
@@ -222,19 +225,31 @@ class EasyTierManager private constructor(
      *
      * @return JNI 结果码，0 = 成功；-1 = 抛异常；其它为 native 错误码
      */
-    @Synchronized
+    /**
+     * 启动 EasyTier 实例（**同步 JNI，必须在 IO 线程调用**）
+     *
+     * **刻意不在方法上 @Synchronized**：`runNetworkInstance` 是同步 JNI，可能长时间不返回。
+     * 而 stop() / startVpnService() / ensureTunEstablished() 都要同一把实例监视器 ——
+     * 一旦把这段 JNI 放进锁里，native 卡住时用户点「停止」会永久阻塞（界面完全没反应），
+     * 而且每次重试都会再占掉一个 Dispatchers.IO 线程。所以：
+     * - 「启动」之间的串行化改用 [startInFlight] 标志（见 [beginStart]）；
+     * - 停止路径永远能立刻进锁执行，不被 native 拖住。
+     */
     fun start(instanceName: String, networkConfig: String, noTunMode: Boolean = false, dnsServer: String? = null): Int {
-        if (_isRunning) {
-            AppLogger.w(TAG, "EasyTier is already running")
-            return 0
-        }
-
         val dns = dnsServer?.trim()?.takeIf { it.isNotEmpty() }
+        if (!beginStart(instanceName, networkConfig)) return 0
         if (dns != null) AppLogger.i(TAG, "Custom DNS will be pushed to TUN: $dns")
 
-        return try {
+        try {
             val result = EasyTierJNI.runNetworkInstance(networkConfig)
             if (result == 0) {
+                if (stopping) {
+                    // 启动期间用户已经点了停止：绝不能把状态翻回「运行中」，
+                    // 否则会留下「标志在跑、核心已死」的假状态。这里直接收回。
+                    AppLogger.w(TAG, "start finished while stopping — reclaming instance")
+                    runCatching { EasyTierJNI.stopAllInstances() }
+                    return result
+                }
                 // 参数只在**真正启动成功**后才落库：否则失败时 currentInstanceName 会变成
                 // 一个并不存在的实例名，后续 tunKey / RPC / probe 全部基于错误身份。
                 currentInstanceName = instanceName
@@ -251,12 +266,46 @@ class EasyTierManager private constructor(
                 AppLogger.e(TAG, "runNetworkInstance failed: result=$result error=$error")
                 onStatusUpdate?.invoke("Start failed: $error")
             }
-            result
+            return result
         } catch (e: Exception) {
             AppLogger.e(TAG, "Exception in start", e)
             onStatusUpdate?.invoke("Error: ${e.message}")
-            -1
+            return -1
+        } finally {
+            startInFlight = false
         }
+    }
+
+    /**
+     * 「可以开始一次新启动吗」的原子判定。
+     *
+     * - 已在运行：如果**参数和上次一致**，直接当成功（幂等）；
+     *   参数不一致说明上一次停止没真正完成，必须如实报错，不能假成功 ——
+     *   否则用户改完配置点启动，会在旧 mesh 里「连上」，UI 显示新配置已生效。
+     * - 已有启动在进行中：也返回 false（避免并发启动出两个 native 实例）。
+     */
+    @Synchronized
+    private fun beginStart(instanceName: String, networkConfig: String): Boolean {
+        if (startInFlight) {
+            AppLogger.w(TAG, "EasyTier start already in flight — ignoring duplicate start")
+            return false
+        }
+        if (_isRunning) {
+            val same = currentInstanceName == instanceName && currentNetworkConfig == networkConfig
+            if (same) {
+                AppLogger.w(TAG, "EasyTier is already running with identical config")
+                return false
+            }
+            AppLogger.e(
+                TAG,
+                "EasyTier is still running with a DIFFERENT config " +
+                    "(running=$currentInstanceName, requested=$instanceName) — refusing to fake success"
+            )
+            onStatusUpdate?.invoke("Stop the running instance first (config changed)")
+            return false
+        }
+        startInFlight = true
+        return true
     }
 
     /**
@@ -265,7 +314,9 @@ class EasyTierManager private constructor(
      */
     @Synchronized
     fun stop() {
-        if (!_isRunning) {
+        // 注意：`startInFlight` 也要进来清理 —— 启动正在进行（同步 JNI 还没返回）时
+        // 用户点停止，`_isRunning` 还是 false，但 native 实例可能已经起来了。
+        if (!_isRunning && !startInFlight) {
             AppLogger.w(TAG, "EasyTier is not running")
             tunStartedFor = ""
             return

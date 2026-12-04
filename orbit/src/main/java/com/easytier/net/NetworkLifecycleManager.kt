@@ -132,6 +132,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
         /** 连续几次探针超时就认定 native 卡死、直接走恢复（超时不计入 failStreak）。 */
         private const val PROBE_TIMEOUT_STREAK_TO_RECOVER = 3
 
+        /** 探针 executor 最多替换多少次（超过就只记诊断，避免线程无限累积）。 */
+        private const val MAX_PROBE_EXECUTOR_REPLACEMENTS = 6
+
         /** 隧道稳定 Connected 后的监控降频间隔（2s 常驻同步 JNI 纯耗电）。 */
         private const val MONITOR_INTERVAL_STEADY_MS = 10_000L
 
@@ -569,9 +572,27 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 "stop:timeout", DiagCategory.NATIVE_HANG,
                 mapOf("generation" to gen, "afterMs" to STOP_TIMEOUT_MS)
             )
+            // 超时后**绝不能**报 Stopped：核心可能还活着，UI 却显示已断开，
+            // 流量会继续被一条没有核心在服务的 TUN 收走（全黑洞），这是 VPN 应用最坏的失败模式。
+            // 先异步兜底清理，同时如实置「停止失败」，让用户能再点一次。
             scope.launch { hardCleanup() }
+            if (isCurrent(gen)) {
+                emit(gen, NetState.CoreFailed("停止失败：核心无响应（${STOP_TIMEOUT_MS}ms 未返回）"))
+            }
+            NetworkDiagnostics.trace(
+                "stop:done",
+                mapOf(
+                    "generation" to gen,
+                    "elapsedMs" to (SystemClock.elapsedRealtime() - t0),
+                    "timedOut" to true
+                )
+            )
+            return@withLock
         }
+        // 只有确认停止流程真的跑完，才允许报 Stopped
         if (isCurrent(gen)) emitState(NetState.Stopped)
+        // 隧道已停：回收探针线程，别让一条闲置线程常驻
+        releaseProbeExecutor()
         NetworkDiagnostics.trace(
             "stop:done",
             mapOf(
@@ -599,6 +620,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
     /** 探针专用单线程执行器（超时后会被整体替换，见 [probeWithTimeout]）。 */
     @Volatile
     private var probeExecutor: java.util.concurrent.ExecutorService = newProbeExecutor()
+
+    /** 累计替换次数：阻塞 JNI 不可中断，每次超时都会泄漏一条线程，需要设上限并留诊断。 */
+    private var probeExecutorReplacements = 0
 
     /**
      * **进程级**自动重试总预算。
@@ -804,17 +828,47 @@ class NetworkLifecycleManager private constructor(app: Context) {
      * 这里用单线程守护 executor + `future.get(timeout)`：超时就**弃用这条线程**换一条新的，
      * 最多泄漏一个线程，不会污染共享池，也不会让后续探针排在一个死线程后面。
      */
+    @Synchronized
     private fun probeWithTimeout(): ProbeResult = try {
         probeExecutor
             .submit<NetworkProbe?> { runCatching { core.probeNetworkStatusBlocking() }.getOrNull() }
             .get(PROBE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .let { ProbeResult(it, timedOut = false) }
+            .let {
+                probeExecutorReplacements = 0
+                ProbeResult(it, timedOut = false)
+            }
     } catch (e: java.util.concurrent.TimeoutException) {
-        runCatching { probeExecutor.shutdownNow() }
-        probeExecutor = newProbeExecutor()
+        replaceProbeExecutor("timeout")
+        ProbeResult(probe = null, timedOut = true)
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+        // 另一个调用方刚把 executor 换掉了（monitor 与 awaitTunnelReady 会并发探针）。
+        // 这**不是**「核心没有 VIP」，必须按超时语义处理，否则会被算进 failStreak 触发误判重建。
+        NetworkDiagnostics.log(
+            "probe:rejected", DiagCategory.NATIVE_HANG,
+            mapOf("note" to "executor was replaced concurrently")
+        )
+        replaceProbeExecutor("rejected")
         ProbeResult(probe = null, timedOut = true)
     } catch (t: Throwable) {
         ProbeResult(probe = null, timedOut = false)
+    }
+
+    /**
+     * 换掉卡死的探针 executor。
+     *
+     * `shutdownNow()` 的 interrupt 对阻塞在 JNI 里的线程是无效的，那条线程会一直活着 ——
+     * 所以每次超时都会泄漏一个线程，必须计数并设上限，避免长时间运行后线程无限累积。
+     */
+    private fun replaceProbeExecutor(why: String) {
+        runCatching { probeExecutor.shutdownNow() }
+        probeExecutorReplacements++
+        if (probeExecutorReplacements > MAX_PROBE_EXECUTOR_REPLACEMENTS) {
+            NetworkDiagnostics.log(
+                "probe:executor-exhausted", DiagCategory.NATIVE_HANG,
+                mapOf("replacements" to probeExecutorReplacements, "why" to why)
+            )
+        }
+        probeExecutor = newProbeExecutor()
     }
 
     private fun newProbeExecutor(): java.util.concurrent.ExecutorService =
@@ -828,6 +882,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
     private fun stopMonitor() {
         monitorJob?.cancel()
         monitorJob = null
+    }
+
+    /** 隧道彻底停止时回收探针线程（长时间不连网不该留一条常驻线程）。 */
+    private fun releaseProbeExecutor() {
+        runCatching { probeExecutor.shutdown() }
+        probeExecutorReplacements = 0
     }
 
     private fun startMonitor(gen: Long): Job = scope.launch(Dispatchers.IO) {
@@ -1094,7 +1154,11 @@ class NetworkLifecycleManager private constructor(app: Context) {
         // 无 TUN 模式：核心自己就是隧道（与第二批行为一致）
         if (lastRequest?.noTunMode == true) return TunReadiness.READY
         // 快路径：TUN 活着且就是这一组参数 —— 什么都不做
-        if (EasyTierVpnService.isTunUp() && core.isTunTrackedFor(ipv4, cidrs)) return TunReadiness.READY
+        // core 是 getInstance()：未初始化时会抛 IllegalStateException。这里跑在无
+        // CoroutineExceptionHandler 的 scope 里，裸调会直接崩进程。
+        if (EasyTierVpnService.isTunUp() &&
+            runCatching { core.isTunTrackedFor(ipv4, cidrs) }.getOrDefault(false)
+        ) return TunReadiness.READY
         // 上一次刚失败：冷却中，本轮不折腾（避免 2s 一次的 startService 风暴）
         if (SystemClock.elapsedRealtime() - lastTunFailAt < TUN_RETRY_COOLDOWN_MS) return TunReadiness.COOLDOWN
 

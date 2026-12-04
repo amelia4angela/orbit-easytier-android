@@ -243,6 +243,7 @@ class EasyTierVpnService : VpnService() {
             // 用局部快照：字段是 var，stopVpn 路径会置空，跨线程时 !! 可能直接 NPE。
             val iface = vpnInterface ?: run {
                 AppLogger.e(TAG, "vpnInterface became null after establish() — abort")
+                runCatching { previousIface?.close() }
                 return START_NOT_STICKY
             }
             val fd = iface.fd
@@ -261,6 +262,8 @@ class EasyTierVpnService : VpnService() {
                 AppLogger.e(TAG, "setTunFd failed: result=$result error=$err — tearing down TUN")
                 runCatching { vpnInterface?.close() }
                 vpnInterface = null
+                // 旧的 PFD 也不能留着（这条路径以前漏了，配合 5s 冷却反复重建会持续漏 fd）
+                runCatching { previousIface?.close() }
                 // 服务不该继续活着：此时既没有可用的 TUN，也没走 startForeground，
                 // 留着只会让通知/状态显示出「已连接」的假象。
                 runCatching { notificationHelper?.cancel() }

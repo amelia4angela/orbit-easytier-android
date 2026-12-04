@@ -76,7 +76,9 @@ class VpnEnvMonitor(
             AppLogger.d(TAG, "state=NEEDS_PERMISSION (no vpn network, prepare!=null)")
             return VpnAuthState.NEEDS_PERMISSION
         }
-        val ownAlive = EasyTierVpnService.self != null
+        // 不能只看「service 实例还在」：establish/setTunFd 失败后 self 可能残留成僵尸实例，
+        // 那样会把「真被别的 VPN 占用」误判成「需要授权」，让用户在错的方向上无限重试。
+        val ownAlive = EasyTierVpnService.self != null && EasyTierVpnService.isTunUp()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             logVpnTransportInfo(monitor.vpnCapabilities() ?: monitor.currentCapabilities())
         }

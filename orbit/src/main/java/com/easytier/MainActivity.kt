@@ -70,6 +70,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import com.easytier.ui.theme.EasyTierTheme
+import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.ProvideThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -453,6 +454,12 @@ class MainActivity : ComponentActivity() {
                         Triple("🔔", "Notifications", "Show connection state and events"),
                         Triple("🔋", "Battery exemption", "Keep running in background; otherwise it may stop")
                     )
+                    // Dialog 是独立子组合，这里显式把深浅色 Context 传进去，
+                    // 否则 glassColors() 取不到应用主题的深色值 → 弹窗会变成浅色白卡，
+                    // 和深色玻璃主界面割裂。
+                    CompositionLocalProvider(
+                        LocalIsDarkTheme provides (if (dynamicColor) isSystemInDarkTheme() else isDarkTheme)
+                    ) {
                     GlassDialog(
                         visible = true,
                         onDismiss = { },
@@ -514,6 +521,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    }   // end CompositionLocalProvider(LocalIsDarkTheme)
                 }
 
                 // Log dialog — Compose version with auto-scroll + pause

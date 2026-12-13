@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
  * 规则（Material 3 断点，只做宽度约束，不改任何内容与间距语义）：
  *  - 紧凑 < 600dp：返回原 Modifier，手机表现与改动前完全一致
  *  - 中等 600–840dp：内容最宽 720dp
- *  - 扩展 ≥ 840dp：内容最宽 1000dp
+ *  - 扩展 ≥ 840dp：内容最宽 1280dp（1752dp 屏上左右各留 ~236dp）
  *
  * 用法：`Column(Modifier.fillMaxWidth().adaptiveContentWidth())`，
  * 外层父容器负责水平居中（`horizontalAlignment = Alignment.CenterHorizontally`）。
@@ -27,7 +27,7 @@ internal fun Modifier.adaptiveContentWidth(): Modifier {
     return when {
         widthDp < 600 -> this
         widthDp < 840 -> this.widthIn(max = 720.dp)
-        else -> this.widthIn(max = 1000.dp)
+        else -> this.widthIn(max = 1280.dp)
     }
 }
 

@@ -224,10 +224,16 @@ fun PrivacyDocPage(
             .fillMaxSize()
             .background(settingsPageBackdrop(colors))
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    // 大屏（平板）收窄正文：手机上 adaptiveContentWidth 原样返回，行为不变。
+                    .adaptiveContentWidth()
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = topBarHeight + 8.dp, bottom = 28.dp),
@@ -260,6 +266,8 @@ fun PrivacyDocPage(
         if (forced) {
             Column(
                 modifier = Modifier
+                    // 按钮区与正文同宽居中，避免按钮横跨整个平板宽度
+                    .adaptiveContentWidth()
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 20.dp, top = 4.dp),
@@ -288,6 +296,8 @@ fun PrivacyDocPage(
         } else if (showAgree) {
             Column(
                 modifier = Modifier
+                    // 按钮区与正文同宽居中，避免按钮横跨整个平板宽度
+                    .adaptiveContentWidth()
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 20.dp, top = 4.dp),

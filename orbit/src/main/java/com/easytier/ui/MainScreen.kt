@@ -330,7 +330,11 @@ fun MainScreen(
                 }
                 Box(
                     modifier = Modifier
+                        // 大屏收窄并居中：手机（<600dp）下 adaptiveContentWidth 原样返回，
+                        // 表现与改动前完全一致；平板下宽度上限 1000dp，避免内容被拉成 1600dp 长行。
+                        .adaptiveContentWidth()
                         .fillMaxSize()
+                        .align(Alignment.TopCenter)
                         // Haze 采样源：导航栏的 hazeBlur 会把这一层（页面内容）模糊后铺在胶囊里。
                         // 只有玻璃模式下的导航栏会读它；UNIVERSAL 模式完全不碰。
                         .hazeSource(hazeState)
@@ -511,7 +515,13 @@ fun MainScreen(
                         items = navItems,
                         selectedIndex = navTabs.indexOf(currentTab).coerceAtLeast(0),
                         onSelect = { index -> navTabs.getOrNull(index)?.let { currentTab = it } },
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            // 大屏收窄：手机上 adaptiveNavBarWidth 返回 null，作用域不变；
+                            // 平板/折叠屏收进 640dp 并靠 BottomCenter 居中。
+                            .then(
+                                adaptiveNavBarWidth()?.let { Modifier.widthIn(max = it) } ?: Modifier
+                            ),
                         hazeState = hazeState
                     )
                 }

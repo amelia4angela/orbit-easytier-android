@@ -3,6 +3,7 @@ package com.easytier.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -80,7 +81,66 @@ internal fun StatusTab(
     var hideIp by remember { mutableStateOf(IpMask.isHidden(context)) }
     var showIpSheet by remember { mutableStateOf(false) }
 
+    // 节点卡折叠状态由这里持有：折叠是页面级状态，放在卡片内部的话，
+    // 切 Tab 回来、或者重新连接时会丢。两栏布局也要用，所以提到分支外层。
+    var peersExpanded by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxSize()) {
+        if (isExpandedWidth()) {
+            // ── 平板/大屏：左右两栏 ────────────────────────────────────────────
+            // 单列在 1752dp 宽的屏幕上会留下一大片死区，且卡片内部元素被扯得很散。
+            // 这里只改容器排布：左栏「启动卡 + 快捷诊断」，右栏「节点 + 最近事件」，
+            // 卡片本身的实现、数据来源、点击行为全部不变。
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(scrollState)
+                        .padding(bottom = liquidGlassNavBarBottomPadding()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ProxyLaunchCard(
+                        state = connectionState,
+                        networkInfo = networkInfo,
+                        uptimeText = uptimeText,
+                        orgName = networkName,
+                        onStart = onToggleConnection,
+                        onStop = onToggleConnection,
+                        langZh = langZh,
+                        hideIp = hideIp,
+                        onIpClick = { showIpSheet = true }
+                    )
+                    QuickDiagnosticsCard(
+                        connectionLabel = connectionState.subLabel,
+                        myIp = myNodeItem?.ip.orEmpty(),
+                        peerCount = peerItems.size,
+                        entries = diagEntries,
+                        langZh = langZh
+                    )
+                    Spacer(Modifier.height(80.dp))
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = liquidGlassNavBarBottomPadding()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PeerInfoSection(
+                        myNode = myNodeItem,
+                        peers = peerItems,
+                        expanded = peersExpanded,
+                        onToggle = { peersExpanded = !peersExpanded },
+                        langZh = langZh
+                    )
+                    RecentEventsCard(entries = diagEntries, langZh = langZh)
+                    Spacer(Modifier.height(80.dp))
+                }
+            }
+        } else {
         // ── 冻结区 + 滚动区 ──────────────────────────────────────────────────
         // 启动卡做成「冻结窗格」：固定在顶部，下方内容独立滚动，滚多远它都不动。
         // 之前启动卡和其余卡片同一个 Column 一起滚，往下翻一点就看不到连接状态了。
@@ -122,9 +182,6 @@ internal fun StatusTab(
                 langZh = langZh
             )
 
-            // 节点卡折叠状态由这里持有：折叠是页面级状态，
-            // 放在卡片内部的话，切 Tab 回来、或者重新连接时会丢。
-            var peersExpanded by remember { mutableStateOf(false) }
             PeerInfoSection(
                 myNode = myNodeItem,
                 peers = peerItems,
@@ -139,6 +196,7 @@ internal fun StatusTab(
             Spacer(Modifier.height(80.dp))
             }   // 滚动区 Column 结束
         }
+        }   // end compact branch
         // ControlFAB removed — connect button now lives inside the status card
     }
 

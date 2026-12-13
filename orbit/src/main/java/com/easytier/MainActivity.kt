@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,6 +155,12 @@ class MainActivity : ComponentActivity() {
      * 非 null 表示打开；内容/文案由导入流程决定，玻璃壳见 setContent 里的 NoticeDialog。
      */
     private var importNotice by mutableStateOf<ImportNotice?>(null)
+    /**
+     * 权限说明弹窗是否显示。原来这里是 `AlertDialog.Builder` 弹的平台原生框，
+     * 在平板上字小、按钮是系统蓝、和玻璃拟态完全不搭；现在改成 setContent 里的
+     * GlassDialog（外观走应用主题），显隐用这个 Compose 状态控制。
+     */
+    private var permissionIntroVisible by mutableStateOf(false)
     private var currentConfigName by mutableStateOf("default")
     private var configChanged by mutableStateOf(false)   // tracks unsaved changes
     private var appVersion by mutableStateOf("0.1.3")    // read from PackageManager
@@ -428,6 +435,84 @@ class MainActivity : ComponentActivity() {
                             minHeight = 44.dp,
                             onClick = { importNotice = null }
                         )
+                    }
+                }
+
+                // ── 权限说明：玻璃弹窗（原 android.app.AlertDialog，平板上密密麻麻一大段文字）──
+                // 外观和导入提示走同一套组件；文案按条目拆开，一权限一行，不再是一坨换行文本。
+                if (permissionIntroVisible) {
+                    val permGlass = glassColors()
+                    val permItems = if (langZh) listOf(
+                        Triple("🔒", "VPN 权限", "创建虚拟网卡 (TUN)，所有 VPN 应用都需要"),
+                        Triple("💾", "存储权限", "读写配置文件；拒绝则配置保存在应用内部存储区"),
+                        Triple("🔔", "通知权限", "显示连接状态与事件通知；拒绝则没有通知"),
+                        Triple("🔋", "电池优化豁免", "后台持续运行；拒绝则退出应用后可能中断")
+                    ) else listOf(
+                        Triple("🔒", "VPN", "Create the virtual TUN adapter — required by all VPN apps"),
+                        Triple("💾", "Storage", "Read/write config files; falls back to internal storage"),
+                        Triple("🔔", "Notifications", "Show connection state and events"),
+                        Triple("🔋", "Battery exemption", "Keep running in background; otherwise it may stop")
+                    )
+                    GlassDialog(
+                        visible = true,
+                        onDismiss = { },
+                        title = tr("权限说明", "Permissions Required"),
+                        maxWidth = if (LocalConfiguration.current.screenWidthDp >= 840) 460.dp else 340.dp,
+                        dismissOnOutsideTap = false
+                    ) {
+                        Text(
+                            text = tr(
+                                "Orbit 需要以下权限才能正常工作",
+                                "Orbit needs the following permissions"
+                            ),
+                            color = permGlass.textTertiary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        permItems.forEach { (icon, name, desc) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(text = icon, fontSize = 16.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = name,
+                                        color = permGlass.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = desc,
+                                        color = permGlass.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassButton(
+                                text = tr("跳过", "Skip"),
+                                modifier = Modifier.weight(1f),
+                                tone = GlassButtonTone.SECONDARY,
+                                rounded = GlassRadius.md,
+                                minHeight = 44.dp,
+                                onClick = { onPermissionIntroSkip() }
+                            )
+                            GlassButton(
+                                text = tr("同意并继续", "Agree & Continue"),
+                                modifier = Modifier.weight(1f),
+                                tone = GlassButtonTone.PRIMARY,
+                                rounded = GlassRadius.md,
+                                minHeight = 44.dp,
+                                onClick = { onPermissionIntroAccept() }
+                            )
+                        }
                     }
                 }
 
@@ -710,50 +795,29 @@ class MainActivity : ComponentActivity() {
             requestAllPermissions()
             return
         }
+        // 文案与按钮逻辑不变，只是把「平台 AlertDialog」换成 setContent 里的玻璃弹窗：
+        // 显示由 permissionIntroVisible 驱动，按钮回调走下面两个方法。
+        permissionIntroVisible = true
+    }
 
-        val zh = langZh
-        val title = if (zh) "权限说明" else "Permissions Required"
-        val message = if (zh) {
-            "Orbit 需要以下权限才能正常工作：\n\n" +
-            "🔒 VPN 权限\n" +
-            "   创建虚拟网卡 (TUN) — 所有 VPN 应用都需要\n\n" +
-            "💾 存储权限\n" +
-            "   读写配置文件（保存、导入、导出配置）\n   如拒绝，配置将保存在应用内部存储区\n\n" +
-            "🔔 通知权限\n" +
-            "   显示 VPN 连接状态和事件通知\n   如拒绝，将没有通知提示\n\n" +
-            "🔋 电池优化豁免\n" +
-            "   允许 VPN 在后台持续运行不被系统杀死\n   如拒绝，退出应用后 VPN 可能中断\n\n" +
-            "是否授予这些权限？"
-        } else {
-            "Orbit needs the following permissions:\n\n" +
-            "🔒 VPN Permission\n" +
-            "   Create virtual TUN adapter — required by all VPN apps\n\n" +
-            "💾 Storage Permission\n" +
-            "   Read/write config files (save, import, export)\n   If denied, configs are stored in internal app storage\n\n" +
-            "🔔 Notification Permission\n" +
-            "   Show VPN connection status and event notifications\n   If denied, no notification alerts\n\n" +
-            "🔋 Battery Optimization Exemption\n" +
-            "   Keep VPN running in the background\n   If denied, VPN may stop when app is closed\n\n" +
-            "Grant these permissions?"
-        }
+    /** 权限说明弹窗：用户点「同意并继续」 */
+    private fun onPermissionIntroAccept() {
+        getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
+            .edit().putBoolean("permissions_intro_shown", true).apply()
+        permissionIntroVisible = false
+        requestAllPermissions()
+    }
 
-        AlertDialog.Builder(this).apply {
-            setTitle(title)
-            setMessage(message)
-            setPositiveButton(if (zh) "同意并继续" else "Agree & Continue") { _, _ ->
-                prefs.edit().putBoolean("permissions_intro_shown", true).apply()
-                requestAllPermissions()
-            }
-            setNegativeButton(if (zh) "跳过" else "Skip") { _, _ ->
-                prefs.edit().putBoolean("permissions_intro_shown", true).apply()
-                val warning = if (zh)
-                    "部分功能可能无法正常使用 — 可在「设置」页面随时开启权限"
-                else
-                    "Some features may not work — you can enable permissions later in Settings"
-                Toast.makeText(this@MainActivity, warning, Toast.LENGTH_LONG).show()
-            }
-            setCancelable(false)
-        }.show()
+    /** 权限说明弹窗：用户点「跳过」 */
+    private fun onPermissionIntroSkip() {
+        getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
+            .edit().putBoolean("permissions_intro_shown", true).apply()
+        permissionIntroVisible = false
+        val warning = if (langZh)
+            "部分功能可能无法正常使用 — 可在「设置」页面随时开启权限"
+        else
+            "Some features may not work — you can enable permissions later in Settings"
+        Toast.makeText(this@MainActivity, warning, Toast.LENGTH_LONG).show()
     }
 
     /** Request all runtime permissions in sequence (silent, no intro) */

@@ -143,7 +143,13 @@ fun ProxyLaunchCard(
     langZh: Boolean,
     hideIp: Boolean = false,
     onIpClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * 大屏（平板两栏）下传入固定圆角矩形：LiquidLaunchShape 是撑满整卡的超椭圆，
+     * 卡片被拉宽后圆角按比例放大，会把底部两端的文字（时长 / 配置名）裁掉。
+     * null = 保持液态轮廓（手机与单栏布局默认）。
+     */
+    shapeOverride: Shape? = null
 ) {
     val colors = currentColors()
     val glass = glassColors()
@@ -177,7 +183,7 @@ fun ProxyLaunchCard(
     // silhouette morphs at ~0.4 Hz: the Path is rebuilt a handful of times, never per frame.
     var phaseStep by remember { mutableIntStateOf(0) }
     LaunchedEffect(running) {
-        if (!running) {
+        if (!running || shapeOverride != null) {
             phaseStep = 0
             return@LaunchedEffect
         }
@@ -188,13 +194,14 @@ fun ProxyLaunchCard(
     }
 
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
-    val shape: Shape = remember(cardSize.width, cardSize.height, phaseStep) {
+    val liquidShape: Shape = remember(cardSize.width, cardSize.height, phaseStep) {
         if (cardSize.width <= 0 || cardSize.height <= 0) {
             RectangleShape
         } else {
             LiquidLaunchShape(phaseStep.toFloat() / LiquidLaunchShape.PHASE_STEPS)
         }
     }
+    val shape: Shape = shapeOverride ?: liquidShape
 
     // ── Running-only motion ──────────────────────────────────────────────────
     // 呼吸：仅在「运行中 且 未开启减少动效」时构建 InfiniteTransition；

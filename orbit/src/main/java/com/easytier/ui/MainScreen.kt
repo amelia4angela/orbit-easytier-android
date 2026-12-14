@@ -331,7 +331,8 @@ fun MainScreen(
                 Box(
                     modifier = Modifier
                         // 大屏收窄并居中：手机（<600dp）下 adaptiveContentWidth 原样返回，
-                        // 表现与改动前完全一致；平板下宽度上限 1000dp，避免内容被拉成 1600dp 长行。
+                        // 表现与改动前完全一致；平板下宽度上限 1280dp（实测左右各留 252dp），
+                        // 避免内容被拉成 1600dp 长行。
                         .adaptiveContentWidth()
                         .fillMaxSize()
                         .align(Alignment.TopCenter)

@@ -442,7 +442,6 @@ class MainActivity : ComponentActivity() {
                 // ── 权限说明：玻璃弹窗（原 android.app.AlertDialog，平板上密密麻麻一大段文字）──
                 // 外观和导入提示走同一套组件；文案按条目拆开，一权限一行，不再是一坨换行文本。
                 if (permissionIntroVisible) {
-                    val permGlass = glassColors()
                     val permItems = if (langZh) listOf(
                         Triple("🔒", "VPN 权限", "创建虚拟网卡 (TUN)，所有 VPN 应用都需要"),
                         Triple("💾", "存储权限", "读写配置文件；拒绝则配置保存在应用内部存储区"),
@@ -460,6 +459,7 @@ class MainActivity : ComponentActivity() {
                     CompositionLocalProvider(
                         LocalIsDarkTheme provides (if (dynamicColor) isSystemInDarkTheme() else isDarkTheme)
                     ) {
+                    val permGlass = glassColors()   // 在 provider 内取，和弹窗内部同一套颜色
                     GlassDialog(
                         visible = true,
                         onDismiss = { },

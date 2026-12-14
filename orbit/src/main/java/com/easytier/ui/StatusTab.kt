@@ -1,6 +1,7 @@
 package com.easytier.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,8 @@ import com.easytier.ui.logs.LogEntry
  *
  * 下一阶段（D）会在这里加：快捷诊断卡 + 最近事件卡。
  */
+private val tabletCardShape = RoundedCornerShape(28.dp)
+
 @Composable
 internal fun StatusTab(
     connectionState: ConnectionButtonState,
@@ -84,6 +87,8 @@ internal fun StatusTab(
     // 节点卡折叠状态由这里持有：折叠是页面级状态，放在卡片内部的话，
     // 切 Tab 回来、或者重新连接时会丢。两栏布局也要用，所以提到分支外层。
     var peersExpanded by remember { mutableStateOf(false) }
+    // 右栏独立滚动：状态放在分支外，旋转/切换布局后位置不丢
+    val rightScrollState = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (isExpandedWidth()) {
@@ -111,7 +116,9 @@ internal fun StatusTab(
                         onStop = onToggleConnection,
                         langZh = langZh,
                         hideIp = hideIp,
-                        onIpClick = { showIpSheet = true }
+                        onIpClick = { showIpSheet = true },
+                        // 宽卡片下液态超椭圆会把底部两端文字裁掉，大屏用固定圆角矩形
+                        shapeOverride = tabletCardShape
                     )
                     QuickDiagnosticsCard(
                         connectionLabel = connectionState.subLabel,
@@ -125,7 +132,7 @@ internal fun StatusTab(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rightScrollState)
                         .padding(bottom = liquidGlassNavBarBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

@@ -1,7 +1,6 @@
 package com.easytier.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +33,6 @@ import com.easytier.ui.logs.LogEntry
  *
  * 下一阶段（D）会在这里加：快捷诊断卡 + 最近事件卡。
  */
-private val tabletCardShape = RoundedCornerShape(28.dp)
 
 @Composable
 internal fun StatusTab(
@@ -116,9 +114,7 @@ internal fun StatusTab(
                         onStop = onToggleConnection,
                         langZh = langZh,
                         hideIp = hideIp,
-                        onIpClick = { showIpSheet = true },
-                        // 宽卡片下液态超椭圆会把底部两端文字裁掉，大屏用固定圆角矩形
-                        shapeOverride = tabletCardShape
+                        onIpClick = { showIpSheet = true }
                     )
                     QuickDiagnosticsCard(
                         connectionLabel = connectionState.subLabel,
@@ -148,10 +144,14 @@ internal fun StatusTab(
                 }
             }
         } else {
-        // ── 冻结区 + 滚动区 ──────────────────────────────────────────────────
-        // 启动卡做成「冻结窗格」：固定在顶部，下方内容独立滚动，滚多远它都不动。
-        // 之前启动卡和其余卡片同一个 Column 一起滚，往下翻一点就看不到连接状态了。
-        Column(modifier = Modifier.fillMaxSize()) {
+        // ── 单列：启动卡和下面所有卡片一起滚（不再做冻结窗格）──
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = liquidGlassNavBarBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
 
             // ── Liquid Glass 启动卡片（状态 / 出口 IP / 网络类型 / 时长 / 组织名 + 蓝色圆形按钮）──
             // 启停仍走 onToggleConnection → MainActivity 的 startEasyTier / stopEasyTier 原链路。
@@ -167,18 +167,6 @@ internal fun StatusTab(
                 hideIp = hideIp,
                 onIpClick = { showIpSheet = true }
             )
-
-            // 冻结区与滚动区之间的间隔（原先靠父 Column 的 spacedBy 提供）
-            Spacer(Modifier.height(12.dp))
-
-            // ── 滚动区：启动卡以下的内容 ──
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(bottom = liquidGlassNavBarBottomPadding()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
 
             // 快捷诊断卡（阶段 D）：连接状态 / 虚拟 IP / 在线节点 / 最近问题
             QuickDiagnosticsCard(
@@ -201,7 +189,6 @@ internal fun StatusTab(
             RecentEventsCard(entries = diagEntries, langZh = langZh)
 
             Spacer(Modifier.height(80.dp))
-            }   // 滚动区 Column 结束
         }
         }   // end compact branch
         // ControlFAB removed — connect button now lives inside the status card

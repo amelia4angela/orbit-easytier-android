@@ -110,6 +110,9 @@ private const val BREATH_PERIOD_MS = 3_200
 /** 呼吸光最大附加 alpha（规格 ≤ 0.12）。 */
 private const val BREATH_GLOW_ALPHA = 0.10f
 
+/** 宽卡片（大屏两栏 / 横屏）用的固定圆角矩形，替代会把内容甩出去的液态超椭圆。 */
+private val FallbackLaunchShape = RoundedCornerShape(28.dp)
+
 /** 启动成功一次性光效时长 + 峰值。 */
 private const val FLASH_DURATION_MS = 1_100
 
@@ -143,13 +146,7 @@ fun ProxyLaunchCard(
     langZh: Boolean,
     hideIp: Boolean = false,
     onIpClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    /**
-     * 大屏（平板两栏）下传入固定圆角矩形：LiquidLaunchShape 是撑满整卡的超椭圆，
-     * 卡片被拉宽后圆角按比例放大，会把底部两端的文字（时长 / 配置名）裁掉。
-     * null = 保持液态轮廓（手机与单栏布局默认）。
-     */
-    shapeOverride: Shape? = null
+    modifier: Modifier = Modifier
 ) {
     val colors = currentColors()
     val glass = glassColors()
@@ -181,9 +178,16 @@ fun ProxyLaunchCard(
     // ── Liquid outline phase ─────────────────────────────────────────────────
     // Quantised to PHASE_STEPS and advanced once every PHASE_PERIOD_MS while running, so the
     // silhouette morphs at ~0.4 Hz: the Path is rebuilt a handful of times, never per frame.
+    // 卡片实测尺寸：既给液态轮廓用，也用来判断「卡片是否被横向拉宽」。
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    // LiquidLaunchShape 是撑满整卡的超椭圆：卡片一横向拉宽（大屏两栏 / 手机横屏），
+    // 轮廓弧线按比例外扩，卡片里的文字就跑到轮廓外面去了。
+    // 所以宽高比超过 1.7 时改用固定圆角矩形；竖屏手机的卡片比例不变，仍走液态轮廓。
+    val wideCard = cardSize.width > 0 && cardSize.width > cardSize.height * 1.7f
+
     var phaseStep by remember { mutableIntStateOf(0) }
-    LaunchedEffect(running) {
-        if (!running || shapeOverride != null) {
+    LaunchedEffect(running, wideCard) {
+        if (!running || wideCard) {
             phaseStep = 0
             return@LaunchedEffect
         }
@@ -193,7 +197,6 @@ fun ProxyLaunchCard(
         }
     }
 
-    var cardSize by remember { mutableStateOf(IntSize.Zero) }
     val liquidShape: Shape = remember(cardSize.width, cardSize.height, phaseStep) {
         if (cardSize.width <= 0 || cardSize.height <= 0) {
             RectangleShape
@@ -201,7 +204,7 @@ fun ProxyLaunchCard(
             LiquidLaunchShape(phaseStep.toFloat() / LiquidLaunchShape.PHASE_STEPS)
         }
     }
-    val shape: Shape = shapeOverride ?: liquidShape
+    val shape: Shape = if (wideCard) FallbackLaunchShape else liquidShape
 
     // ── Running-only motion ──────────────────────────────────────────────────
     // 呼吸：仅在「运行中 且 未开启减少动效」时构建 InfiniteTransition；

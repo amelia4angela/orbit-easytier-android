@@ -31,9 +31,17 @@ internal fun Modifier.adaptiveContentWidth(): Modifier {
     }
 }
 
-/** 是否大屏（≥840dp）。供需要整块换布局的地方判断，跟 [adaptiveContentWidth] 同一套断点。 */
+/**
+ * 是否大屏（≥840dp）。供需要整块换布局的地方判断，跟 [adaptiveContentWidth] 同一套断点。
+ *
+ * 同时要求高度 ≥600dp：手机横屏时宽度也能到 840dp 以上，但高度只有 400dp 左右，
+ * 拆成两栏会把内容压成一团，所以那种情况仍走单列。
+ */
 @Composable
-internal fun isExpandedWidth(): Boolean = LocalConfiguration.current.screenWidthDp >= 840
+internal fun isExpandedWidth(): Boolean {
+    val c = LocalConfiguration.current
+    return c.screenWidthDp >= 840 && c.screenHeightDp >= 600
+}
 
 /**
  * 悬浮导航栏在大屏上的宽度上限。4 个 tab 铺满 1752dp 会把图标和文字拉得东一块西一块，

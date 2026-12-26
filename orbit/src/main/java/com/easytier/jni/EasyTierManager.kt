@@ -173,6 +173,22 @@ class EasyTierManager private constructor(
     @Volatile private var currentDnsServer: String? = null
     /** 最近一次成功启动用的 TOML（用于取用户配置的 MTU 等） */
     @Volatile private var currentNetworkConfig: String = ""
+    /**
+     * 配置里的手动路由（顶层 `routes`）—— 必须加入 Android VpnService 路由表。
+     *
+     * 注意：这些路由之前只写进了 TOML 交给 EasyTier 核心，`VpnService.Builder`
+     * 完全没用到；而核心在 Android 上不负责设置系统路由，所以填了也不生效。
+     */
+    @Volatile private var currentManualRoutes: List<String> = emptyList()
+    /**
+     * 配置里是否选择了出口节点（顶层 `exit_nodes` 非空）。
+     *
+     * 出口模式下需要自动给 VpnService 加 IPv4 默认路由 `0.0.0.0/0`；
+     * EasyTier 2.6.4 的 exit node 不会在路由 `proxy_cidrs` 里通告默认路由，
+     * 不加的话公网流量永远走手机本地网络，根本到不了出口节点。IPv6 不接管，
+     * 因为没有 IPv6 出口支持，保持直连。
+     */
+    @Volatile private var currentExitMode: Boolean = false
     /** startService 抛出的异常（用于区分「暂时性后台限制」与「终态失败」） */
     @Volatile private var lastStartServiceError: Throwable? = null
 
@@ -294,6 +310,8 @@ class EasyTierManager private constructor(
                 currentNoTunMode = noTunMode
                 currentDnsServer = dns
                 currentNetworkConfig = networkConfig
+                currentManualRoutes = tomlStringArray(networkConfig, "routes")
+                currentExitMode = tomlStringArray(networkConfig, "exit_nodes").isNotEmpty()
                 // 新的一次启动：上一轮 TUN 的参数记忆作废（实例名可能变了）
                 tunStartedFor = ""
                 _isRunning = true
@@ -392,6 +410,8 @@ class EasyTierManager private constructor(
             // 无论上面哪一步失败，状态都必须复位（否则 UI 显示已停止、内部还以为在跑）
             currentIpv4 = null
             currentProxyCidrs = emptyList()
+            currentManualRoutes = emptyList()
+            currentExitMode = false
             tunStartedFor = ""
             _isRunning = false
             stopping = false
@@ -434,11 +454,17 @@ class EasyTierManager private constructor(
             intent.putExtra("ipv4_address", ipv4)
             intent.putStringArrayListExtra("proxy_cidrs", ArrayList(proxyCidrs))
             intent.putExtra("instance_name", currentInstanceName)
+            intent.putStringArrayListExtra("manual_routes", ArrayList(currentManualRoutes))
+            intent.putExtra("exit_mode", currentExitMode)
             currentDnsServer?.let { intent.putExtra("dns_server", it) }
             tunMtuFrom(currentNetworkConfig)?.let { intent.putExtra("mtu", it) }
             lastStartServiceError = null
             appContext.startService(intent)
-            AppLogger.i(TAG, "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, DNS: $currentDnsServer")
+            AppLogger.i(
+                TAG,
+                "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, " +
+                    "manualRoutes: $currentManualRoutes, exitMode: $currentExitMode, DNS: $currentDnsServer"
+            )
             true
         } catch (e: Exception) {
             // 记录异常类型：Android 12+ 后台启动限制抛 IllegalStateException 属**暂时性**失败，
@@ -582,7 +608,23 @@ class EasyTierManager private constructor(
     // key 必须覆盖所有影响 Builder 的参数：只改自定义 DNS 而 key 不变时，
     // ensureTunEstablished 会返回 ALREADY_UP，新 DNS 永远不会被 push 进 TUN。
     private fun tunKey(ipv4: String, proxyCidrs: List<String>): String =
-        "$currentInstanceName|$ipv4|${currentDnsServer ?: ""}|${tunMtuFrom(currentNetworkConfig) ?: ""}|${proxyCidrs.sorted().joinToString(",")}"
+        "$currentInstanceName|$ipv4|${currentDnsServer ?: ""}|${tunMtuFrom(currentNetworkConfig) ?: ""}|" +
+            "exit=$currentExitMode|routes=${currentManualRoutes.sorted().joinToString(",")}|" +
+            "${proxyCidrs.sorted().joinToString(",")}"
+
+    /**
+     * 从 [TomlUtils.buildToml] 生成的 TOML 中读取顶层字符串数组（`exit_nodes`、`routes`）。
+     *
+     * buildToml 固定把数组写成单行 `key = ["a", "b"]`，且值（IP/CIDR）不含 `]` 与转义符，
+     * 用正则足够；读不到返回空列表。后续若改成多行数组需改为完整 TOML 解析。
+     */
+    private fun tomlStringArray(toml: String, key: String): List<String> {
+        val line = Regex("(?m)^\\s*${Regex.escape(key)}\\s*=\\s*\\[([^\\]]*)]\\s*$")
+            .find(toml) ?: return emptyList()
+        return Regex("\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(line.groupValues[1]).map { m ->
+            m.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\")
+        }.toList()
+    }
 
     /** 停止 VpnService — 使用 applicationContext */
     @Synchronized

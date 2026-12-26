@@ -135,6 +135,25 @@ class EasyTierVpnService : VpnService() {
         }
         val proxyCidrs = intent?.getStringArrayListExtra("proxy_cidrs") ?: arrayListOf()
         val name = intent?.getStringExtra("instance_name") ?: "default"
+        // 配置里的手动路由（顶层 routes）与出口节点标记（顶层 exit_nodes 非空）。
+        // 出口模式下必须由 Android VpnService 自己加默认路由，否则公网流量不会进 TUN：
+        // EasyTier 2.6.4 的 exit node 不会在路由 proxy_cidrs 里通告 0.0.0.0/0。
+        val manualRoutes = intent.getStringArrayListExtra("manual_routes") ?: arrayListOf()
+        val exitMode = intent.getBooleanExtra("exit_mode", false)
+        val routeSpecs = LinkedHashSet<String>()
+        routeSpecs.addAll(proxyCidrs)
+        routeSpecs.addAll(manualRoutes)
+        if (exitMode) {
+            // 出口模式只接管 IPv4 默认路由。EasyTier 2.6.4 的 exit node 不支持 IPv6 出口
+            // （网关 TCP/UDP 代理只解析 IPv4 包），把 ::/0 收进 TUN 只会让 IPv6 包被丢弃，
+            // 导致纯 IPv6 站点完全无法访问。因此 IPv6 不接管，保持 allowFamily(AF_INET6)
+            // 放行到手机本地网络。
+            routeSpecs.add("0.0.0.0/0")
+        } else {
+            routeSpecs.add("10.0.0.0/8")
+            routeSpecs.add("172.16.0.0/12")
+            routeSpecs.add("192.168.0.0/16")
+        }
 
         // 默认 1400（与官方一致）；用户若在配置里设了 MTU 且值合法，则用它，
         // 避免「UI 上的 MTU 设置空转」。DNS 同理（空 = 保留系统 DNS）。
@@ -142,9 +161,13 @@ class EasyTierVpnService : VpnService() {
         val dnsExtra = intent.getStringExtra("dns_server")?.trim().orEmpty()
         // 参数签名：**所有**会影响 Builder 的输入都要参与，否则「只改了 DNS/MTU」
         // 会被幂等守卫误判成「参数没变」而跳过重建，新参数永远不生效。
-        val sig = "$ipv4Address|$dnsExtra|$mtu|${proxyCidrs.sorted()}"
+        val sig = "$ipv4Address|$dnsExtra|$mtu|$exitMode|${manualRoutes.sorted()}|${proxyCidrs.sorted()}"
 
-        AppLogger.i(TAG, "onStartCommand: ipv4=$ipv4Address, instance=$name, mtu=$mtu, dns=$dnsExtra")
+        AppLogger.i(
+            TAG,
+            "onStartCommand: ipv4=$ipv4Address, instance=$name, mtu=$mtu, dns=$dnsExtra, " +
+                "exitMode=$exitMode, manualRoutes=$manualRoutes"
+        )
 
         // 幂等：参数完全一致且 TUN 仍然健在时直接返回，绝不重复 establish。
         // 重复 establish 会覆盖 vpnInterface 字段（旧 fd 只能等 GC），
@@ -161,13 +184,20 @@ class EasyTierVpnService : VpnService() {
             val parts = ipv4Address.split("/")
             builder.addAddress(parts[0], if (parts.size > 1) parts[1].toInt() else 24)
 
-            for (cidr in proxyCidrs) {
-                val c = parseCidr(cidr) ?: continue
-                builder.addRoute(c.first, c.second)
+            val addedRoutes = mutableListOf<String>()
+            for (cidr in routeSpecs) {
+                val c = parseCidr(cidr)
+                if (c == null) {
+                    AppLogger.w(TAG, "忽略非法路由 CIDR: $cidr")
+                    continue
+                }
+                try {
+                    builder.addRoute(c.first, c.second)
+                    addedRoutes.add("${c.first}/${c.second}")
+                } catch (t: Throwable) {
+                    AppLogger.w(TAG, "addRoute($cidr) 失败: ${t.message}")
+                }
             }
-            builder.addRoute("10.0.0.0", 8)
-            builder.addRoute("172.16.0.0", 12)
-            builder.addRoute("192.168.0.0", 16)
             builder.setSession(name)
 
             // Custom DNS pushed into the TUN interface (empty = keep system DNS)。
@@ -194,14 +224,11 @@ class EasyTierVpnService : VpnService() {
             runCatching { builder.addDisallowedApplication(packageName) }
                 .onFailure { AppLogger.e(TAG, "addDisallowedApplication failed", it) }
 
-            // ② IPv6 绕过 VPN。
-            //    本 TUN 只声明了 IPv4 路由（proxyCidrs + 三条私有段）；若不显式放行
-            //    IPv6，Android 会把 IPv6 黑洞化，而连接公网 peer（比如
-            //    chao.hsh-chao.top → 240e:…）走的正是 IPv6。allowFamily 需要 API 33+。
-            // `allowFamily(int)` 自 **API 21** 起可用（官方文档 "Added in API level 21"），
-            // minSdk = 23 已完全覆盖，因此无条件调用。
-            // 早前误写成 `>= TIRAMISU(33)`，导致 Android 5.1–12L 上 IPv6 一直被系统黑洞，
-            // IPv6 peer（如 chao.hsh-chao.top → 240e:…）根本连不上。
+            // ② IPv6 策略：始终不接管 IPv6，显式 allowFamily 放行到手机本地网络。
+            //    EasyTier 2.6.4 的出口节点不支持 IPv6 出口（网关 TCP/UDP 代理只处理 IPv4），
+            //    把 IPv6 收进 TUN 只会被丢弃、导致纯 IPv6 站点无法访问。
+            //    放行后纯 IPv6 站点可通过手机蜂窝 IPv6 直连；需要代理的域名由路由器
+            //    OpenClash DNS 的 AAAA 策略控制为只走 IPv4（当前 Clash dns.ipv6=false）。
             runCatching { builder.allowFamily(OsConstants.AF_INET6) }
                 .onFailure { AppLogger.e(TAG, "allowFamily(AF_INET6) failed", it) }
 
@@ -211,8 +238,8 @@ class EasyTierVpnService : VpnService() {
 
             AppLogger.i(
                 TAG,
-                "TUN 配置: mtu=$mtu routes=${proxyCidrs + listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")} " +
-                    "disallowSelf=true allowFamilyV6=true blocking=true"
+                "TUN 配置: mtu=$mtu routes=$addedRoutes exitMode=$exitMode " +
+                    "disallowSelf=true allowFamilyV6=true ipv6Bypass=true blocking=true"
             )
 
             // 重建前先作废「已建立」状态：此刻旧 fd 即将关闭，isTunUp() 必须立刻变 false，
@@ -426,10 +453,27 @@ class EasyTierVpnService : VpnService() {
         }
     }
 
+    /**
+     * 解析 CIDR，返回 (规范化网络地址, 前缀长度)。
+     * 支持 IPv4（清零主机位，与 TomlUtils.sanitizeCidr 一致）与 IPv6（目前用于 ::/0）。
+     */
     private fun parseCidr(cidr: String): Pair<String, Int>? {
-        try {
-            val p = cidr.split("/")
-            return if (p.size == 2) Pair(p[0], p[1].toInt()) else null
-        } catch (_: Exception) { return null }
+        val t = cidr.trim()
+        val slash = t.indexOf('/')
+        if (slash <= 0) return null
+        val host = t.substring(0, slash).trim()
+        val len = t.substring(slash + 1).trim().toIntOrNull() ?: return null
+        if (host.contains(':')) {
+            if (len !in 0..128) return null
+            val addr = runCatching { java.net.InetAddress.getByName(host) }.getOrNull() ?: return null
+            if (addr !is java.net.Inet6Address) return null
+            return Pair(host, len)
+        }
+        if (!isIpv4Literal(host) || len !in 0..32) return null
+        val n = host.split('.').fold(0L) { acc, p -> (acc shl 8) or p.toLong() }
+        val mask = if (len == 0) 0L else (0xFFFFFFFFL shl (32 - len)) and 0xFFFFFFFFL
+        val net = n and mask
+        val out = (3 downTo 0).joinToString(".") { (((net shr (it * 8)) and 0xFF)).toString() }
+        return Pair(out, len)
     }
 }

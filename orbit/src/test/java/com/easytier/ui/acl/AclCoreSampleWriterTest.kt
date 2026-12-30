@@ -17,7 +17,7 @@ import java.io.File
 /**
  * 把各种 ACL 配置经 [AclToml.toToml] 生成真实的 TOML 文件，落到 `build/acl-samples/`。
  *
- * 这些文件接着会被拷到装了 easytier-core 2.7.1 的机器上跑
+ * 这些文件接着会被拷到装了 easytier-core 2.7.2 的机器上跑
  * `easytier-core --check-config -c <file>` —— 由**核心自己的解析器**来判断我们生成的
  * 格式对不对。单测只能证明"我们自洽"，这一步才能证明"核心认"。
  *

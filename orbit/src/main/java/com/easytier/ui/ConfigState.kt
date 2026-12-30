@@ -37,7 +37,7 @@ data class ConfigState(
      * 自动获取公网 IPv6 地址。
      *
      * 对应官方 **顶层** key `ipv6_public_addr_auto`（不是 `[flags]` —— 见
-     * easytier-core/src/config/toml.rs:424，它和 ipv4/ipv6/dhcp 同级）。
+     * easytier-core/src/config/toml.rs，它和 ipv4/ipv6/dhcp 同级）。
      * 开了以后核心自己探测本机公网 IPv6 并作为 P2P 直连地址，不用手填。
      */
     val ipv6PublicAddrAuto: Boolean = false,
@@ -162,7 +162,7 @@ data class ConfigState(
      *
      * 对应官方 `[[vpn_portal_config.clients]]`（name / virtual_ip / groups）。
      *
-     * **前缀长度就是门户的子网网段**：官方 2.7.1 已废弃单独的
+     * **前缀长度就是门户的子网网段**：官方 2.7.2 已废弃单独的
      * `vpn_portal_client_network_addr` / `_len`（api_manage.proto 标 deprecated），
      * 改成把掩码写进每个客户端的 CIDR 里，且不带 `/` 会被核心直接拒绝：
      * `expected NAME=CIDR, for example alice=10.144.0.5/16`。

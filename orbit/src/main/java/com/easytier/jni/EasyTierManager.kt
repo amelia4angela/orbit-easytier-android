@@ -963,7 +963,7 @@ class EasyTierManager private constructor(
             JSONObject(infosJson)
                 .optJSONObject("map")
                 ?.optJSONObject(currentInstanceName)
-                ?.optJSONObject("my_node_info")
+                ?.myNodeInfo()
                 ?.optString("version")
                 ?.takeIf { it.isNotBlank() }
         }
@@ -1000,22 +1000,14 @@ class EasyTierManager private constructor(
                 return null
             }
 
-            // 不要每轮打完整 JSON：监控 2s 一轮，日志环形缓冲默认只有 100 条，
-            // 200 秒就会把真正的诊断现场冲干净。只留一行摘要。
-            AppLogger.d(
-                TAG,
-                "Network info: ipv4=${node.optString("ipv4")} " +
-                    "peers=${node.optJSONArray("peers")?.length() ?: 0} len=${node.length()}"
-            )
-
-            val errMsg = node.optString("error_msg", "").takeIf { it.isNotEmpty() }
+            val errMsg = node.optString("error_msg", node.optString("errorMsg", "")).takeIf { it.isNotEmpty() }
             // peer 数：peers 与 routes 里出现的 peer_id 去重（客户端连上服务器通常只有 routes 有记录）
             val peerIds = mutableSetOf<Int>()
             node.optJSONArray("peers")?.let { arr ->
-                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).optInt("peer_id", 0))
+                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).peerId())
             }
             node.optJSONArray("routes")?.let { arr ->
-                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).optInt("peer_id", 0))
+                for (i in 0 until arr.length()) peerIds.add(arr.getJSONObject(i).peerId())
             }
             peerIds.remove(0)
             val peerCount = peerIds.size
@@ -1030,8 +1022,8 @@ class EasyTierManager private constructor(
                 )
             }
 
-            val myNodeInfo = node.optJSONObject("my_node_info")
-            val vip = myNodeInfo?.optJSONObject("virtual_ipv4")
+            val myNodeInfo = node.myNodeInfo()
+            val vip = myNodeInfo?.virtualIpv4()
             val addrObj = vip?.optJSONObject("address")
             val addrLong = addrObj?.optLong("addr", 0) ?: 0L
             if (addrLong == 0L) {
@@ -1039,15 +1031,16 @@ class EasyTierManager private constructor(
                 return NetworkProbe(true, null, emptyList(), peerCount, errMsg)
             }
             val ipv4Addr = ipv4IntToString(addrLong)
-            val netLen = vip?.optInt("network_length", 24) ?: 24
+            val netLen = vip?.networkLength() ?: 24
             val newIpv4 = "$ipv4Addr/$netLen"
+            AppLogger.d(TAG, "Network info: ipv4=$newIpv4 peers=$peerCount")
 
             val newProxyCidrs = mutableListOf<String>()
             val routes = node.optJSONArray("routes")
             if (routes != null) {
                 for (i in 0 until routes.length()) {
                     val route = routes.getJSONObject(i)
-                    val cidrArr = route.optJSONArray("proxy_cidrs")
+                    val cidrArr = route.optJSONArray("proxy_cidrs") ?: route.optJSONArray("proxyCidrs")
                     if (cidrArr != null) {
                         for (j in 0 until cidrArr.length()) {
                             newProxyCidrs.add(cidrArr.getString(j))

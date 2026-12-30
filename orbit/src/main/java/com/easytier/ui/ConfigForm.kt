@@ -811,7 +811,7 @@ fun ConfigForm(
                             )
                         }
 
-                        // 加密 / 压缩：只列 EasyTier 2.7.1 真正支持的取值
+                        // 加密 / 压缩：只列 EasyTier 2.7.2 真正支持的取值
                         //  - 加密 config.rs 的 EncryptionAlgorithm: xor / aes-gcm / aes-256-gcm / chacha20
                         //    （空串 = 核心默认 aes-gcm；xor 是不安全回退，不放进选项）
                         //  - 压缩 proto 的 CompressionAlgoPb: Invalid=0 / None=1 / Zstd=2，没有 lz4
@@ -1201,7 +1201,7 @@ fun ConfigForm(
                     )
 
                     // 客户端列表 —— 每行一个客户端：名字 + 虚拟IP/前缀。
-                    // **前缀长度就是门户的子网网段**：官方 2.7.1 已把
+                    // **前缀长度就是门户的子网网段**：官方 2.7.2 已把
                     // vpn_portal_client_network_addr / _len 标为 deprecated，
                     // 改成写进客户端 CIDR，且不带 `/` 会被核心直接拒绝
                     // （core.rs: expected NAME=CIDR, for example alice=10.144.0.5/16）。

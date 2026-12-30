@@ -815,9 +815,7 @@ fun AboutPage(
 ) {
     val ctx = LocalContext.current
     val version: String = remember { appVersionName(ctx) }
-    // 核心版本从运行中的实例读（collectNetworkInfos 的 my.version =
-    // 官方 NodeInfo.easytier_version）。原来这行是硬编码的 "2.6.4-8428a89d"，
-    // 核心升级后就成了假信息 —— 起不到「我到底在跑哪个核心」的作用。
+    // 从运行中实例的 MyNodeInfo.version 读取真实核心版本，避免升级后显示旧值。
     // 实例没起来时拿不到，显示「未运行」而不是编一个数出来。
     var coreVersion by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {

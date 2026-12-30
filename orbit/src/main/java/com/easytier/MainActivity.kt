@@ -46,6 +46,13 @@ import com.easytier.AppLogger
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
 import com.easytier.jni.ipv4IntToString
+import com.easytier.jni.myNodeInfo
+import com.easytier.jni.networkLength
+import com.easytier.jni.peerId
+import com.easytier.jni.statLong
+import com.easytier.jni.stunInfo
+import com.easytier.jni.tunnelType
+import com.easytier.jni.virtualIpv4
 import com.easytier.net.NetState
 import com.easytier.net.NetworkLifecycleManager
 import com.easytier.net.toUiLabel
@@ -1532,10 +1539,10 @@ class MainActivity : ComponentActivity() {
                 for (ni in 0 until names.length()) {
                     val k = names.getString(ni)
                     val n = map.getJSONObject(k)
-                    val ni2 = n.optJSONObject("my_node_info")
+                    val ni2 = n.myNodeInfo()
                     if (ni2 != null) {
-                        val pid = ni2.optInt("peer_id", 0)
-                        if (pid > 0) peerIdToName[pid] = k
+                        val pid = ni2.peerId()
+                        if (pid != 0) peerIdToName[pid] = k
                     }
                 }
             }
@@ -1544,7 +1551,7 @@ class MainActivity : ComponentActivity() {
                 for (ni in 0 until names.length()) {
                     val key = names.getString(ni)
                     val node = map.getJSONObject(key)
-                    val nodeInfo = node.optJSONObject("my_node_info")
+                    val nodeInfo = node.myNodeInfo()
 
                     // ── My Node Info ──
                     if (nodeInfo != null) {
@@ -1561,13 +1568,13 @@ class MainActivity : ComponentActivity() {
                     if (peers != null) {
                         for (pi in 0 until peers.length()) {
                             val p = peers.getJSONObject(pi)
-                            peerMap[p.optInt("peer_id")] = p
+                            peerMap[p.peerId()] = p
                         }
                     }
 
                     val myIps = mutableSetOf<String>()
                     if (nodeInfo != null) {
-                        val vip = nodeInfo.optJSONObject("virtual_ipv4")
+                        val vip = nodeInfo.virtualIpv4()
                         val addrObj = vip?.optJSONObject("address")
                         val addrLong = addrObj?.optLong("addr", 0) ?: 0L
                         if (addrLong > 0) myIps.add(ipv4IntToString(addrLong))
@@ -1576,8 +1583,8 @@ class MainActivity : ComponentActivity() {
                     if (routes != null) {
                         for (ri in 0 until routes.length()) {
                             val route = routes.getJSONObject(ri)
-                            val peerId = route.optInt("peer_id", 0)
-                            val ipv4Obj = route.optJSONObject("ipv4_addr")
+                            val peerId = route.peerId()
+                            val ipv4Obj = route.optJSONObject("ipv4_addr") ?: route.optJSONObject("ipv4Addr")
 
                             var peerIp = ""
                             if (ipv4Obj != null) {
@@ -1586,13 +1593,13 @@ class MainActivity : ComponentActivity() {
                                 if (addrLong > 0) {
                                     val ip = ipv4IntToString(addrLong)
                                     if (myIps.contains(ip)) continue
-                                    peerIp = "$ip/${ipv4Obj.optInt("network_length", 24)}"
+                                    peerIp = "$ip/${ipv4Obj.networkLength()}"
                                 }
                             }
 
                             val hostname = peerIdToName[peerId] ?: route.optString("hostname", "?")
                             val version = route.optString("version", "?")
-                            val pathLatencyUs = route.optLong("path_latency", 0) * 1000L
+                            val pathLatencyUs = route.optLong("path_latency", route.optLong("pathLatency", 0L)) * 1000L
 
                             val peerObj = peerMap[peerId]
                             var protocol = "?"
@@ -1611,16 +1618,16 @@ class MainActivity : ComponentActivity() {
                                         if (ci == 0) {
                                             // tunnel_type 是**字符串**字段（common.proto:239），
                                             // 核心填 "udp"/"tcp"，不是枚举，直接读没问题
-                                            protocol = tunnel?.optString("tunnel_type", "?") ?: "?"
+                                            protocol = tunnel?.tunnelType().orEmpty().ifEmpty { "?" }
                                         }
                                         // 丢包率：取所有连接里的最大值。只读第 0 条时，那条连接
                                         // 若已关闭或非活跃，loss_rate 恒为 0，界面上丢包永远 0.0%
-                                        val thisLoss = conn.optDouble("loss_rate", 0.0)
+                                        val thisLoss = conn.optDouble("loss_rate", conn.optDouble("lossRate", 0.0))
                                         if (thisLoss > lossRate) lossRate = thisLoss
                                         // Detect direct tunnels during first pass — avoids re-scanning conns
                                         // Only UDP is P2P; TCP is relay (EasyTier convention)
                                         if (tunnel != null) {
-                                            val tt = tunnel.optString("tunnel_type", "")
+                                            val tt = tunnel.tunnelType()
                                             if (tt == "udp") {
                                                 hasDirectTunnel = true
                                                 p2pProtocol = "UDP"
@@ -1633,21 +1640,21 @@ class MainActivity : ComponentActivity() {
                                             // First conn's latency overrides route path_latency
                                             // Try multiple field names across different nesting levels
                                             if (ci == 0) {
-                                                var slat = stats.optLong("latency_us", 0L)
-                                                if (slat <= 0L) slat = stats.optLong("rtt_us", 0L)
-                                                if (slat <= 0L) slat = stats.optLong("latest_rtt_us", 0L)
-                                                if (slat <= 0L) slat = stats.optLong("avg_rtt_us", 0L)
+                                                var slat = stats.statLong("latency_us", "latencyUs")
+                                                if (slat <= 0L) slat = stats.statLong("rtt_us", "rttUs")
+                                                if (slat <= 0L) slat = stats.statLong("latest_rtt_us", "latestRttUs")
+                                                if (slat <= 0L) slat = stats.statLong("avg_rtt_us", "avgRttUs")
                                                 if (slat <= 0L) slat = conn.optLong("rtt", 0L) * 1000L
                                                 if (slat <= 0L) slat = conn.optLong("latency", 0L) * 1000L
-                                                if (slat <= 0L) slat = conn.optLong("latest_rtt_us", 0L)
+                                                if (slat <= 0L) slat = conn.statLong("latest_rtt_us", "latestRttUs")
                                                 if (slat <= 0L && tunnel != null) {
-                                                    slat = tunnel.optLong("rtt_us", 0L)
+                                                    slat = tunnel.statLong("rtt_us", "rttUs")
                                                     if (slat <= 0L) slat = tunnel.optLong("rtt", 0L) * 1000L
                                                 }
                                                 if (slat > 0L) latencyUs = slat
                                             }
-                                            rx += stats.optLong("rx_bytes", 0)
-                                            tx += stats.optLong("tx_bytes", 0)
+                                            rx += stats.statLong("rx_bytes", "rxBytes")
+                                            tx += stats.statLong("tx_bytes", "txBytes")
                                         }
                                     }
                                 }
@@ -1690,6 +1697,7 @@ class MainActivity : ComponentActivity() {
                             // ── Detect P2P ──
                             // Primary: directly_connected_conns (authoritative, set by PeerManager)
                             val directlyConnected = peerObj?.optJSONArray("directly_connected_conns")
+                                ?: peerObj?.optJSONArray("directlyConnectedConns")
                             var peerHasDirectP2P = directlyConnected != null && directlyConnected.length() > 0
                             // Fallback: any UDP/TCP tunnel = direct connection (already scanned above)
                             if (!peerHasDirectP2P && hasDirectTunnel && cost > 0) {
@@ -1705,7 +1713,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             // NAT 类型来自 route.stun_info.udp_nat_type（枚举 → 字符串）
-                            val natType = parseNatType(route.optJSONObject("stun_info"), natNames)
+                            val natType = parseNatType(route.stunInfo(), natNames)
 
                             newPeers.add(PeerInfoItem(
                                 isSelf = false,
@@ -1772,12 +1780,11 @@ class MainActivity : ComponentActivity() {
      * 见生成的 common.serde.rs）。早先这里按 `optInt` 读整数 → 永远拿到默认 0
      * → 界面 NAT 列恒为 "Unknown"（用户报的「NAT 不显示」就是这个）。
      *
-     * 两种形态都兼容：字符串（当前核心）与整数（万一哪天关掉
-     * preserve_proto_field_names）。
+     * 兼容当前核心的枚举名和旧数据中的整数。
      */
     private fun parseNatType(stunInfo: JSONObject?, natNames: Array<String>): String {
         if (stunInfo == null) return ""
-        val raw = stunInfo.opt("udp_nat_type") ?: return ""
+        val raw = stunInfo.opt("udp_nat_type") ?: stunInfo.opt("udpNatType") ?: return ""
         if (raw is String) {
             val name = raw.trim()
             if (name.isEmpty()) return ""
@@ -1792,18 +1799,18 @@ class MainActivity : ComponentActivity() {
     private fun buildMyNodePeerInfo(
         nodeInfo: JSONObject, node: JSONObject, natNames: Array<String>, dt: Double
     ): PeerInfoItem {
-        val vip = nodeInfo.optJSONObject("virtual_ipv4")
+        val vip = nodeInfo.virtualIpv4()
         var vipStr = "?"
         if (vip != null) {
             val addrObj = vip.optJSONObject("address")
             val addrLong = addrObj?.optLong("addr", 0) ?: 0L
-            if (addrLong > 0) vipStr = "${ipv4IntToString(addrLong)}/${vip.optInt("network_length", 24)}"
+            if (addrLong > 0) vipStr = "${ipv4IntToString(addrLong)}/${vip.networkLength()}"
         }
 
-        val peerId = nodeInfo.optInt("peer_id", 0)
+        val peerId = nodeInfo.peerId()
         val hostname = nodeInfo.optString("hostname", "?")
         val version = nodeInfo.optString("version", "?")
-        val stunInfo = nodeInfo.optJSONObject("stun_info")
+        val stunInfo = nodeInfo.stunInfo()
         val natStr = parseNatType(stunInfo, natNames)
 
         var totalTx = 0L; var totalRx = 0L

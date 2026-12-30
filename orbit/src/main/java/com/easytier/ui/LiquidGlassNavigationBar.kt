@@ -145,20 +145,9 @@ private const val MAX_FRAME_SEC = 0.05f
 /** 选中胶囊的淡蓝玻璃主色（#DCEEFF）。 */
 private val PillBlue = Color(0xFFDCEEFF)
 
-/**
- * 内容区底部需要预留的高度 = 胶囊高度 + 底距 + 系统手勢条 + 一点呼吸。
- *
- * 因为系统 inset 在不同 ROM / 手势条模式下不同，这个值只能在组合里算，
- * 不能在内容区里写死一个数字（原来写的是 72dp，底栏改高后必然遮挡内容）。
- */
-@Composable
-fun liquidGlassNavBarBottomPadding(): Dp {
-    val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return LiquidGlassNavDimens.barHeight +
-        LiquidGlassNavDimens.bottomGap +
-        systemBar +
-        LiquidGlassNavDimens.contentGap
-}
+/** MainScreen 已处理窗口安全区，滚动内容只需避让悬浮胶囊及其间距。 */
+fun liquidGlassNavBarBottomPadding(): Dp =
+    LiquidGlassNavDimens.barHeight + LiquidGlassNavDimens.bottomGap + LiquidGlassNavDimens.contentGap
 
 /**
  * 悬浮胶囊底栏。
@@ -203,7 +192,6 @@ fun LiquidGlassNavigationBar(
     val pillShape: Shape = remember {
         RoundedCornerShape(LiquidGlassNavDimens.barHeight / 2 - LiquidGlassNavDimens.contentInset)
     }
-    val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grabTolerancePx = with(density) { GRAB_TOLERANCE.toPx() }
     val detentRadiusPx = with(density) { DETENT_RADIUS.toPx() }
     val pillSpring = GlassMotion.pillSpring
@@ -215,8 +203,7 @@ fun LiquidGlassNavigationBar(
             .padding(
                 start = LiquidGlassNavDimens.horizontalMargin,
                 end = LiquidGlassNavDimens.horizontalMargin,
-                // 距屏幕底部 = 手势区 + 10dp；没有手势条（三键导航 / 非 edge-to-edge）时就是 10dp。
-                bottom = gestureInset + LiquidGlassNavDimens.bottomGap
+                bottom = LiquidGlassNavDimens.bottomGap
             )
     ) {
         // ── 外层玻璃容器 ──────────────────────────────────────────────

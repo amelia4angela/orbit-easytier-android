@@ -4,9 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -123,7 +121,6 @@ internal fun StatusTab(
                         entries = diagEntries,
                         langZh = langZh
                     )
-                    Spacer(Modifier.height(80.dp))
                 }
                 Column(
                     modifier = Modifier
@@ -140,7 +137,6 @@ internal fun StatusTab(
                         langZh = langZh
                     )
                     RecentEventsCard(entries = diagEntries, langZh = langZh)
-                    Spacer(Modifier.height(80.dp))
                 }
             }
         } else {
@@ -188,7 +184,6 @@ internal fun StatusTab(
             // 最近事件卡（阶段 D）：只显示真实的 WARN/ERROR，没有事件则不渲染
             RecentEventsCard(entries = diagEntries, langZh = langZh)
 
-            Spacer(Modifier.height(80.dp))
         }
         }   // end compact branch
         // ControlFAB removed — connect button now lives inside the status card

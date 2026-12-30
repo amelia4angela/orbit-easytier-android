@@ -15,10 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URL
 
 /**
@@ -49,6 +52,7 @@ enum class NetworkType(val labelZh: String, val labelEn: String) {
 data class ProxyNetworkInfo(
     val countryCode: String? = null,
     val ip: String? = null,
+    val ipv6: String? = null,
     val networkType: NetworkType = NetworkType.NONE,
     /** ISP / 组织名，如 `Chinanet SN`。 */
     val organization: String? = null,
@@ -61,8 +65,50 @@ data class ProxyNetworkInfo(
     /** 本次数据来源（如 `ip-api.com`），UI 显示「采用来源」。 */
     val apiSource: String? = null,
     /** IP 质量等级。当前免费源都不提供 → 保持 null，UI 显示「暂无数据」。 */
-    val level: String? = null
+    val continent: String? = null,
+    val continentCode: String? = null,
+    val country: String? = null,
+    val regionCode: String? = null,
+    val regionName: String? = null,
+    val city: String? = null,
+    val district: String? = null,
+    val postal: String? = null,
+    val latitude: String? = null,
+    val longitude: String? = null,
+    val timezone: String? = null,
+    val utcOffset: String? = null,
+    val currency: String? = null,
+    val isp: String? = null,
+    val asName: String? = null,
+    val reverse: String? = null,
+    val mobile: Boolean? = null,
+    val proxy: Boolean? = null,
+    val hosting: Boolean? = null,
+    val level: String? = null,
+    val network: Network? = null,
+    val ipv6Unavailable: Boolean = false
 )
+
+// 同一传输类型也可能切换网络。链路信息缺失时，不能据此判定 IPv6 不可用。
+private fun networkSnapshot(context: Context): ProxyNetworkInfo {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ProxyNetworkInfo()
+    val network = cm.activeNetwork
+    val addresses = network?.let { cm.getLinkProperties(it)?.linkAddresses }
+    return ProxyNetworkInfo(
+        networkType = networkTypeOf(context),
+        network = network,
+        ipv6Unavailable = addresses?.none {
+            val address = it.address
+            address is Inet6Address && !address.isLinkLocalAddress
+        } == true
+    )
+}
+
+internal fun ProxyNetworkInfo.ipv6OrPrevious(old: ProxyNetworkInfo): String? =
+    ipv6 ?: old.ipv6.takeIf {
+        !ipv6Unavailable && network != null && network == old.network &&
+            networkType != NetworkType.NONE && networkType == old.networkType
+    }
 
 /** [ProxyNetworkInfo.ipType] 的 token → 文案。未知 token 原样返回。 */
 fun ipTypeLabel(token: String?, langZh: Boolean): String? = when (token) {
@@ -88,7 +134,7 @@ fun riskTagLabel(tag: String, langZh: Boolean): String = when (tag) {
  * 隐藏 IP（脱敏显示）。
  *
  * 只改**显示**，[ProxyNetworkInfo] 里的真实 IP 与代理链路完全不受影响。
- * 规则（IPv4 / IPv6 同一套）：前 3 字符 + `...` + 后 2 字符 —— `113.5.6.60` → `113...60`。
+ * IPv4 按段隐藏，IPv6 按字符隐藏。
  */
 object IpMask {
 
@@ -172,7 +218,7 @@ object ProxyNetworkProbe {
      * 不设 `android:usesCleartextTraffic="true"`，其它域名仍然禁明文。
      */
     private val DETAIL_SOURCES: List<DetailSource> = listOf(
-        DetailSource("http://ip-api.com/json/?fields=status,countryCode,isp,org,as,asname,proxy,hosting,mobile,query", ::parseIpApi),
+        DetailSource("http://ip-api.com/json/?fields=status,message,continent,continentCode,country,countryCode,region,regionName,city,district,zip,lat,lon,timezone,offset,currency,isp,org,as,asname,reverse,mobile,proxy,hosting,query", ::parseIpApi),
         DetailSource("https://ipapi.co/json/", ::parseIpApiCo),
         DetailSource("https://ipwho.is/", ::parseIpWhoIs)
     )
@@ -197,41 +243,49 @@ object ProxyNetworkProbe {
     private var lastGoodAt: Long = 0L
 
     suspend fun probe(context: Context): ProxyNetworkInfo = withContext(Dispatchers.IO) {
-        val networkType = networkTypeOf(context)
-        if (networkType == NetworkType.NONE) {
-            return@withContext ProxyNetworkInfo(networkType = NetworkType.NONE)
+        val snapshot = networkSnapshot(context)
+        if (snapshot.networkType == NetworkType.NONE) {
+            return@withContext snapshot
         }
+        val ipv6 = async { fetchIpv6() }
         val ip = fetchIp()
         // Country only makes sense together with an IP; skip the extra request if we have none.
         val country = if (ip != null) fetchCountryCode(ip) else null
-        ProxyNetworkInfo(countryCode = country, ip = ip, networkType = networkType)
+        snapshot.copy(countryCode = country, ip = ip, ipv6 = ipv6.await())
     }
 
     /**
      * 明细探测（面板用）。与 [probe] 共用同一套 [httpGet] / IP 校验，不是第二条请求链路。
      *
      * 降级链：ip-api.com → ipapi.co → ipwho.is → 原有 IP 端点（只拿 IP）。
-     * 全部失败时返回[上一次成功值]（网络类型取当前实时值），因此面板不会因为一次刷新失败而清空。
+     * 失败时由面板按地址族保留上一次成功值。
      *
      * @param forceRefresh true = 跳过 20 s 内存缓存（下拉/点刷新）
      */
     suspend fun probeDetailed(context: Context, forceRefresh: Boolean): ProxyNetworkInfo =
         withContext(Dispatchers.IO) {
-            val transport = networkTypeOf(context)
+            val snapshot = networkSnapshot(context)
+            val transport = snapshot.networkType
+            fun withSnapshot(info: ProxyNetworkInfo, ipv6: String?) = info.copy(
+                networkType = transport, network = snapshot.network,
+                ipv6Unavailable = snapshot.ipv6Unavailable, ipv6 = ipv6
+            )
             val cached = lastGood
             if (!forceRefresh && cached != null &&
                 System.currentTimeMillis() - lastGoodAt < DETAIL_CACHE_MS
             ) {
-                return@withContext cached.copy(networkType = transport)
+                return@withContext withSnapshot(cached, snapshot.ipv6OrPrevious(cached))
             }
             if (transport == NetworkType.NONE) {
-                // 没网就别打请求；有旧值就把旧值挂着（网络类型显示无网络）。
-                return@withContext (cached ?: ProxyNetworkInfo()).copy(networkType = NetworkType.NONE)
+                // 无网时由面板保留当前显示值，避免旧缓存覆盖新地址。
+                return@withContext snapshot
             }
 
-            val fresh = fetchDetailed()
-            if (fresh != null) {
-                val result = fresh.copy(networkType = transport)
+            val ipv6 = async { fetchIpv6() }
+            val details = fetchDetailed()
+            val v6 = ipv6.await()
+            if (details != null) {
+                val result = withSnapshot(details, v6)
                 lastGood = result
                 lastGoodAt = System.currentTimeMillis()
                 return@withContext result
@@ -244,16 +298,16 @@ object ProxyNetworkProbe {
                 // 同一个 IP：保留旧的组织/ASN（它们来自更丰富的源），只更新网络类型。
                 val sameIp = cached?.takeIf { it.ip == ip }
                 val result = if (sameIp != null) {
-                    sameIp.copy(networkType = transport)
+                    withSnapshot(sameIp, v6)
                 } else {
-                    ProxyNetworkInfo(ip = ip, apiSource = source, networkType = transport)
+                    snapshot.copy(ip = ip, ipv6 = v6, apiSource = source)
                 }
                 lastGood = result
                 lastGoodAt = System.currentTimeMillis()
                 return@withContext result
             }
 
-            (cached ?: ProxyNetworkInfo()).copy(networkType = transport)
+            snapshot.copy(ipv6 = v6)
         }
 
     private fun fetchDetailed(): ProxyNetworkInfo? {
@@ -265,6 +319,13 @@ object ProxyNetworkProbe {
             if (parsed.ip != null) return parsed
         }
         return null
+    }
+
+    private fun fetchIpv6(): String? {
+        val value = httpGet("https://api6.ipify.org")?.trim() ?: return null
+        // Only numeric literals reach InetAddress, never a hostname.
+        if (value.length !in 3..45 || ':' !in value || !IP_LITERAL.matches(value)) return null
+        return value.takeIf { runCatching { InetAddress.getByName(it) is Inet6Address }.getOrDefault(false) }
     }
 
     private fun fetchIp(): String? = fetchIpWithSource()?.first
@@ -298,6 +359,19 @@ object ProxyNetworkProbe {
 
     // ── 明细源解析（字段容错：缺字段 = null / 空列表，绝不补默认值）────────────────
 
+    private fun JSONObject.field(key: String): String? =
+        optString(key).trim().takeUnless { isNull(key) || it.isEmpty() || it == "null" }
+
+    private fun JSONObject.coordinate(key: String, limit: Double): String? =
+        field(key)?.takeIf { it.toDoubleOrNull()?.let { n -> n in -limit..limit } == true }
+
+    private fun JSONObject.offsetText(): String? {
+        val seconds = field("offset")?.toIntOrNull()?.takeIf { it in -64800..64800 } ?: return null
+        val minutes = kotlin.math.abs(seconds) / 60
+        val sign = if (seconds < 0) "-" else "+"
+        return String.format(java.util.Locale.ROOT, "%s%02d:%02d", sign, minutes / 60, minutes % 60)
+    }
+
     /**
      * ip-api.com（首选，字段最全）。真实应答（2026-11 实测）：
      * `{"status":"success","countryCode":"CN","isp":"Chinanet","org":"Chinanet SN",
@@ -309,28 +383,46 @@ object ProxyNetworkProbe {
     private fun parseIpApi(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optString("status") != "success") return null
-        val ip = json.optString("query").takeIf { looksLikeIp(it) } ?: return null
-        val mobile = json.optBoolean("mobile", false)
-        val hosting = json.optBoolean("hosting", false)
-        val proxy = json.optBoolean("proxy", false)
+        val ip = json.optString("query").takeIf { isIpv4(it) } ?: return null
+        val mobile = json.opt("mobile") as? Boolean
+        val hosting = json.opt("hosting") as? Boolean
+        val proxy = json.opt("proxy") as? Boolean
         val tags = buildList {
-            if (proxy) add("proxy")
-            if (hosting) add("hosting")
-            if (mobile) add("mobile")
+            if (proxy == true) add("proxy")
+            if (hosting == true) add("hosting")
+            if (mobile == true) add("mobile")
         }
         return ProxyNetworkInfo(
             countryCode = normalizeCountryCode(json.optString("countryCode")),
             ip = ip,
-            organization = json.optString("org").ifBlank { json.optString("isp") }.ifBlank { null },
+            organization = json.field("org"),
             asn = normalizeAsn(json.optString("as").substringBefore(' ')),
             ipType = when {
-                mobile -> "mobile"
-                // hosting = 机房/云主机；三个标记都为 false 时按「非机房」归到住宅/企业。
-                hosting -> "datacenter"
-                proxy -> "proxy"
-                else -> "residential"
+                mobile == true -> "mobile"
+                hosting == true -> "datacenter"
+                proxy == true -> "proxy"
+                else -> null
             },
             riskTags = tags,
+            continent = json.field("continent"),
+            continentCode = json.field("continentCode"),
+            country = json.field("country"),
+            regionCode = json.field("region"),
+            regionName = json.field("regionName"),
+            city = json.field("city"),
+            district = json.field("district"),
+            postal = json.field("zip"),
+            latitude = json.coordinate("lat", 90.0),
+            longitude = json.coordinate("lon", 180.0),
+            timezone = json.field("timezone"),
+            utcOffset = json.offsetText(),
+            currency = json.field("currency"),
+            isp = json.field("isp"),
+            asName = json.field("asname"),
+            reverse = json.field("reverse"),
+            mobile = mobile,
+            proxy = proxy,
+            hosting = hosting,
             apiSource = "ip-api.com"
         )
     }
@@ -339,8 +431,8 @@ object ProxyNetworkProbe {
     private fun parseIpApiCo(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optBoolean("error", false)) return null
-        val ip = json.optString("ip").takeIf { looksLikeIp(it) } ?: return null
-        val org = json.optString("org").ifBlank { null }
+        val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
+        val org = json.field("org")
         val asn = normalizeAsn(
             json.optString("asn").ifBlank { org?.substringBefore(' ').orEmpty() }
         )
@@ -350,6 +442,17 @@ object ProxyNetworkProbe {
             organization = org,
             asn = asn,
             ipType = mapApiTypeToken(json.optString("type")),
+            continentCode = json.field("continent_code"),
+            country = json.field("country_name"),
+            regionCode = json.field("region_code"),
+            regionName = json.field("region"),
+            city = json.field("city"),
+            postal = json.field("postal"),
+            latitude = json.coordinate("latitude", 90.0),
+            longitude = json.coordinate("longitude", 180.0),
+            timezone = json.field("timezone"),
+            utcOffset = json.field("utc_offset"),
+            currency = json.field("currency"),
             apiSource = "ipapi.co"
         )
     }
@@ -362,10 +465,8 @@ object ProxyNetworkProbe {
     private fun parseIpWhoIs(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (!json.optBoolean("success", true)) return null
-        val ip = json.optString("ip").takeIf { looksLikeIp(it) } ?: return null
+        val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
         val connection = json.optJSONObject("connection")
-        val isp = connection?.optString("isp").orEmpty()
-        val org = connection?.optString("org").orEmpty()
         val asnNumber = connection?.optInt("asn", 0) ?: 0
         val asn = if (asnNumber > 0) "AS$asnNumber" else normalizeAsn(connection?.optString("asn").orEmpty())
         val security = json.optJSONObject("security")
@@ -378,8 +479,7 @@ object ProxyNetworkProbe {
         return ProxyNetworkInfo(
             countryCode = normalizeCountryCode(json.optString("country_code")),
             ip = ip,
-            // org 更具体（信通院/机房名），isp 更偏运营商；优先 org。
-            organization = org.ifBlank { isp }.ifBlank { null },
+            organization = connection?.field("org"),
             asn = asn,
             ipType = when {
                 security?.optBoolean("hosting", false) == true -> "datacenter"
@@ -389,6 +489,21 @@ object ProxyNetworkProbe {
                 else -> null
             },
             riskTags = tags,
+            continent = json.field("continent"),
+            continentCode = json.field("continent_code"),
+            country = json.field("country"),
+            regionCode = json.field("region_code"),
+            regionName = json.field("region"),
+            city = json.field("city"),
+            postal = json.field("postal"),
+            latitude = json.coordinate("latitude", 90.0),
+            longitude = json.coordinate("longitude", 180.0),
+            timezone = json.optJSONObject("timezone")?.field("id"),
+            utcOffset = json.optJSONObject("timezone")?.offsetText(),
+            currency = json.optJSONObject("currency")?.field("code"),
+            isp = connection?.field("isp"),
+            proxy = security?.opt("proxy") as? Boolean,
+            hosting = security?.opt("hosting") as? Boolean,
             apiSource = "ipwho.is"
         )
     }
@@ -441,17 +556,20 @@ object ProxyNetworkProbe {
     private fun parseIp(raw: String): String? {
         val body = raw.trim()
         if (body.isEmpty()) return null
-        if (looksLikeIp(body)) return body
+        if (isIpv4(body)) return body
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        json.optString("ip").takeIf { looksLikeIp(it) }?.let { return it }
-        json.optJSONObject("data")?.optString("ip")?.takeIf { looksLikeIp(it) }?.let { return it }
+        json.optString("ip").takeIf { isIpv4(it) }?.let { return it }
+        json.optJSONObject("data")?.optString("ip")?.takeIf { isIpv4(it) }?.let { return it }
         return null
     }
 
-    private fun looksLikeIp(value: String): Boolean =
-        value.length in 3..64 &&
-            IP_LITERAL.matches(value) &&
-            (value.contains('.') || value.contains(':'))
+    private fun isIpv4(value: String): Boolean {
+        if (value.length !in 7..15) return false
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all { part ->
+            part.length in 1..3 && part.all { it in '0'..'9' } && part.toInt() <= 255
+        }
+    }
 }
 
 /**
@@ -504,7 +622,7 @@ private class DetailSource(
  * 出站 IP 面板的数据入口。
  *
  * 与启动卡片的 [rememberProxyNetworkInfo] 共用 [ProxyNetworkProbe] 的 HTTP 与 IP 校验，
- * 只是走「字段丰富」的那条降级链。失败返回上一次成功值（[ProxyNetworkProbe] 内的内存缓存），
+ * 只是走「字段丰富」的那条降级链。失败时由面板保留上一次成功值，
  * 所以面板刷新失败不会清空已有数据，也不会伪造任何字段。
  *
  * @param forceRefresh true = 用户点了刷新，跳过 20 s 缓存
@@ -558,6 +676,7 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
             val registered = runCatching {
                 cm.registerNetworkCallback(
                     NetworkRequest.Builder()
+                        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         .build(),
                     callback
@@ -578,13 +697,14 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
         if (networkGeneration > 0) delay(NETWORK_CHANGE_DEBOUNCE_MS)
         while (true) {
             val fresh = ProxyNetworkProbe.probe(context)
-            // 没网 / 端点全挂时 fresh.ip == null：保留上一次成功结果，只更新网络类型，
-            // 断开连接或电梯里断网都不会把 IP 变成 `--`。
-            info = if (fresh.ip == null && info.ip != null) {
-                info.copy(networkType = fresh.networkType)
-            } else {
-                fresh
-            }
+            // 两个地址族独立保留上次成功值，国家代码只跟随同一 IPv4。
+            info = fresh.copy(
+                ip = fresh.ip ?: info.ip,
+                ipv6 = fresh.ipv6OrPrevious(info),
+                countryCode = fresh.countryCode ?: info.countryCode.takeIf {
+                    fresh.ip == null || fresh.ip == info.ip
+                }
+            )
             delay(if (active) IP_REFRESH_INTERVAL_MS else IP_IDLE_REFRESH_INTERVAL_MS)
         }
     }

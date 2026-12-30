@@ -1,10 +1,9 @@
 package com.easytier.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,7 +64,7 @@ import androidx.compose.runtime.mutableIntStateOf
 /**
  * 出站 IP 详情面板（90% 高的 Liquid Glass Bottom Sheet）。
  *
- * 三张卡片：基础信息（IP / 类型）、归属信息（组织 / ASN / 采用来源）、
+ * 四张卡片：基础信息、网络归属、地理位置、
  * 隐私设置（隐藏 IP）。数据全部来自 [fetchDetailedNetworkInfo]，**一条业务逻辑、两套样式**：
  * 玻璃模式用 `milkyGlass`（乳白玻璃），Universal 模式由同一条通道自动换成实色面板 + 细描边 + 轻阴影。
  *
@@ -99,27 +98,21 @@ fun OutboundIpSheet(
     var successfulRefresh by remember { mutableIntStateOf(0) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // 启动卡片在面板打开后拿到 IP 时补进来（只在面板自己还没有 IP 时，不覆盖明细）。
+    // 切换出口时清掉旧 IPv4 的归属信息。IPv6 独立更新。
     LaunchedEffect(seed) {
-        if (info.ip == null && seed.ip != null) {
-            info = info.copy(
-                ip = seed.ip,
-                countryCode = info.countryCode ?: seed.countryCode,
-                networkType = seed.networkType
-            )
-        }
+        info = mergeDetailed(info, seed)
     }
 
     // 打开面板即拉一次；点刷新（refreshTick++）再拉。协程被取消（关面板/连点）时旧请求直接作废，
     // 这是天然的「防重复」——按钮另外在 loading 期间禁用。
-    LaunchedEffect(visible, refreshTick) {
+    LaunchedEffect(visible, refreshTick, seed.ip, seed.network, seed.networkType, seed.ipv6Unavailable) {
         if (!visible) return@LaunchedEffect
         loading = true
         failed = false
         try {
             val fresh = fetchDetailedNetworkInfo(context, forceRefresh = true)
             info = mergeDetailed(info, fresh)
-            failed = fresh.ip == null
+            failed = fresh.ip == null && fresh.ipv6 == null
             if (!failed) successfulRefresh++
         } finally {
             // 被取消（关面板 / 又点了一次刷新）也要把转圈关掉，避免下次打开停在 loading。
@@ -128,15 +121,11 @@ fun OutboundIpSheet(
     }
 
     val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-        val transition = rememberInfiniteTransition(label = "ipRefreshSpin")
-        transition.animateFloat(
+        rememberInfiniteTransition(label = "IP refresh").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "ipRefreshAngle"
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+            label = "IP refresh rotation"
         )
     } else {
         null
@@ -216,20 +205,9 @@ fun OutboundIpSheet(
         ) {
             IpBasicInfoCard(
                 ip = shownIp,
+                ipv6 = if (hideIp) IpMask.mask(info.ipv6) else info.ipv6,
                 revision = successfulRefresh,
                 ipType = ipTypeLabel(info.ipType, langZh),
-                unknown = unknown,
-                langZh = langZh,
-                colors = colors,
-                glass = glass,
-                isDark = isDark,
-                universal = universal
-            )
-
-            IpNetworkInfoCard(
-                organization = info.organization,
-                asn = info.asn,
-                apiSource = info.apiSource,
                 unknown = unknown,
                 langZh = langZh,
                 colors = colors,
@@ -246,6 +224,8 @@ fun OutboundIpSheet(
                 isDark = isDark
             )
 
+            IpNetworkInfoCard(info, hideIp, unknown, langZh, colors, glass, isDark, universal)
+
             Spacer(Modifier.height(4.dp))
         }
     }
@@ -259,6 +239,7 @@ fun OutboundIpSheet(
 @Composable
 private fun IpBasicInfoCard(
     ip: String?,
+    ipv6: String?,
     revision: Int,
     ipType: String?,
     unknown: String,
@@ -269,25 +250,21 @@ private fun IpBasicInfoCard(
     universal: Boolean
 ) {
     IpSheetCard(isDark = isDark) {
-        IpSheetRow(
-            label = T("IP 地址", "IP address", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal
-        ) {
-            Text(
-                modifier = Modifier.resultFade(revision.takeIf { it > 0 }),
-                text = ip ?: "--",
-                color = if (ip != null) colors.statusGood else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        listOf(T("IPv4", "IPv4", langZh) to ip, T("IPv6", "IPv6", langZh) to ipv6).forEach { (label, address) ->
+            IpSheetRow(label, colors, glass, universal) {
+                Text(
+                    modifier = Modifier.resultFade(revision.takeIf { it > 0 }),
+                    text = address ?: "--",
+                    color = if (address != null) colors.statusGood else colors.textTertiary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End
+                )
+            }
         }
         // 「类型」现在是本卡最后一行 → 不再画分隔线
         IpSheetRow(
-            label = T("类型", "Type", langZh),
+            label = T("IPv4 类型", "IPv4 type", langZh),
             colors = colors,
             glass = glass,
             universal = universal,
@@ -305,12 +282,11 @@ private fun IpBasicInfoCard(
     }
 }
 
-/** 卡片二：组织 / ASN / 采用来源（缺失一律「未知」）。 */
+/** 归属信息来自 IPv4 明细链，IPv6 只探测地址。 */
 @Composable
 private fun IpNetworkInfoCard(
-    organization: String?,
-    asn: String?,
-    apiSource: String?,
+    info: ProxyNetworkInfo,
+    hideIp: Boolean,
     unknown: String,
     langZh: Boolean,
     colors: AppColors,
@@ -318,58 +294,59 @@ private fun IpNetworkInfoCard(
     isDark: Boolean,
     universal: Boolean
 ) {
-    IpSheetCard(isDark = isDark) {
-        IpSheetRow(
-            label = T("组织", "Organization", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal
-        ) {
-            Text(
-                text = organization ?: unknown,
-                color = if (organization != null) colors.textSecondary else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End
-            )
-        }
-        IpSheetRow(
-            label = "ASN",
-            colors = colors,
-            glass = glass,
-            universal = universal
-        ) {
-            Text(
-                text = asn ?: unknown,
-                color = if (asn != null) colors.textSecondary else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IpSheetRow(
-            label = T("采用来源", "Source", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal,
-            showDivider = false
-        ) {
-            Text(
-                text = apiSource ?: unknown,
-                color = if (apiSource != null) colors.textSecondary else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    fun flag(value: Boolean?): String? = when (value) {
+        true -> T("是", "Yes", langZh)
+        false -> T("否", "No", langZh)
+        null -> null
+    }
+
+    val network = listOf(
+        T("IPv4 来源", "IPv4 source", langZh) to info.apiSource,
+        T("运营商", "ISP", langZh) to info.isp,
+        T("组织", "Organization", langZh) to info.organization,
+        T("自治系统号", "ASN", langZh) to info.asn,
+        T("自治系统名称", "AS name", langZh) to info.asName,
+        T("反向解析", "Reverse DNS", langZh) to info.reverse?.let {
+            if (hideIp) T("已隐藏", "Hidden", langZh) else it
+        },
+        T("移动网络", "Mobile", langZh) to flag(info.mobile),
+        T("代理", "Proxy", langZh) to flag(info.proxy),
+        T("托管服务", "Hosting", langZh) to flag(info.hosting)
+    )
+    val location = listOf(
+        T("IPv4 所在洲", "IPv4 continent", langZh) to info.continent,
+        T("洲代码", "Continent code", langZh) to info.continentCode,
+        T("国家或地区", "Country or region", langZh) to info.country,
+        T("国家或地区代码", "Country code", langZh) to info.countryCode,
+        T("省或州", "Region", langZh) to info.regionName,
+        T("地区代码", "Region code", langZh) to info.regionCode,
+        T("城市", "City", langZh) to info.city,
+        T("区县", "District", langZh) to info.district,
+        T("邮编", "Postal code", langZh) to info.postal,
+        T("纬度", "Latitude", langZh) to info.latitude,
+        T("经度", "Longitude", langZh) to info.longitude,
+        T("时区", "Time zone", langZh) to info.timezone,
+        T("UTC 偏移", "UTC offset", langZh) to info.utcOffset,
+        T("货币", "Currency", langZh) to info.currency
+    )
+    for (rows in listOf(network, location)) {
+        IpSheetCard(isDark = isDark) {
+            rows.forEachIndexed { index, (label, value) ->
+                IpSheetRow(label, colors, glass, universal, showDivider = index != rows.lastIndex) {
+                    Text(
+                        text = value ?: unknown,
+                        color = if (value == null) colors.textTertiary else colors.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End
+                    )
+                }
+            }
         }
     }
 }
 
-/** 卡片三：隐藏 IP（只影响显示；开关走项目标准 [HmSwitch]）。 */
+/** 隐藏 IP（只影响显示；开关走项目标准 [HmSwitch]）。 */
 @Composable
 private fun IpPrivacySettingsCard(
     hideIp: Boolean,
@@ -394,8 +371,8 @@ private fun IpPrivacySettingsCard(
                 )
                 Text(
                     text = T(
-                        "启动卡片与面板里的 IP 显示为 113...60。只影响显示，不影响代理与真实数据。",
-                        "Show IPs as 113...60 on the card and this sheet. Display only — the tunnel is untouched.",
+                        "在启动卡片和面板中遮盖 IPv4、IPv6，并隐藏反向解析结果。",
+                        "Mask IPv4 and IPv6 on the card and this sheet, and hide reverse DNS.",
                         langZh
                     ),
                     color = colors.textTertiary,
@@ -528,18 +505,19 @@ private fun IpSheetRoundButton(
 
 /**
  * 合并刷新结果：失败（没有 IP）保留旧值；IP 变了就整份换成新的（旧的组织/ASN 属于旧 IP，
- * 不能贴到新 IP 上）；IP 相同则把这次没给的字段用旧值补上。
+ * 不能贴到新 IP 上）；同一 IP 的轻量更新沿用明细，完整响应按实际返回值展示。
  */
-private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo?): ProxyNetworkInfo {
-    if (fresh == null || fresh.ip == null) return old
-    if (old.ip != null && old.ip != fresh.ip) return fresh
-    return fresh.copy(
-        countryCode = fresh.countryCode ?: old.countryCode,
-        organization = fresh.organization ?: old.organization,
-        asn = fresh.asn ?: old.asn,
-        ipType = fresh.ipType ?: old.ipType,
-        riskTags = fresh.riskTags.ifEmpty { old.riskTags },
-        apiSource = fresh.apiSource ?: old.apiSource,
-        level = fresh.level ?: old.level
-    )
+private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo): ProxyNetworkInfo {
+    val ipv6 = fresh.ipv6OrPrevious(old)
+    if (fresh.ip == null || (old.ip == fresh.ip && fresh.apiSource == null)) {
+        return old.copy(
+            ipv6 = ipv6,
+            network = fresh.network,
+            ipv6Unavailable = fresh.ipv6Unavailable,
+            networkType = fresh.networkType,
+            countryCode = if (fresh.ip == null) old.countryCode else fresh.countryCode ?: old.countryCode
+        )
+    }
+    if (old.ip != fresh.ip) return fresh.copy(ipv6 = ipv6)
+    return fresh.copy(ipv6 = ipv6, countryCode = fresh.countryCode ?: old.countryCode)
 }

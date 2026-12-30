@@ -290,9 +290,13 @@ fun MainScreen(
             )
         )
     }
+    val waves = if (motion == OrbitMotionMode.Full) {
+        remember { mutableStateOf<LaunchWave?>(null) }
+    } else null
     GlassTheme(level = glassLevel.value) {
         // 图片背景：填充更实 + 模糊更强（LocalGlassBoost），二级页底色按 LocalBgSurface 走。
         CompositionLocalProvider(
+            LocalLaunchWave provides waves,
             LocalGlassBoost provides if (bgMode == BgMode.ONLINE) 1.55f else 1f,
             LocalBgSurface provides when {
                 bgMode == BgMode.OFF -> BgSurface.FLAT
@@ -317,19 +321,9 @@ fun MainScreen(
             }
         ) {
             Box(
-                modifier = modifier.fillMaxSize()
+                // 背景继续铺满窗口。内容和悬浮栏共同避让系统栏、刘海及键盘，重叠区域只算一次。
+                modifier = modifier.fillMaxSize().safeDrawingPadding()
             ) {
-                // Content area
-                // 底部留白不再写死：由底栏组件推导（胶囊高度 + 底距 + 系统手势条 + 呼吸）
-                // —— 改底栏高度时这里自动跟着变，内容永不被悬浮胶囊遮挡。
-                // Edge-to-Edge 开启时内容额外下移一个状态栏高度 —— 背景（GlassSky）不避让，
-                // 这样状态栏后面是壁纸本身，而不是一块纯色；内容也不会被状态栏压住。
-                val wallpaperToStatusBar = LocalWallpaperToStatusBar.current
-                val statusBarInset = if (wallpaperToStatusBar) {
-                    WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                } else {
-                    0.dp
-                }
                 Box(
                     modifier = Modifier
                         // 大屏收窄并居中：手机（<600dp）下 adaptiveContentWidth 原样返回，
@@ -344,7 +338,7 @@ fun MainScreen(
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 16.dp + statusBarInset,
+                            top = 16.dp,
                             // 底部留白从「整块 padding」改成「内容内部留白」：
                             // 悬浮导航栏要采样到**真实内容**才能在胶囊里透出模糊，
                             // 如果这里整块 pad 掉，导航栏位置就是空白 → hazeBlur 采样到空气。
@@ -617,6 +611,7 @@ fun MainScreen(
                     }
                 }
             }
+            if (waves != null) LaunchWaveOverlay(waves)
         }
         } // end CompositionLocalProvider(LocalGlassBoost / LocalBgSurface)
     }

@@ -60,9 +60,6 @@ import com.easytier.ui.theme.ProvideThemeMode
 import com.easytier.ui.theme.currentColors
 import org.json.JSONObject
 import java.io.File
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 
 /**
  * 配置编辑 Activity（Compose + 液态玻璃）
@@ -278,6 +275,7 @@ class ConfigEditActivity : AppCompatActivity() {
         }
 
         Scaffold(
+            modifier = Modifier.safeDrawingPadding(),
             // Scaffold 只负责布局与 insets；底色交给 GlassSky，所以容器必须透明。
             containerColor = Color.Transparent,
             topBar = {
@@ -286,11 +284,7 @@ class ConfigEditActivity : AppCompatActivity() {
                 GlassTopBar(
                     title = tr("编辑网络", "Edit Network"),
                     onBack = { finish() },
-                    // 必须避让状态栏：原来只有 12/6dp 的内边距，卡片直接顶到状态栏区，
-                    // 和「壁纸延伸至状态栏」开关无关 —— 内容本来就该待在安全区内。
-                    modifier = Modifier
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             },
             bottomBar = {

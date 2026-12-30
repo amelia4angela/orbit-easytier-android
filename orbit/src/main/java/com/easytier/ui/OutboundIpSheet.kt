@@ -1,8 +1,6 @@
 package com.easytier.ui
 
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,10 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +35,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.State
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,77 +53,51 @@ import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassTier
-import androidx.compose.runtime.mutableIntStateOf
 
 /**
  * 出站 IP 详情面板（90% 高的 Liquid Glass Bottom Sheet）。
  *
  * 四张卡片：基础信息、网络归属、地理位置、
- * 隐私设置（隐藏 IP）。数据全部来自 [fetchDetailedNetworkInfo]，**一条业务逻辑、两套样式**：
+ * 隐私设置（隐藏 IP）。数据与启动卡共享，**一条业务逻辑、两套样式**：
  * 玻璃模式用 `milkyGlass`（乳白玻璃），Universal 模式由同一条通道自动换成实色面板 + 细描边 + 轻阴影。
  *
- * 刷新失败不会清空：结果里没有 IP 就保留旧值，并给一行行内提示。
+ * 两个地址族独立显示本轮结果。
  *
  * 面板与代理连接状态无关：进来就拉一次，头部刷新按钮随时可用（不依赖隧道是否运行）。
  * 它展示的是**设备出口 IP**（浏览网页时的公网出口），不是 EasyTier 隧道内的虚拟 IP，
  * 所以未启动代理时看到真实 IP 是正确行为。
  *
- * @param seed 启动卡片已经拿到的轻量数据（先显示，避免打开瞬间一片空）
+ * @param exitIp 与启动卡共享的探测状态
  * @param hideIp 隐藏 IP 开关的当前值（状态由调用方持有，写盘也由调用方负责）
  */
 @Composable
-fun OutboundIpSheet(
+internal fun OutboundIpSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
-    seed: ProxyNetworkInfo,
+    exitIp: ExitIpState,
     langZh: Boolean,
     hideIp: Boolean,
     onHideIpChange: (Boolean) -> Unit
 ) {
-    val context = LocalContext.current
     val colors = currentColors()
     val glass = glassColors()
     val isDark = LocalIsDarkTheme.current
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
 
-    var info by remember { mutableStateOf(seed) }
-    var loading by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var successfulRefresh by remember { mutableIntStateOf(0) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-
-    // 切换出口时清掉旧 IPv4 的归属信息。IPv6 独立更新。
-    LaunchedEffect(seed) {
-        info = mergeDetailed(info, seed)
-    }
-
-    // 打开面板即拉一次；点刷新（refreshTick++）再拉。协程被取消（关面板/连点）时旧请求直接作废，
-    // 这是天然的「防重复」——按钮另外在 loading 期间禁用。
-    LaunchedEffect(visible, refreshTick, seed.ip, seed.network, seed.networkType, seed.ipv6Unavailable) {
-        if (!visible) return@LaunchedEffect
-        loading = true
-        failed = false
-        try {
-            val fresh = fetchDetailedNetworkInfo(context, forceRefresh = true)
-            info = mergeDetailed(info, fresh)
-            failed = fresh.ip == null && fresh.ipv6 == null
-            if (!failed) successfulRefresh++
-        } finally {
-            // 被取消（关面板 / 又点了一次刷新）也要把转圈关掉，避免下次打开停在 loading。
-            loading = false
+    val info = exitIp.info
+    val loading = exitIp.loading
+    val failed = !loading && exitIp.revision > 0 && info.ip == null && info.ipv6 == null
+    val spin = if (visible && loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
+        val angle = remember { Animatable(0f) }
+        LaunchedEffect(angle) {
+            while (true) {
+                angle.animateTo(360f, tween(900, easing = LinearEasing))
+                angle.snapTo(0f)
+                androidx.compose.runtime.withFrameNanos { }
+            }
         }
-    }
-
-    val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-        rememberInfiniteTransition(label = "IP refresh").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-            label = "IP refresh rotation"
-        )
-    } else {
-        null
-    }
+        angle.asState()
+    } else null
 
     val shownIp = if (hideIp) IpMask.mask(info.ip) else info.ip
     val unknown = T("未知", "Unknown", langZh)
@@ -182,13 +150,13 @@ fun OutboundIpSheet(
                 universal = universal,
                 enabled = !loading,
                 rotation = spin,
-                onClick = { if (!loading) refreshTick++ }
+                onClick = { if (!loading) exitIp.refreshTick++ }
             )
         }
 
         if (failed) {
             Text(
-                text = T("刷新失败，显示上次数据", "Refresh failed · showing last data", langZh),
+                text = T("刷新失败，暂无数据", "Refresh failed · No data", langZh),
                 color = colors.statusBad,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 2.dp)
@@ -206,7 +174,7 @@ fun OutboundIpSheet(
             IpBasicInfoCard(
                 ip = shownIp,
                 ipv6 = if (hideIp) IpMask.mask(info.ipv6) else info.ipv6,
-                revision = successfulRefresh,
+                revision = exitIp.revision,
                 ipType = ipTypeLabel(info.ipType, langZh),
                 unknown = unknown,
                 langZh = langZh,
@@ -501,23 +469,4 @@ private fun IpSheetRoundButton(
                 .graphicsLayer { rotationZ = rotation?.value ?: 0f }
         )
     }
-}
-
-/**
- * 合并刷新结果：失败（没有 IP）保留旧值；IP 变了就整份换成新的（旧的组织/ASN 属于旧 IP，
- * 不能贴到新 IP 上）；同一 IP 的轻量更新沿用明细，完整响应按实际返回值展示。
- */
-private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo): ProxyNetworkInfo {
-    val ipv6 = fresh.ipv6OrPrevious(old)
-    if (fresh.ip == null || (old.ip == fresh.ip && fresh.apiSource == null)) {
-        return old.copy(
-            ipv6 = ipv6,
-            network = fresh.network,
-            ipv6Unavailable = fresh.ipv6Unavailable,
-            networkType = fresh.networkType,
-            countryCode = if (fresh.ip == null) old.countryCode else fresh.countryCode ?: old.countryCode
-        )
-    }
-    if (old.ip != fresh.ip) return fresh.copy(ipv6 = ipv6)
-    return fresh.copy(ipv6 = ipv6, countryCode = fresh.countryCode ?: old.countryCode)
 }

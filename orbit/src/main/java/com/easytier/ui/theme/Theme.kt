@@ -2,6 +2,7 @@ package com.easytier.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import android.view.Window
 import android.view.WindowManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +17,40 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+@Suppress("DEPRECATION")
+internal fun Window.configureTransparentNavigation() {
+    // API 26 之前导航键只能显示白色，需要深色背景。
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        navigationBarColor = android.graphics.Color.BLACK
+        return
+    }
+    navigationBarColor = android.graphics.Color.TRANSPARENT
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        isNavigationBarContrastEnforced = false
+    }
+}
+
+internal fun Window.configureOrbitInsets() {
+    WindowCompat.setDecorFitsSystemWindows(this, false)
+    configureTransparentNavigation()
+}
+
+@Composable
+internal fun DialogNavigationBars() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val isDark = LocalIsDarkTheme.current
+    SideEffect {
+        window.configureTransparentNavigation()
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = !isDark
+    }
+}
 
 /**
  * 壁纸是否延伸到状态栏（Edge-to-Edge 沉浸式）。
@@ -113,7 +147,6 @@ fun EasyTierTheme(
                 // 这样状态栏后面才是壁纸而不是纯色块。
                 @Suppress("DEPRECATION")
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
-                WindowCompat.setDecorFitsSystemWindows(window, false)
                 // 刘海 / 挖孔屏：允许绘制到 short edges，否则顶部会留一条黑边
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     window.attributes = window.attributes.apply {
@@ -122,13 +155,15 @@ fun EasyTierTheme(
                     }
                 }
             } else {
-                // 原有行为：状态栏涂主题背景色，内容不下移
+                // 只改变状态栏底色，底部始终保持沉浸。
                 @Suppress("DEPRECATION")
                 window.statusBarColor = colorScheme.background.toArgb()
-                WindowCompat.setDecorFitsSystemWindows(window, true)
             }
             // 图标亮暗始终跟随深浅主题（两种布局都需要）
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 

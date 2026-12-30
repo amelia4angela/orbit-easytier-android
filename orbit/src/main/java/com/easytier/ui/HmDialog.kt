@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.easytier.ui.theme.DialogNavigationBars
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.orbitGlassCard
@@ -73,6 +74,7 @@ fun HmDialog(
         onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        DialogNavigationBars()
         OrbitOverlay(transitionState, if (confirmation) OverlayKind.Confirm else OverlayKind.Dialog) {
             Column(
                 modifier = Modifier

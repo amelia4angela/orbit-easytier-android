@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.easytier.ui.theme.DialogNavigationBars
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,7 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.rememberGlassLevel
 import com.easytier.ui.theme.EasyTierTheme
+import com.easytier.ui.theme.configureOrbitInsets
 import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.ProvideThemeMode
 import org.json.JSONArray
@@ -180,6 +182,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.configureOrbitInsets()
 
         langZh = getSharedPreferences(PREFS_LANG, MODE_PRIVATE).getBoolean("lang_zh", true)
         isDarkTheme = getSharedPreferences(PREFS_THEME, MODE_PRIVATE).getBoolean("dark_theme", false)
@@ -561,6 +564,7 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { showLogDialogState = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)
                     ) {
+                        DialogNavigationBars()
                         OrbitOverlay(logOverlay) {
                         Column(
                             modifier = Modifier

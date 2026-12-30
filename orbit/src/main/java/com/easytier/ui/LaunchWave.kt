@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
 import kotlin.math.hypot
 
 internal class LaunchWave(val originInRoot: Offset, val color: Color, val contracting: Boolean)
@@ -34,7 +35,7 @@ internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
     val wave = events.value ?: return
     val progress = remember(wave) { Animatable(0f) }
     LaunchedEffect(wave) {
-        progress.animateTo(1f, tween(500, easing = LinearEasing))
+        progress.animateTo(1f, tween(1040, easing = LinearEasing))
         if (events.value === wave) events.value = null
     }
 
@@ -42,12 +43,14 @@ internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
     val origin = wave.originInRoot - rootOffset
     // One recorded gradient. Transform the layer without rasterizing an alpha buffer.
     Spacer(
-        Modifier.matchParentSize()
+        Modifier.matchParentSize().zIndex(1f)
             .onGloballyPositioned { rootOffset = it.positionInRoot() }
             .graphicsLayer {
                 val t = progress.value
-                val distance = HarmonyEasing.transform(t)
-                val fraction = if (wave.contracting) 1f - distance else distance
+                // Mirror the entire trajectory on stop. Keep the leading edge moving
+                // through the long ease-out instead of racing past the card.
+                val phase = if (wave.contracting) 1f - t else t
+                val fraction = phase * 0.65f + HarmonyEasing.transform(phase) * 0.35f
                 transformOrigin = TransformOrigin(
                     origin.x / size.width.coerceAtLeast(1f),
                     origin.y / size.height.coerceAtLeast(1f)
@@ -55,7 +58,7 @@ internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
                 scaleX = 0.06f + 0.94f * fraction
                 scaleY = scaleX
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = (t * 8f).coerceAtMost(1f) * ((1f - t) * 5f).coerceAtMost(1f)
+                alpha = (phase * 10f).coerceAtMost(1f) * ((1f - phase) * 4f).coerceAtMost(1f)
             }
             .drawWithCache {
                 val radius = hypot(
@@ -64,9 +67,16 @@ internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
                 ).coerceAtLeast(1f)
                 val color = wave.color
                 val brush = Brush.radialGradient(
-                    0f to color.copy(alpha = 0.025f),
-                    0.72f to color.copy(alpha = 0.06f),
-                    0.94f to color.copy(alpha = 0.17f),
+                    0f to color.copy(alpha = 0.02f),
+                    0.47f to color.copy(alpha = 0.06f),
+                    0.56f to color.copy(alpha = 0.22f),
+                    0.59f to color.copy(alpha = 0.05f),
+                    0.70f to color.copy(alpha = 0.10f),
+                    0.755f to color.copy(alpha = 0.34f),
+                    0.78f to color.copy(alpha = 0.07f),
+                    0.89f to color.copy(alpha = 0.16f),
+                    0.95f to color.copy(alpha = 0.52f),
+                    0.962f to color.copy(alpha = 0.24f),
                     1f to color.copy(alpha = 0f),
                     center = origin,
                     radius = radius

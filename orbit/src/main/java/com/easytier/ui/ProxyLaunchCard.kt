@@ -534,6 +534,7 @@ private fun LaunchButton(
     }
 
     val waves = LocalLaunchWave.current
+    val waveColor = if (running) currentColors().statusBad else currentColors().statusGood
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val halo = tint.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
     val discBrush = remember(tint) {
@@ -584,7 +585,7 @@ private fun LaunchButton(
                     val anchor = coordinates
                     if (waves != null && anchor != null && anchor.isAttached) {
                         val center = Offset(anchor.size.width / 2f, anchor.size.height / 2f)
-                        waves.value = LaunchWave(anchor.localToRoot(center), tint, contracting = running)
+                        waves.value = LaunchWave(anchor.localToRoot(center), waveColor, contracting = running)
                     }
                     onClick()
                 }
@@ -631,24 +632,35 @@ private fun RunningHalo(color: Color) {
     val angle = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
         label = "haloAngle"
     )
     Spacer(
         Modifier.size(LaunchHaloSize)
-            .graphicsLayer { rotationZ = angle.value }
+            .graphicsLayer {
+                rotationZ = angle.value
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                alpha = 0.84f + 0.16f * kotlin.math.sin(angle.value * (Math.PI / 180)).toFloat()
+            }
             .drawWithCache {
                 val clear = color.copy(alpha = 0f)
                 val trail = Brush.sweepGradient(
                     0f to clear,
-                    0.56f to clear,
-                    0.85f to color.copy(alpha = 0.46f),
+                    0.28f to color.copy(alpha = 0.42f),
+                    0.39f to color.copy(alpha = 0.76f),
+                    0.43f to clear,
+                    0.54f to clear,
+                    0.83f to color.copy(alpha = 0.68f),
                     0.96f to color,
                     1f to clear
                 )
-                val stroke = Stroke(2.dp.toPx())
-                val radius = (size.minDimension - stroke.width) / 2f
-                onDrawBehind { drawCircle(trail, radius, style = stroke) }
+                val stroke = Stroke(3.dp.toPx())
+                val glow = Stroke(6.dp.toPx())
+                val radius = (size.minDimension - glow.width) / 2f
+                onDrawBehind {
+                    drawCircle(trail, radius, alpha = 0.36f, style = glow)
+                    drawCircle(trail, radius, style = stroke)
+                }
             }
     )
 }

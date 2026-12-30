@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.easytier.ui.theme.DialogNavigationBars
 import com.easytier.ui.glass.GlassLevel
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
@@ -64,6 +65,7 @@ fun GlassDialog(
         onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        DialogNavigationBars()
         Box(
             modifier = Modifier
                 .fillMaxSize()

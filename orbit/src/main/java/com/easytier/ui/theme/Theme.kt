@@ -23,6 +23,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 @Suppress("DEPRECATION")
 internal fun Window.configureTransparentNavigation() {
+    // API 26 之前导航键只能显示白色，需要深色背景。
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        navigationBarColor = android.graphics.Color.BLACK
+        return
+    }
     navigationBarColor = android.graphics.Color.TRANSPARENT
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         navigationBarDividerColor = android.graphics.Color.TRANSPARENT

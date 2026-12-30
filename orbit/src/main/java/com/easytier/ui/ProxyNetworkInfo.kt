@@ -65,6 +65,25 @@ data class ProxyNetworkInfo(
     /** 本次数据来源（如 `ip-api.com`），UI 显示「采用来源」。 */
     val apiSource: String? = null,
     /** IP 质量等级。当前免费源都不提供 → 保持 null，UI 显示「暂无数据」。 */
+    val continent: String? = null,
+    val continentCode: String? = null,
+    val country: String? = null,
+    val regionCode: String? = null,
+    val regionName: String? = null,
+    val city: String? = null,
+    val district: String? = null,
+    val postal: String? = null,
+    val latitude: String? = null,
+    val longitude: String? = null,
+    val timezone: String? = null,
+    val utcOffset: String? = null,
+    val currency: String? = null,
+    val isp: String? = null,
+    val asName: String? = null,
+    val reverse: String? = null,
+    val mobile: Boolean? = null,
+    val proxy: Boolean? = null,
+    val hosting: Boolean? = null,
     val level: String? = null
 )
 
@@ -176,7 +195,7 @@ object ProxyNetworkProbe {
      * 不设 `android:usesCleartextTraffic="true"`，其它域名仍然禁明文。
      */
     private val DETAIL_SOURCES: List<DetailSource> = listOf(
-        DetailSource("http://ip-api.com/json/?fields=status,countryCode,isp,org,as,asname,proxy,hosting,mobile,query", ::parseIpApi),
+        DetailSource("http://ip-api.com/json/?fields=status,message,continent,continentCode,country,countryCode,region,regionName,city,district,zip,lat,lon,timezone,offset,currency,isp,org,as,asname,reverse,mobile,proxy,hosting,query", ::parseIpApi),
         DetailSource("https://ipapi.co/json/", ::parseIpApiCo),
         DetailSource("https://ipwho.is/", ::parseIpWhoIs)
     )
@@ -313,6 +332,19 @@ object ProxyNetworkProbe {
 
     // ── 明细源解析（字段容错：缺字段 = null / 空列表，绝不补默认值）────────────────
 
+    private fun JSONObject.field(key: String): String? =
+        optString(key).trim().takeUnless { isNull(key) || it.isEmpty() || it == "null" }
+
+    private fun JSONObject.coordinate(key: String, limit: Double): String? =
+        field(key)?.takeIf { it.toDoubleOrNull()?.let { n -> n in -limit..limit } == true }
+
+    private fun JSONObject.offsetText(): String? {
+        val seconds = field("offset")?.toIntOrNull()?.takeIf { it in -64800..64800 } ?: return null
+        val minutes = kotlin.math.abs(seconds) / 60
+        val sign = if (seconds < 0) "-" else "+"
+        return String.format(java.util.Locale.ROOT, "%s%02d:%02d", sign, minutes / 60, minutes % 60)
+    }
+
     /**
      * ip-api.com（首选，字段最全）。真实应答（2026-11 实测）：
      * `{"status":"success","countryCode":"CN","isp":"Chinanet","org":"Chinanet SN",
@@ -325,27 +357,45 @@ object ProxyNetworkProbe {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optString("status") != "success") return null
         val ip = json.optString("query").takeIf { isIpv4(it) } ?: return null
-        val mobile = json.optBoolean("mobile", false)
-        val hosting = json.optBoolean("hosting", false)
-        val proxy = json.optBoolean("proxy", false)
+        val mobile = json.opt("mobile") as? Boolean
+        val hosting = json.opt("hosting") as? Boolean
+        val proxy = json.opt("proxy") as? Boolean
         val tags = buildList {
-            if (proxy) add("proxy")
-            if (hosting) add("hosting")
-            if (mobile) add("mobile")
+            if (proxy == true) add("proxy")
+            if (hosting == true) add("hosting")
+            if (mobile == true) add("mobile")
         }
         return ProxyNetworkInfo(
             countryCode = normalizeCountryCode(json.optString("countryCode")),
             ip = ip,
-            organization = json.optString("org").ifBlank { json.optString("isp") }.ifBlank { null },
+            organization = json.field("org"),
             asn = normalizeAsn(json.optString("as").substringBefore(' ')),
             ipType = when {
-                mobile -> "mobile"
-                // hosting = 机房/云主机；三个标记都为 false 时按「非机房」归到住宅/企业。
-                hosting -> "datacenter"
-                proxy -> "proxy"
-                else -> "residential"
+                mobile == true -> "mobile"
+                hosting == true -> "datacenter"
+                proxy == true -> "proxy"
+                else -> null
             },
             riskTags = tags,
+            continent = json.field("continent"),
+            continentCode = json.field("continentCode"),
+            country = json.field("country"),
+            regionCode = json.field("region"),
+            regionName = json.field("regionName"),
+            city = json.field("city"),
+            district = json.field("district"),
+            postal = json.field("zip"),
+            latitude = json.coordinate("lat", 90.0),
+            longitude = json.coordinate("lon", 180.0),
+            timezone = json.field("timezone"),
+            utcOffset = json.offsetText(),
+            currency = json.field("currency"),
+            isp = json.field("isp"),
+            asName = json.field("asname"),
+            reverse = json.field("reverse"),
+            mobile = mobile,
+            proxy = proxy,
+            hosting = hosting,
             apiSource = "ip-api.com"
         )
     }
@@ -355,7 +405,7 @@ object ProxyNetworkProbe {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optBoolean("error", false)) return null
         val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
-        val org = json.optString("org").ifBlank { null }
+        val org = json.field("org")
         val asn = normalizeAsn(
             json.optString("asn").ifBlank { org?.substringBefore(' ').orEmpty() }
         )
@@ -365,6 +415,17 @@ object ProxyNetworkProbe {
             organization = org,
             asn = asn,
             ipType = mapApiTypeToken(json.optString("type")),
+            continentCode = json.field("continent_code"),
+            country = json.field("country_name"),
+            regionCode = json.field("region_code"),
+            regionName = json.field("region"),
+            city = json.field("city"),
+            postal = json.field("postal"),
+            latitude = json.coordinate("latitude", 90.0),
+            longitude = json.coordinate("longitude", 180.0),
+            timezone = json.field("timezone"),
+            utcOffset = json.field("utc_offset"),
+            currency = json.field("currency"),
             apiSource = "ipapi.co"
         )
     }
@@ -379,8 +440,6 @@ object ProxyNetworkProbe {
         if (!json.optBoolean("success", true)) return null
         val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
         val connection = json.optJSONObject("connection")
-        val isp = connection?.optString("isp").orEmpty()
-        val org = connection?.optString("org").orEmpty()
         val asnNumber = connection?.optInt("asn", 0) ?: 0
         val asn = if (asnNumber > 0) "AS$asnNumber" else normalizeAsn(connection?.optString("asn").orEmpty())
         val security = json.optJSONObject("security")
@@ -393,8 +452,7 @@ object ProxyNetworkProbe {
         return ProxyNetworkInfo(
             countryCode = normalizeCountryCode(json.optString("country_code")),
             ip = ip,
-            // org 更具体（信通院/机房名），isp 更偏运营商；优先 org。
-            organization = org.ifBlank { isp }.ifBlank { null },
+            organization = connection?.field("org"),
             asn = asn,
             ipType = when {
                 security?.optBoolean("hosting", false) == true -> "datacenter"
@@ -404,6 +462,21 @@ object ProxyNetworkProbe {
                 else -> null
             },
             riskTags = tags,
+            continent = json.field("continent"),
+            continentCode = json.field("continent_code"),
+            country = json.field("country"),
+            regionCode = json.field("region_code"),
+            regionName = json.field("region"),
+            city = json.field("city"),
+            postal = json.field("postal"),
+            latitude = json.coordinate("latitude", 90.0),
+            longitude = json.coordinate("longitude", 180.0),
+            timezone = json.optJSONObject("timezone")?.field("id"),
+            utcOffset = json.optJSONObject("timezone")?.offsetText(),
+            currency = json.optJSONObject("currency")?.field("code"),
+            isp = connection?.field("isp"),
+            proxy = security?.opt("proxy") as? Boolean,
+            hosting = security?.opt("hosting") as? Boolean,
             apiSource = "ipwho.is"
         )
     }

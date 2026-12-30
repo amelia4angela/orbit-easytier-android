@@ -1,21 +1,12 @@
 package com.easytier.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.Crossfade
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 import com.easytier.ui.theme.currentColors
 import kotlin.math.cos
@@ -24,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GppBad
-import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * 状态齿轮 + 它的路径工具。
@@ -74,14 +64,6 @@ fun gearPath(size: Float, teeth: Int = 8): Path {
     return path
 }
 
-/**
- * Status gear (22dp by default), hand-drawn so it can crack apart:
- *  - STARTING          → green, spins forever (~2s / turn)
- *  - ERROR / REVOKED   → red, split in two halves pushed apart + tilted
- *  - RUNNING / NO_TUN  → green, static
- *  - otherwise         → grey, static
- */
-
 @Composable
 fun StatusGear(
     status: ConnectionStatus,
@@ -100,22 +82,6 @@ fun StatusGear(
         else -> colors.textTertiary
     }
 
-    // 启动中缓慢旋转（只在 isStarting 分支里创建 infiniteTransition，静态态零动画）
-    val angle = if (isStarting && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-        val spin = rememberInfiniteTransition(label = "statusSpin")
-        spin.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(2400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "statusAngle"
-        ).value
-    } else {
-        0f
-    }
-
     // 原来这里是一枚自绘**齿轮** —— 齿轮在系统语义里就是「设置」，
     // 放在启动卡最左侧会让人误以为是设置入口（用户反馈"太像设置了"）。
     // 改用盾牌：VPN/隧道语义明确，且与项目其他 Material 线性图标同一套。
@@ -126,12 +92,8 @@ fun StatusGear(
         else -> Icons.Outlined.Shield          // 未连接也用盾牌，只换颜色
     }
 
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = iconColor,
-        modifier = modifier
-            .size(size)
-            .graphicsLayer { rotationZ = angle }
-    )
+    val tint = motionColor(iconColor, GlassMotion.Connection)
+    Crossfade(icon, modifier.size(size), motionSpec(GlassMotion.quickEase()), label = "shield") {
+        Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    }
 }

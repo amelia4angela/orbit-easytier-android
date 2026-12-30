@@ -3,15 +3,11 @@ package com.easytier.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,7 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -88,8 +83,6 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sin
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 
 // ═══════════════════════════════════════════════════
 //  Liquid-Glass proxy launch card
@@ -104,17 +97,8 @@ private val LaunchDiscSize = 84.dp
 /** 圆盘 + 外光晕容器：比圆盘大 12dp，光晕只画在这块盒子里，不铺满整卡。 */
 private val LaunchHaloSize = 96.dp
 
-/** 呼吸光周期 3.2 s（规格 ≥ 2 s）。 */
-private const val BREATH_PERIOD_MS = 3_200
-
-/** 呼吸光最大附加 alpha（规格 ≤ 0.12）。 */
-private const val BREATH_GLOW_ALPHA = 0.10f
-
 /** 宽卡片（大屏两栏 / 横屏）用的固定圆角矩形，替代会把内容甩出去的液态超椭圆。 */
 private val FallbackLaunchShape = RoundedCornerShape(28.dp)
-
-/** 启动成功一次性光效时长 + 峰值。 */
-private const val FLASH_DURATION_MS = 1_100
 
 /**
  * iOS-26-style "liquid glass" launch card for the dashboard.
@@ -175,9 +159,6 @@ fun ProxyLaunchCard(
     }
     val busy = starting || stopping
 
-    // ── Liquid outline phase ─────────────────────────────────────────────────
-    // Quantised to PHASE_STEPS and advanced once every PHASE_PERIOD_MS while running, so the
-    // silhouette morphs at ~0.4 Hz: the Path is rebuilt a handful of times, never per frame.
     // 卡片实测尺寸：既给液态轮廓用，也用来判断「卡片是否被横向拉宽」。
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
     // LiquidLaunchShape 是撑满整卡的超椭圆：卡片一横向拉宽（大屏两栏 / 手机横屏），
@@ -185,57 +166,20 @@ fun ProxyLaunchCard(
     // 所以宽高比超过 1.7 时改用固定圆角矩形；竖屏手机的卡片比例不变，仍走液态轮廓。
     val wideCard = cardSize.width > 0 && cardSize.width > cardSize.height * 1.7f
 
-    var phaseStep by remember { mutableIntStateOf(0) }
-    LaunchedEffect(running, wideCard, reducedMotion) {
-        if (!running || wideCard || reducedMotion) {
-            phaseStep = 0
-            return@LaunchedEffect
-        }
-        while (true) {
-            delay(LiquidLaunchShape.PHASE_PERIOD_MS)
-            phaseStep = (phaseStep + 1) % LiquidLaunchShape.PHASE_STEPS
-        }
-    }
-
-    val liquidShape: Shape = remember(cardSize.width, cardSize.height, phaseStep) {
-        if (cardSize.width <= 0 || cardSize.height <= 0) {
-            RectangleShape
-        } else {
-            LiquidLaunchShape(phaseStep.toFloat() / LiquidLaunchShape.PHASE_STEPS)
-        }
-    }
+    val liquidShape = remember { LiquidLaunchShape(0f) }
     val shape: Shape = if (wideCard) FallbackLaunchShape else liquidShape
 
-    // ── Running-only motion ──────────────────────────────────────────────────
-    // 呼吸：仅在「运行中 且 未开启减少动效」时构建 InfiniteTransition；
-    // 未运行时这条分支根本不进组合，所以不存在空转的无限动画。
-    val breath = rememberLaunchBreath(active = running && !reducedMotion)
-
-    // 启动成功的一次性柔光：只在 running 由 false → true 时播放，进页面不闪。
-    val flash = remember { Animatable(0f) }
-    var seenRunning by remember { mutableStateOf(running) }
-    LaunchedEffect(running, reducedMotion) {
-        if (running && !seenRunning && !reducedMotion) {
-            flash.snapTo(1f)
-            flash.animateTo(0f, tween(FLASH_DURATION_MS, easing = LinearOutSlowInEasing))
-        } else {
-            flash.snapTo(0f)
-        }
-        seenRunning = running
-    }
-
-    // 状态切换的轻微弹性（spring pop），减少动效时直接落在 1f。
     val pop = remember { Animatable(1f) }
-    var seenPopRunning by remember { mutableStateOf(running) }
+    var wasRunning by remember { mutableStateOf(running) }
     LaunchedEffect(running, reducedMotion) {
-        if (running != seenPopRunning && !reducedMotion) {
-            pop.snapTo(0.90f)
-            pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
-        } else {
-            pop.snapTo(1f)
-        }
-        seenPopRunning = running
+        val connected = running && !wasRunning
+        wasRunning = running
+        if (connected && !reducedMotion) {
+            pop.snapTo(0.96f)
+            pop.animateTo(1f, GlassMotion.successSpring)
+        } else pop.snapTo(1f)
     }
+    val colorDuration = if (running || busy) GlassMotion.Connection else GlassMotion.Detail
 
     val statusText = when {
         stopping -> T("正在停止", "Stopping", langZh)
@@ -254,7 +198,7 @@ fun ProxyLaunchCard(
             failed -> colors.statusBad
             else -> colors.textSecondary
         },
-        animationSpec = motionSpec(tween(260)),
+        animationSpec = motionSpec(tween(colorDuration, easing = HarmonyEasing)),
         label = "launchStatusColor"
     )
     // 状态胶囊底：运行中柔和绿、异常柔和红、其它中性灰。透明底压在玻璃上仍然读得清，
@@ -268,7 +212,7 @@ fun ProxyLaunchCard(
             isDark -> Color.White.copy(alpha = 0.10f)
             else -> Color.White.copy(alpha = 0.62f)
         },
-        animationSpec = motionSpec(tween(260)),
+        animationSpec = motionSpec(tween(colorDuration, easing = HarmonyEasing)),
         label = "launchStatusPill"
     )
     val dotColor = when {
@@ -371,12 +315,6 @@ fun ProxyLaunchCard(
                     textColor = statusColor,
                     background = pillColor,
                     dotColor = dotColor,
-                    // 运行中：极轻脉冲（0.55 → 0.95），复用同一份呼吸值，不再多开一条动画。
-                    dotAlpha = if (running && !reducedMotion) {
-                        { 0.55f + breath.value * 0.40f }
-                    } else {
-                        { 1f }
-                    },
                     // 胶囊描边：中性态在乳白玻璃/白卡上也需要一点轮廓，靠极淡 hairline 撑住。
                     borderColor = when {
                         universal -> glass.universalBorder
@@ -487,9 +425,7 @@ fun ProxyLaunchCard(
                     enabled = !busy,
                     langZh = langZh,
                     universal = universal,
-                    breath = breath,
-                    flash = flash,
-                    scale = pop.value,
+                    scale = pop.asState(),
                     onClick = {
                         if (!busy) {
                             if (running) {
@@ -567,14 +503,13 @@ fun ProxyLaunchCard(
 //  Bands
 // ═══════════════════════════════════════════════════
 
-/** 状态胶囊：柔和色底 + 状态点（运行中可轻脉冲）+ 文字 Crossfade。 */
+/** 状态胶囊：柔和色底 + 状态点+ 文字 Crossfade。 */
 @Composable
 private fun StatusPill(
     text: String,
     textColor: Color,
     background: Color,
     dotColor: Color,
-    dotAlpha: () -> Float,
     borderColor: Color,
     shape: Shape
 ) {
@@ -591,13 +526,13 @@ private fun StatusPill(
                     .size(6.dp)
                     // 在 draw 阶段读动画值：只重绘这小圆点，不触发整卡重组。
                     .drawBehind {
-                        drawCircle(color = dotColor, alpha = dotAlpha().coerceIn(0f, 1f))
+                        drawCircle(color = dotColor)
                     }
             )
             Spacer(Modifier.width(6.dp))
             Crossfade(
                 targetState = text,
-                animationSpec = motionSpec(tween(220)),
+                animationSpec = motionSpec(GlassMotion.quickEase()),
                 label = "launchStatusText"
             ) { label ->
                 Text(
@@ -780,7 +715,7 @@ private fun ipFontSize(ip: String): TextUnit = when {
 /**
  * 84dp 淡蓝玻璃圆盘 + 96dp 光晕容器。
  *
- * 外壳 = 静态 radial 光晕（alpha 由呼吸/一次性闪光在 draw 阶段调制，不重建 Brush）；
+ * 外壳 = 静态 radial 光晕；
  * 盘面 = PillBlue → 浅蓝 → AppleBlue 的柔和竖向渐变 + 顶部 sheen + 上亮下暗 0.9dp 描边；
  * 内容 = 播放 / 停止图标 Crossfade，启动中/停止中换成手绘 spinner。
  * 按压仍走 [glassPress]（spring 缩放，busy 时禁用，避免重复触发）。
@@ -792,9 +727,7 @@ private fun LaunchButton(
     enabled: Boolean,
     langZh: Boolean,
     universal: Boolean,
-    breath: State<Float>,
-    flash: Animatable<Float, AnimationVector1D>,
-    scale: Float,
+    scale: State<Float>,
     onClick: () -> Unit
 ) {
     val label = when {
@@ -836,28 +769,27 @@ private fun LaunchButton(
     }
 
     Box(modifier = Modifier.size(LaunchHaloSize), contentAlignment = Alignment.Center) {
-        // Ambient halo — 只画在这个 96dp 盒子里（不会溢到整卡），呼吸 + 一次性闪光都从这里出。
+        // Ambient halo — 只画在这个 96dp 盒子里（不会溢到整卡）。
         Canvas(modifier = Modifier.matchParentSize()) {
             val radius = size.minDimension / 2f
-            val glow = (breath.value * BREATH_GLOW_ALPHA + flash.value * 0.42f).coerceIn(0f, 0.9f)
             drawCircle(
                 brush = haloBrush,
-                radius = radius * (1f + 0.04f * glow),
+                radius = radius,
                 center = center,
-                alpha = (0.42f + glow * 0.9f).coerceIn(0f, 1f)
+                alpha = 0.42f
             )
             drawCircle(
                 brush = haloBrush,
                 radius = radius * 0.62f,
                 center = center,
-                alpha = (0.30f + glow * 0.6f).coerceIn(0f, 1f)
+                alpha = 0.30f
             )
         }
 
         Box(
             modifier = Modifier
                 .size(LaunchDiscSize)
-                .scale(scale)
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
@@ -883,7 +815,7 @@ private fun LaunchButton(
             }
             Crossfade(
                 targetState = iconState,
-                animationSpec = motionSpec(tween(200)),
+                animationSpec = motionSpec(tween(if (running || busy) GlassMotion.Result else GlassMotion.Detail, easing = HarmonyEasing)),
                 label = "launchIcon"
             ) { which ->
                 when (which) {
@@ -906,23 +838,7 @@ private fun LaunchButton(
     }
 }
 
-/** 呼吸值：未激活时不构建 InfiniteTransition（不空转），激活时 3.2 s 一个来回。 */
-@Composable
-private fun rememberLaunchBreath(active: Boolean): State<Float> {
-    if (!active) return remember { mutableFloatStateOf(0f) }
-    val transition = rememberInfiniteTransition(label = "launchBreath")
-    return transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(BREATH_PERIOD_MS, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "launchBreathValue"
-    )
-}
-
-/** Hand-drawn spinner (no third-party lib): faint full ring + bright 96° arc, 850 ms / turn. */
+/** Hand-drawn spinner (no third-party lib): faint full ring + bright 96° arc, 1000 ms / turn. */
 @Composable
 private fun LaunchSpinner(boxSize: Dp = 26.dp) {
     val angle = if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
@@ -930,17 +846,17 @@ private fun LaunchSpinner(boxSize: Dp = 26.dp) {
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(850, easing = LinearEasing),
+                animation = tween(GlassMotion.Spin, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "launchSpinnerAngle"
-        ).value
-    } else 0f
+        )
+    } else null
     Canvas(modifier = Modifier.size(boxSize)) {
         val stroke = 2.5.dp.toPx()
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)
-        rotate(degrees = angle) {
+        rotate(degrees = angle?.value ?: 0f) {
             drawArc(
                 color = Color.White.copy(alpha = 0.28f),
                 startAngle = 0f,
@@ -975,9 +891,7 @@ private fun LaunchSpinner(boxSize: Dp = 26.dp) {
  * what produces the liquid, right-heavy bulge. Coordinates are derived from the measured card
  * size, so it adapts to any width / height / resolution.
  *
- * [phase] is quantised by the caller — this class allocates one Path per outline request, and
- * callers cache it with `remember(size, phase)`, so morphing costs a rebuild every few seconds,
- * not every frame.
+ * The launch card keeps phase fixed so a stable connection needs no periodic updates.
  */
 @Immutable
 class LiquidLaunchShape(private val phase: Float = 0f) : Shape {
@@ -993,15 +907,7 @@ class LiquidLaunchShape(private val phase: Float = 0f) : Shape {
 
     override fun hashCode(): Int = phase.hashCode()
 
-    companion object {
-        /** Phase buckets in one full morph cycle (8 → 45° steps). */
-        const val PHASE_STEPS = 8
-
-        /** Time between two phase buckets: 2.6 s → ≤ 0.4 Hz silhouette change. */
-        const val PHASE_PERIOD_MS = 2_600L
-    }
 }
-
 /** Perimeter samples per outline. 48 cubics is smooth at any card size and costs ~1 KB. */
 private const val SEGMENTS = 48
 

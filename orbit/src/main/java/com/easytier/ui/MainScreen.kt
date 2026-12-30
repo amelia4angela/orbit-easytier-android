@@ -2,12 +2,9 @@ package com.easytier.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.*
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +52,7 @@ import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.effects.GlassSky
@@ -254,11 +252,15 @@ fun MainScreen(
     val glassLevel = rememberGlassLevel()
     // 过渡时长：UNIVERSAL 自动压到 60%（≤200ms）。AnimatedContent 的 transitionSpec 不是
     // @Composable 作用域，所以在这里先取值、再在闭包里引用。
-    val motionPageIn = motionMs(260)
-    val motionPageFade = motionMs(200)
-    val motionPageOut = motionMs(120)
-    val motionTabIn = motionMs(240)
-    val motionTabOut = motionMs(180)
+    val motion = LocalOrbitMotion.current
+    val motionPageIn = motionMs(GlassMotion.Settings)
+    val motionPageFade = motionMs(GlassMotion.Detail)
+    val motionPageOut = motionMs(GlassMotion.Icon)
+    val motionTabIn = motionMs(GlassMotion.Tab)
+    val motionTabOut = motionMs(GlassMotion.Color)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pageLimit = with(density) { 64.dp.roundToPx() }
+    val tabLimit = with(density) { 36.dp.roundToPx() }
     val darkBg = LocalIsDarkTheme.current
 
     // ── 底栏数据：顺序 = 视觉顺序，图标成对（未选中线性 / 选中填充），文案走原有 T() ──
@@ -354,17 +356,23 @@ fun MainScreen(
                     // 返回 = 当前页向右滑出 + 淡出。同一套 HarmonyEasing，pageStack 逻辑不变。
                     AnimatedContent(
                         targetState = subPage,
-                        transitionSpec = {
+                        transitionSpec = spec@{
+                            if (motion == OrbitMotionMode.Off) {
+                                return@spec (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            }
+                            if (motion == OrbitMotionMode.Reduced) {
+                                return@spec (fadeIn(tween(120)) togetherWith fadeOut(tween(100))).using(null)
+                            }
                             // 时长走 motionMs()：UNIVERSAL 下自动缩短到 60%（260 → 156ms）。
                             if (navForward) {
-                                (slideInHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { it / 4 } +
+                                (slideInHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { minOf(it / 4, pageLimit) } +
                                     fadeIn(tween(motionPageIn, easing = HarmonyEasing)))
                                     .togetherWith(fadeOut(tween(motionPageOut, easing = HarmonyEasing)))
                             } else {
                                 fadeIn(tween(motionPageFade, easing = HarmonyEasing))
                                     .togetherWith(
-                                        slideOutHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { it / 4 } +
-                                            fadeOut(tween(motionPageFade, easing = HarmonyEasing))
+                                        slideOutHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { minOf(it / 4, pageLimit) } +
+                                            fadeOut(tween(motionTabIn, easing = HarmonyEasing))
                                     )
                             }
                         },
@@ -442,17 +450,23 @@ fun MainScreen(
                         } else {
                             AnimatedContent(
                                 targetState = currentTab,
-                                transitionSpec = {
-                                    // tab 间切换：轻微淡入 + 位移，240ms / HarmonyEasing（≤260ms）。
+                                transitionSpec = spec@{
+                                    if (motion == OrbitMotionMode.Off) {
+                                        return@spec (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                    }
+                                    if (motion == OrbitMotionMode.Reduced) {
+                                        return@spec (fadeIn(tween(120)) togetherWith fadeOut(tween(100))).using(null)
+                                    }
+                                    // tab 间切换：轻微淡入 + 位移，220ms / HarmonyEasing（≤260ms）。
                                     // 方向随 tab 序号：往右的 tab 从右侧进、向左退出，反之镜像。
                                     val forward = targetState.ordinal >= initialState.ordinal
                                     val dir = if (forward) 1 else -1
                                     (
                                         fadeIn(tween(motionTabIn, easing = HarmonyEasing)) +
-                                            slideInHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { it / 8 * dir }
+                                            slideInHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { minOf(it / 8, tabLimit) * dir }
                                         ).togetherWith(
                                         fadeOut(tween(motionTabOut, easing = HarmonyEasing)) +
-                                            slideOutHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { -it / 12 * dir }
+                                            slideOutHorizontally(tween(motionTabOut, easing = HarmonyEasing)) { -minOf(it / 12, tabLimit / 2) * dir }
                                     )
                                 },
                                 label = "tabTransition"
@@ -751,7 +765,7 @@ fun SettingsNavRow(
             .fillMaxWidth()
             // 设置行卡：内容卡玻璃材质（高不透明填充 + 低强度薄雾/描边，无背景模糊）
             .orbitGlassCard(tier = GlassTier.SECONDARY)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.RowScale) { onClick() }
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -801,9 +815,7 @@ fun AboutPage(
 ) {
     val ctx = LocalContext.current
     val version: String = remember { appVersionName(ctx) }
-    // 核心版本从运行中的实例读（collectNetworkInfos 的 my.version =
-    // 官方 NodeInfo.easytier_version）。原来这行是硬编码的 "2.6.4-8428a89d"，
-    // 核心升级后就成了假信息 —— 起不到「我到底在跑哪个核心」的作用。
+    // 从运行中实例的 MyNodeInfo.version 读取真实核心版本，避免升级后显示旧值。
     // 实例没起来时拿不到，显示「未运行」而不是编一个数出来。
     var coreVersion by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -961,7 +973,7 @@ fun AboutPage(
                             .fillMaxWidth()
                             // 可点链接块：内容卡玻璃材质（与上面品牌链接块同一圆角/强度档）
                             .orbitGlassCard(tier = GlassTier.SUBTLE)
-                            .clickable {
+                            .glassPress(pressScale = GlassMotion.RowScale) {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
                                     android.net.Uri.parse("https://github.com/amelia4angela/orbit-easytier-android")
@@ -996,7 +1008,7 @@ fun AboutPage(
                             .fillMaxWidth()
                             // 检查更新行：内容卡玻璃材质（内嵌 HmSwitch，交互不变）
                             .orbitGlassCard(tier = GlassTier.SUBTLE)
-                            .clickable(enabled = !checking) {
+                            .glassPress(!checking, GlassMotion.RowScale) {
                                 checking = true
                                 updateStatus = null
                                 scope.launch {
@@ -1129,7 +1141,7 @@ fun AboutPage(
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .clip(privacyLinkShape)
-                    .clickable { onOpenPrivacy() }
+                    .glassPress(pressScale = GlassMotion.RowScale) { onOpenPrivacy() }
                     // 无障碍最小触控高度
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1144,7 +1156,7 @@ fun AboutPage(
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .clip(privacyLinkShape)
-                    .clickable { onOpenLicenses() }
+                    .glassPress(pressScale = GlassMotion.RowScale) { onOpenLicenses() }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             )

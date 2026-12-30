@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 生成结果的回归自测：把 app 里真正的 TomlUtils.kt / ConfigState.kt 编到 JVM 上跑，
-# 用 tomlj 解析输出的 TOML，逐项确认字段落在官方 EasyTier 2.6.4 的正确段里。
+# 用 tomlj 解析输出的 TOML，逐项确认字段落在官方 EasyTier 2.7.2 的正确段里。
 #
 # 用法：bash tools/toml-selftest/run.sh
 # 依赖：JDK（JAVA_HOME 或 PATH 里的 java）+ 网络（首次下载 3 个 jar 到本目录 lib/）。
@@ -55,6 +55,7 @@ java -cp "$KC:$STD:$REFLECT:$TROVE:$DAEMON:$COROUTINES:$ANN" org.jetbrains.kotli
   -classpath "$DEPS:$STD" -d "$OUT" -no-reflect -nowarn \
   "$REPO/orbit/src/main/java/com/easytier/TomlUtils.kt" \
   "$REPO/orbit/src/main/java/com/easytier/ui/ConfigState.kt" \
+  "$REPO/orbit/src/main/java/com/easytier/jni/NetworkInfoJson.kt" \
   Stubs.kt \
   StubsUi.kt \
   SelfTest.kt

@@ -1,5 +1,7 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.glass.GlassMotion
+import com.easytier.ui.motionSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -55,7 +56,7 @@ fun GlassSlider(
     val animatedFraction by animateFloatAsState(
         targetValue = fraction,
         label = "glassSliderFraction",
-        animationSpec = com.easytier.ui.glass.GlassMotion.quick
+        animationSpec = motionSpec(GlassMotion.quick)
     )
 
     fun emit(x: Float) {

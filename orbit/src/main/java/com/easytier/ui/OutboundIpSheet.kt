@@ -37,7 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.State
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +51,7 @@ import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.components.GlassBottomSheet
 import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.AppColors
@@ -94,6 +96,7 @@ fun OutboundIpSheet(
     var info by remember { mutableStateOf(seed) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var successfulRefresh by remember { mutableIntStateOf(0) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
     // 启动卡片在面板打开后拿到 IP 时补进来（只在面板自己还没有 IP 时，不覆盖明细）。
@@ -117,15 +120,16 @@ fun OutboundIpSheet(
             val fresh = fetchDetailedNetworkInfo(context, forceRefresh = true)
             info = mergeDetailed(info, fresh)
             failed = fresh.ip == null
+            if (!failed) successfulRefresh++
         } finally {
             // 被取消（关面板 / 又点了一次刷新）也要把转圈关掉，避免下次打开停在 loading。
             loading = false
         }
     }
 
-    val spin = if (loading) {
+    val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
         val transition = rememberInfiniteTransition(label = "ipRefreshSpin")
-        val angle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -134,9 +138,8 @@ fun OutboundIpSheet(
             ),
             label = "ipRefreshAngle"
         )
-        angle
     } else {
-        0f
+        null
     }
 
     val shownIp = if (hideIp) IpMask.mask(info.ip) else info.ip
@@ -213,6 +216,7 @@ fun OutboundIpSheet(
         ) {
             IpBasicInfoCard(
                 ip = shownIp,
+                revision = successfulRefresh,
                 ipType = ipTypeLabel(info.ipType, langZh),
                 unknown = unknown,
                 langZh = langZh,
@@ -255,6 +259,7 @@ fun OutboundIpSheet(
 @Composable
 private fun IpBasicInfoCard(
     ip: String?,
+    revision: Int,
     ipType: String?,
     unknown: String,
     langZh: Boolean,
@@ -271,6 +276,7 @@ private fun IpBasicInfoCard(
             universal = universal
         ) {
             Text(
+                modifier = Modifier.resultFade(revision.takeIf { it > 0 }),
                 text = ip ?: "--",
                 color = if (ip != null) colors.statusGood else colors.textTertiary,
                 fontSize = 13.sp,
@@ -487,13 +493,13 @@ private fun IpSheetRoundButton(
     isDark: Boolean,
     universal: Boolean,
     enabled: Boolean = true,
-    rotation: Float = 0f,
+    rotation: State<Float>? = null,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(36.dp)
-            .glassPress(enabled = enabled, onClick = onClick)
+            .glassPress(enabled, GlassMotion.IconScale, onClick)
             .clip(CircleShape)
             .background(
                 when {
@@ -515,7 +521,7 @@ private fun IpSheetRoundButton(
             tint = if (enabled) colors.textSecondary else colors.textTertiary.copy(alpha = 0.5f),
             modifier = Modifier
                 .size(18.dp)
-                .rotate(rotation)
+                .graphicsLayer { rotationZ = rotation?.value ?: 0f }
         )
     }
 }

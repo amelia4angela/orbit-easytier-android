@@ -1,7 +1,8 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,14 +49,14 @@ import androidx.compose.foundation.layout.height
  * 逻辑与文案保持原样：点列表项 = 切换到该配置（[onSelect] 给的是下标，调用方负责
  * loadConfig 并关闭）；底部两个动作「删除」「新建…」。
  *
- * 外观统一走 [GlassDialog]（20dp 圆角乳白玻璃面板 + specular/描边 + 弹性浮现），
+ * 外观统一走 [GlassDialog]（20dp 圆角乳白玻璃面板 + specular/描边 + 短距离浮现），
  * 按钮走 [GlassButton]：语义色 + spring 按压；列表只是换壳，选中项用 ✓ 标记。
  *
  * 「取消」按钮已去掉：Dialog 会把「点空白处 / 返回键」变成 onDismiss，少一个按钮更干净。
  */
 @Composable
 fun ConfigManagerDialog(
-    names: List<String>,
+    names: List<String>?,
     currentName: String,
     langZh: Boolean,
     onSelect: (Int) -> Unit,
@@ -65,8 +66,12 @@ fun ConfigManagerDialog(
 ) {
     val glass = glassColors()
 
+    var last by remember { mutableStateOf(emptyList<String>() to currentName) }
+    androidx.compose.runtime.SideEffect { if (names != null) last = names to currentName }
+    val displayNames = names ?: last.first
+    val displayCurrent = if (names != null) currentName else last.second
     GlassDialog(
-        visible = true,
+        visible = names != null,
         onDismiss = onDismiss,
         title = T("配置管理器", "Config Manager", langZh),
         // 轻量列表弹窗：不压暗背景（与「连接配置服务器」一致）。
@@ -74,7 +79,7 @@ fun ConfigManagerDialog(
         dimBackground = false
     ) {
         Text(
-            text = T("当前: $currentName", "Current: $currentName", langZh),
+            text = T("当前: $displayCurrent", "Current: $displayCurrent", langZh),
             color = glass.textTertiary,
             fontSize = 12.sp
         )
@@ -85,14 +90,14 @@ fun ConfigManagerDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            names.forEachIndexed { index, name ->
-                val selected = name == currentName
+            displayNames.forEachIndexed { index, name ->
+                val selected = name == displayCurrent
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(glassShape(GlassRadius.sm))
                         .background(if (selected) glass.accentSoft else Color.Transparent)
-                        .clickable { onSelect(index) }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onSelect(index) }
                         // 选项行触控高度 ≥ 44dp
                         .heightIn(min = 44.dp)
                         .padding(horizontal = 10.dp, vertical = 11.dp),
@@ -155,6 +160,7 @@ fun DeleteConfigConfirmDialog(
 
     GlassDialog(
         visible = name != null,
+        confirmation = true,
         onDismiss = onDismiss,
         title = T("删除配置", "Delete Config", langZh)
     ) {

@@ -1,11 +1,10 @@
 package com.easytier.ui.glass.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import com.easytier.ui.OrbitOverlay
+import com.easytier.ui.OverlayKind
+import com.easytier.ui.rememberOverlay
+import com.easytier.ui.mounted
+import com.easytier.ui.overlayScrim
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,11 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,25 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.easytier.ui.HarmonyEasing
 import com.easytier.ui.glass.GlassLevel
-import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
-import kotlinx.coroutines.delay
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.graphics.Color
 
-/**
- * Glass version of the app's `HmDialog` — new component, `HmDialog` itself is untouched.
- *
- * Differences: the scrim is a translucent wash (a Dialog window cannot sample the activity
- * behind it, so blur would only blur the scrim itself), the panel is a real glass pane with
- * backdrop-style sheen, and the appearance animation is a spring overshoot instead of a linear
- * tween. The mounted-until-exit-animation-finishes pattern is kept from `HmDialog`.
- */
+/** Glass panel with an optional scrim and the same transition lifecycle as HmDialog. */
 @Composable
 fun GlassDialog(
     visible: Boolean,
@@ -69,45 +53,28 @@ fun GlassDialog(
      * 注意：即使 dim=false，全屏仍然有一层**透明**的可点区域，用来实现「点空白关闭」。
      */
     dimBackground: Boolean = true,
+    confirmation: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = glassColors()
-    // 用 MutableTransitionState 精确同步「窗口存在」与「退出动画」。
-    //
-    // 原实现：visible 变 false 后 `delay(220)` 硬等再卸载，而退出动画只有 tween(160)
-    // —— 动画早就结束，Dialog 窗口还静止挂着 60ms，这段里的点击全被它吃掉，
-    // 手感就是「关闭时顿一下」。
-    // 现在：窗口在 currentState || targetState 期间存在；动画真正跑完 currentState
-    // 才翻 false，自动卸载。零硬等，且与动画时长解耦（改动画速度不用再改这里的数字）。
-    val transitionState = remember { MutableTransitionState(false) }
-    transitionState.targetState = visible
-    if (!transitionState.currentState && !transitionState.targetState) return
+    val transitionState = rememberOverlay(visible)
+    if (!transitionState.mounted) return
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (dimBackground) colors.scrim else Color.Transparent)
+                .then(if (dimBackground) Modifier.overlayScrim(visible, androidx.compose.ui.graphics.SolidColor(colors.scrim)) else Modifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) { if (dismissOnOutsideTap) onDismiss() },
+                ) { if (visible && dismissOnOutsideTap) onDismiss() },
             contentAlignment = Alignment.Center
         ) {
-            AnimatedVisibility(
-                visibleState = transitionState,
-                enter = fadeIn(GlassMotion.quickEase()) + scaleIn(
-                    initialScale = 0.9f,
-                    animationSpec = GlassMotion.appear()
-                ),
-                exit = fadeOut(GlassMotion.quickEase()) + scaleOut(
-                    targetScale = 0.96f,
-                    animationSpec = tween(160, easing = HarmonyEasing)
-                )
-            ) {
+            OrbitOverlay(transitionState, if (confirmation) OverlayKind.Confirm else OverlayKind.Dialog) {
                 GlassSurface(
                     modifier = modifier
                         .widthIn(max = maxWidth)

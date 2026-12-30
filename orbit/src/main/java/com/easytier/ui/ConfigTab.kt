@@ -1,5 +1,6 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.GlassMotion
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,12 +9,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -78,7 +75,6 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.rememberGlassLevel
 import com.easytier.ui.theme.*
-import com.easytier.ui.theme.motionMs
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
@@ -122,6 +118,7 @@ internal fun ConfigTab(
     val colors = currentColors()
     val glass = glassColors()
     val scrollState = rememberScrollState()
+    var saved by remember(currentConfigName) { mutableStateOf(false) }
     var hasUnsaved by remember { mutableStateOf(false) }
     var lastConfig by remember { mutableStateOf(config) }
     // 阶段 C：次要操作（管理/编辑器/删除）收进「更多」菜单后的展开状态
@@ -139,11 +136,17 @@ internal fun ConfigTab(
     // ⏱ Debounced auto-save: when config text fields change, wait 3s idle then auto-save
     LaunchedEffect(config) {
         if (config != lastConfig) {
+            saved = false
             hasUnsaved = true
             lastConfig = config
             delay(3000L)
             onAutoSaveConfig()
             hasUnsaved = false
+            if (currentConfigName.isNotEmpty()) {
+                saved = true
+                delay(GlassMotion.ResultHold)
+                saved = false
+            }
         }
     }
 
@@ -198,7 +201,7 @@ internal fun ConfigTab(
                             // 在乳白卡上会显得厚重，和「液态玻璃面板」的气质不符）
                             .background(glass.fillGradient, selectorShape)
                             .border(GlassSize.hairline, glass.rimGradient, selectorShape)
-                            .clickable(enabled = !locked) { onConfigNameClick() }
+                            .glassPress(!locked, GlassMotion.RowScale) { onConfigNameClick() }
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(
@@ -219,13 +222,18 @@ internal fun ConfigTab(
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(Modifier.weight(1f))
-                            if (hasUnsaved) {
-                                Text(
-                                    "● ${T("未保存", "Unsaved", langZh)}",
-                                    color = colors.accentLight,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                            if (hasUnsaved || saved) {
+                                androidx.compose.animation.Crossfade(
+                                    saved, animationSpec = motionSpec(GlassMotion.quickEase())
+                                ) { done ->
+                                    Text(
+                                        if (done) T("已保存", "Saved", langZh)
+                                        else "● ${T("未保存", "Unsaved", langZh)}",
+                                        color = if (done) colors.statusGood else colors.accentLight,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 Spacer(Modifier.width(6.dp))
                             }
                             if (!locked) {
@@ -291,7 +299,7 @@ internal fun ConfigTab(
                 //  3) 三项横排太挤（每个只占 1/3 宽，文字会被截），所以**竖排**。
                 //
                 // 「更多」按钮的 icon 固定朝下，展开后不再翻转（翻转会让按钮内容变化）。
-                if (showMoreMenu) {
+                OrbitExpandableContent(showMoreMenu) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -366,7 +374,7 @@ internal fun ConfigTab(
                             .border(GlassSize.hairline, colors.accent.copy(alpha = 0.5f), ctaShape)
                     }
                 )
-                .clickable {
+                .glassPress(pressScale = if (locked) GlassMotion.DangerScale else GlassMotion.ButtonScale) {
                     if (locked) {
                         onStopService()
                     } else {
@@ -402,6 +410,7 @@ internal fun ConfigTab(
     // ── 删除配置：二次确认（危险操作不当场执行）──
     HmDialog(
         visible = showDeleteConfirm,
+        confirmation = true,
         onDismiss = { showDeleteConfirm = false },
         title = T("删除配置", "Delete config", langZh)
     ) {
@@ -478,10 +487,7 @@ private fun ActionBtn(
     }
     Box(
         modifier = modifier
-            // 按压 spring（0.955，GlassMotion）取代 Material 涟漪；禁用时不注册点击。
-            // pressScale = 1f：只响应点击，不做按压缩放。
-            // 之前这里跟着整块缩小 0.955，点「更多」时整张配置卡看着"抽"一下，很干扰。
-            .glassPress(enabled = enabled, pressScale = 1f, onClick = onClick)
+            .glassPress(enabled = enabled, pressScale = if (danger) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick = onClick)
             .clip(shape)
             .then(bgMod)
             .padding(horizontal = 8.dp, vertical = 9.dp),

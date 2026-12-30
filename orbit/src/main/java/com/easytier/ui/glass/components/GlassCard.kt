@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -52,7 +53,7 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val clickable = if (onClick != null) {
-        Modifier.glassPress(onClick = onClick)
+        Modifier.glassPress(pressScale = GlassMotion.CardScale, onClick = onClick)
     } else {
         Modifier
     }

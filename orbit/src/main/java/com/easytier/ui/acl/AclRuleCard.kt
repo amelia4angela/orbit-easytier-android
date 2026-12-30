@@ -7,6 +7,7 @@
  */
 package com.easytier.ui.acl
 
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,7 +107,7 @@ private fun ActionBadge(rule: AclRule, langZh: Boolean, colors: AppColors) {
     }
 }
 
-/** 行内小图标按钮（编辑 / 删除）。pressScale = 1f：小图标按下不缩放，避免抖动。 */
+/** 行内小图标按钮（编辑 / 删除）。 */
 @Composable
 private fun RowIconButton(
     icon: ImageVector,
@@ -120,7 +121,7 @@ private fun RowIconButton(
         modifier = Modifier
             .size(34.dp)
             .clip(shape)
-            .glassPress(enabled = enabled, pressScale = 1f, onClick = onClick),
+            .glassPress(enabled = enabled, pressScale = GlassMotion.IconScale, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(

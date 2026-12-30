@@ -35,6 +35,7 @@ import com.easytier.ui.HmSegmented
 import com.easytier.ui.HmTextButton
 import com.easytier.ui.HmSwitch
 import com.easytier.ui.HmTextField
+import com.easytier.ui.OrbitValidationMessage
 import com.easytier.ui.T
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassRadius
@@ -262,9 +263,9 @@ fun AclRuleInlineEditor(
             Spacer(Modifier.height(4.dp))
         }
 
-        if (error != null) {
+        OrbitValidationMessage(error) { message ->
             Text(
-                text = error!!,
+                text = message,
                 color = colors.dangerText,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,

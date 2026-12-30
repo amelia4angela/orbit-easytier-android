@@ -86,7 +86,7 @@ object ThemePreferencesRepository {
     private const val KEY_GME_TINT_COLOR = "gme_tint_color"
     private const val KEY_GME_TINT_MUL = "gme_tint_mul"
 
-    private fun prefs(ctx: Context): SharedPreferences =
+    internal fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun edit(ctx: Context): SharedPreferences.Editor = prefs(ctx).edit()

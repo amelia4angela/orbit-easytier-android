@@ -1,5 +1,9 @@
 package com.easytier.ui
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.acl.AclManagementScreen
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,16 +12,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.easytier.TomlFileExport
 import com.easytier.WireGuardKey
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -65,10 +64,10 @@ import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Shield
@@ -97,6 +96,7 @@ fun ConfigForm(
     modifier: Modifier = Modifier
 ) {
     val colors = currentColors()
+    val fieldFocus = LocalFocusManager.current
     val glass = glassColors()
     // 由 ConfigTab 在表单根节点下发（运行中 = false）。表单里所有输入组件都读这个值，
     // 不需要在每个调用点重复传 enabled。
@@ -147,7 +147,7 @@ fun ConfigForm(
                         modifier = Modifier
                             .size(44.dp)
                             // 输入区右侧的内嵌玻璃按钮（与透明底输入框同一套描边/圆角）
-                            .glassPress(enabled = editable) { secretVisible = !secretVisible }
+                            .glassPress(editable, GlassMotion.IconScale) { secretVisible = !secretVisible }
                             .clip(eyeShape)
                             .glassSurface(radius = GlassRadius.sm, shape = eyeShape, intensity = 0.8f),
                         contentAlignment = Alignment.Center
@@ -226,14 +226,14 @@ fun ConfigForm(
                                 val pressed by interaction.collectIsPressedAsState()
                                 val lift by animateFloatAsState(
                                     targetValue = if (pressed) 1f else 0f,
-                                    animationSpec = tween(durationMillis = 110, easing = LinearEasing),
+                                    animationSpec = motionSpec(tween(durationMillis = 110, easing = LinearEasing)),
                                     label = "nodeRowLift"
                                 )
                                 val rowBg by animateColorAsState(
                                     // 按压高亮走淡蓝 accentSoft（与底栏/下拉选中同一语言），
                                     // 常态是一层极薄的玻璃白（fillBottom），不再用 surface/inputBg 手写色。
                                     targetValue = if (pressed) glass.accentSoft else glass.fillBottom,
-                                    animationSpec = tween(durationMillis = 110, easing = LinearEasing),
+                                    animationSpec = motionSpec(tween(durationMillis = 110, easing = LinearEasing)),
                                     label = "nodeRowBg"
                                 )
                                 val rowShape = glassShape(GlassRadius.sm)
@@ -393,7 +393,7 @@ fun ConfigForm(
                         hint = null
                     )
                 }
-                if (config.dhcp) {
+                OrbitExpandableContent(config.dhcp, fadeOnly = true) {
                     Text(
                         text = T(
                             "DHCP 已开启，本地 IP 自动获取；关闭 DHCP 后可编辑",
@@ -456,11 +456,14 @@ fun ConfigForm(
                     Spacer(Modifier.weight(1f))
                     HmSwitch(
                         checked = config.dnsEnabled,
-                        onCheckedChange = { onConfigChange(config.copy(dnsEnabled = it)) },
+                        onCheckedChange = { enabled ->
+                            if (!enabled) fieldFocus.clearFocus()
+                            onConfigChange(config.copy(dnsEnabled = enabled))
+                        },
                         colors = colors
                     )
                 }
-                if (config.dnsEnabled) {
+                OrbitExpandableContent(config.dnsEnabled, spacing = 10.dp) {
                     HmTextField(
                         value = config.dnsServer,
                         onValueChange = { onConfigChange(config.copy(dnsServer = it)) },
@@ -808,7 +811,7 @@ fun ConfigForm(
                             )
                         }
 
-                        // 加密 / 压缩：只列 EasyTier 2.7.1 真正支持的取值
+                        // 加密 / 压缩：只列 EasyTier 2.7.2 真正支持的取值
                         //  - 加密 config.rs 的 EncryptionAlgorithm: xor / aes-gcm / aes-256-gcm / chacha20
                         //    （空串 = 核心默认 aes-gcm；xor 是不安全回退，不放进选项）
                         //  - 压缩 proto 的 CompressionAlgoPb: Invalid=0 / None=1 / Zstd=2，没有 lz4
@@ -991,7 +994,7 @@ fun ConfigForm(
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clip(glassShape(GlassRadius.sm))
-                                    .clickable {
+                                    .glassPress(pressScale = GlassMotion.IconScale) {
                                         val list = pfList.toMutableList().also { it.removeAt(pfIndex) }
                                         onConfigChange(
                                             config.copy(
@@ -1011,7 +1014,7 @@ fun ConfigForm(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(glassShape(GlassRadius.sm))
-                        .clickable {
+                        .glassPress {
                             onConfigChange(config.copy(portForwards = pfList + ""))
                         }
                         .heightIn(min = 40.dp)
@@ -1088,9 +1091,10 @@ fun ConfigForm(
                 val pCtx = LocalContext.current
                 val pClipboard = LocalClipboardManager.current
                 var pCopiedName by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(pCopiedName) {
+                var copyRevision by remember { mutableIntStateOf(0) }
+                LaunchedEffect(copyRevision) {
                     if (pCopiedName != null) {
-                        kotlinx.coroutines.delay(1500)
+                        kotlinx.coroutines.delay(GlassMotion.ResultHold)
                         pCopiedName = null
                     }
                 }
@@ -1118,6 +1122,7 @@ fun ConfigForm(
                 HmToggle(
                     checked = config.vpnPortalEnabled,
                     onCheckedChange = { enabled ->
+                        if (!enabled) fieldFocus.clearFocus()
                         onConfigChange(
                             config.copy(
                                 vpnPortalEnabled = enabled,
@@ -1137,7 +1142,7 @@ fun ConfigForm(
                     hint = T("关闭时下方配置项隐藏", "Hidden while disabled", langZh)
                 )
 
-                if (config.vpnPortalEnabled) {
+                OrbitExpandableContent(config.vpnPortalEnabled, spacing = 10.dp, fadeOnly = true) {
                     HmTextField(
                         value = config.vpnPortalListen,
                         onValueChange = { onConfigChange(config.copy(vpnPortalListen = it)) },
@@ -1176,7 +1181,7 @@ fun ConfigForm(
                                 .padding(top = 10.dp)
                                 .size(42.dp)
                                 .clip(glassShape(GlassRadius.sm))
-                                .clickable {
+                                .glassPress(pressScale = GlassMotion.IconScale) {
                                     onConfigChange(
                                         config.copy(vpnPortalPrivateKey = WireGuardKey.generatePrivateKey())
                                     )
@@ -1196,7 +1201,7 @@ fun ConfigForm(
                     )
 
                     // 客户端列表 —— 每行一个客户端：名字 + 虚拟IP/前缀。
-                    // **前缀长度就是门户的子网网段**：官方 2.7.1 已把
+                    // **前缀长度就是门户的子网网段**：官方 2.7.2 已把
                     // vpn_portal_client_network_addr / _len 标为 deprecated，
                     // 改成写进客户端 CIDR，且不带 `/` 会被核心直接拒绝
                     // （core.rs: expected NAME=CIDR, for example alice=10.144.0.5/16）。
@@ -1280,19 +1285,27 @@ fun ConfigForm(
                             // 服务端公钥、AllowedIPs、Endpoint），拿不到就不画按钮。
                             val pCfg = portalCfgByName[cName]
                             if (pCfg != null) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentCopy,
-                                    contentDescription = T("复制配置", "Copy config", langZh),
-                                    tint = if (pCopiedName == cName) colors.accent else colors.textTertiary,
+                                androidx.compose.animation.Crossfade(
+                                    targetState = pCopiedName == cName,
+                                    animationSpec = motionSpec(tween(GlassMotion.Icon, easing = HarmonyEasing)),
                                     modifier = Modifier
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             pClipboard.setText(AnnotatedString(pCfg.clientConfig))
                                             pCopiedName = cName
+                                            copyRevision++
                                         }
-                                )
+                                ) { copied ->
+                                    Icon(
+                                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = if (copied) T("已复制", "Copied", langZh)
+                                            else T("复制配置", "Copy config", langZh),
+                                        tint = if (copied) colors.accent else colors.textTertiary,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Outlined.SaveAlt,
@@ -1302,7 +1315,7 @@ fun ConfigForm(
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             pPendingText = pCfg.clientConfig
                                             val safe = cName.replace(Regex("""[/\\:*?"<>|\s]"""), "_")
                                                 .ifEmpty { "client" }.take(40)
@@ -1324,7 +1337,7 @@ fun ConfigForm(
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             val list = cList.toMutableList().also { it.removeAt(ci) }
                                             onConfigChange(config.copy(vpnPortalClientList = list))
                                         }
@@ -1339,7 +1352,7 @@ fun ConfigForm(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(glassShape(GlassRadius.sm))
-                            .clickable {
+                            .glassPress {
                                 onConfigChange(config.copy(vpnPortalClientList = cList + ""))
                             }
                             .heightIn(min = 40.dp)
@@ -1422,7 +1435,7 @@ internal fun FormCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (collapsible) Modifier.clickable { expanded = !expanded }
+                        if (collapsible) Modifier.glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                         else Modifier
                     )
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1432,11 +1445,10 @@ internal fun FormCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (collapsible) {
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.ExpandLess
-                                          else Icons.Outlined.ExpandMore,
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
                             tint = colors.textTertiary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).expansionArrow(expanded)
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -1457,17 +1469,7 @@ internal fun FormCard(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showContent,
-                enter = expandVertically(
-                    animationSpec = tween(220, easing = HarmonyEasing),
-                    expandFrom = Alignment.Top
-                ) + fadeIn(animationSpec = tween(180, delayMillis = 40)),
-                exit = shrinkVertically(
-                    animationSpec = tween(200, easing = HarmonyEasing),
-                    shrinkTowards = Alignment.Top
-                ) + fadeOut(animationSpec = tween(120))
-            ) {
+            OrbitExpandableContent(showContent) {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1502,16 +1504,15 @@ internal fun FormSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(rowShape)
-                .clickable { expanded = !expanded }
+                .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                 .padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (expanded) Icons.Outlined.ExpandLess
-                              else Icons.Outlined.ExpandMore,
+                imageVector = Icons.Outlined.ExpandMore,
                 contentDescription = null,
                 tint = colors.textTertiary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(16.dp).expansionArrow(expanded)
             )
             Spacer(Modifier.width(4.dp))
             Text(
@@ -1522,17 +1523,7 @@ internal fun FormSection(
                 letterSpacing = 0.5.sp
             )
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(
-                animationSpec = tween(200, easing = HarmonyEasing),
-                expandFrom = Alignment.Top
-            ) + fadeIn(animationSpec = tween(160, delayMillis = 30)),
-            exit = shrinkVertically(
-                animationSpec = tween(180, easing = HarmonyEasing),
-                shrinkTowards = Alignment.Top
-            ) + fadeOut(animationSpec = tween(100))
-        ) {
+        OrbitExpandableContent(expanded) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1575,7 +1566,7 @@ private fun NodeActionButton(
         modifier = Modifier
             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
             .clip(glassShape(GlassRadius.sm))
-            .clickable(enabled = enabled, onClick = onClick),
+            .glassPress(enabled, GlassMotion.IconScale, onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1615,10 +1606,9 @@ internal fun HmTextField(
 
     // 聚焦描边走 Glass 规范的 accent；静止态仍用主题的 inputBorder（浅色主题下
     // glass.border 是 20% 白，压在白卡上看不见）。宽度 0.5dp → 1dp 也走 GlassSize。
-    val borderColor by animateColorAsState(
-        targetValue = if (enabled && isFocused) glass.accent else colors.inputBorder,
-        animationSpec = tween(200, easing = HarmonyEasing),
-        label = "borderColor"
+    val borderColor = motionColor(
+        if (enabled && isFocused) glass.accent else colors.inputBorder,
+        GlassMotion.Focus
     )
     val bgColor = ComposeColor.Transparent
     // 不在文字上再叠 alpha：卡片本身就是半透明玻璃，再乘一层等于「透明叠透明」，
@@ -1714,25 +1704,25 @@ fun HmSwitch(
     // 轨道：开启 = Glass accent。关闭态用主题的中性填充 —— glass 调色板里的填充全是
     // 白色系（浅色 56–78% 白），在白卡上做「关闭轨道」会直接看不见；colors.inputBg
     // 在浅色是浅灰、深色是 6% 白，正好就是这里要的中性玻璃。禁用再压一档。
-    val trackColor by animateColorAsState(
-        targetValue = when {
+    val trackColor = motionColor(
+        when {
             !enabled -> colors.inputBg.copy(alpha = 0.6f)
             checked -> glass.accent
             else -> colors.inputBg
         },
-        animationSpec = tween(220, easing = HarmonyEasing),
-        label = "swTrack"
+        GlassMotion.Color
     )
-    val trackBorder by animateColorAsState(
-        targetValue = if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
-        animationSpec = tween(220, easing = HarmonyEasing),
-        label = "swBorder"
+    val trackBorder = motionColor(
+        if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
+        GlassMotion.Color
     )
-    val thumbPos by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = tween(240, easing = HarmonyEasing),
+    val target = if (checked) 23.dp else 3.dp
+    val thumbPos = if (LocalOrbitMotion.current == OrbitMotionMode.Full) animateDpAsState(
+        targetValue = target,
+        animationSpec = tween(GlassMotion.Switch, easing = HarmonyEasing),
         label = "swThumb"
-    )
+    ) else null
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val thumbColor = when {
         !enabled -> ComposeColor.White.copy(alpha = 0.55f)
         checked -> glass.onAccent
@@ -1750,7 +1740,9 @@ fun HmSwitch(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = thumbPos)
+                .graphicsLayer {
+                    translationX = (thumbPos?.value ?: target).toPx() * if (rtl) -1f else 1f
+                }
                 .size(24.dp)
                 .clip(GlassShapes.capsule)
                 .background(thumbColor)
@@ -1774,7 +1766,7 @@ fun HmToggle(
             .fillMaxWidth()
             // 玻璃行材质：glassSurface = 薄玻璃填充 + 顶部高光 + 0.5dp 描边，无背景模糊、
             // 无阴影（一屏几十行，行行投影会变成一摞浮块）。文字层级/字号/颜色不变。
-            .glassPress(enabled = enabled) { onCheckedChange(!checked) }
+            .glassPress(enabled, GlassMotion.RowScale) { onCheckedChange(!checked) }
             .clip(rowShape)
             .glassSurface(radius = GlassRadius.sm, shape = rowShape, intensity = 0.45f)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1842,40 +1834,50 @@ fun <T> HmSegmented(
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 6.dp)
         )
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(rowShape)
                 .glassSurface(radius = GlassRadius.sm, shape = rowShape, intensity = 0.4f)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(3.dp)
         ) {
             val glass = glassColors()
-            options.forEach { (value, text) ->
-                val isSelected = value == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(chipShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier.background(glass.accent.copy(alpha = 0.16f))
-                            } else Modifier
+            val index = options.indexOfFirst { it.first == selected }
+            if (index >= 0) {
+                val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+                val position = if (LocalOrbitMotion.current == OrbitMotionMode.Full)
+                    animateFloatAsState(index.toFloat(), GlassMotion.segmentSpring, label = "segment")
+                else null
+                Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                        translationX = direction * (position?.value ?: index.toFloat()) *
+                            (size.width + 3.dp.roundToPx())
+                    }.background(glass.accent.copy(alpha = 0.16f), chipShape))
+                    repeat(options.size - 1) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEach { (value, text) ->
+                    val isSelected = value == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(chipShape)
+                            .glassPress(enabled = enabled) { onSelect(value) }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = text,
+                            color = motionColor(when {
+                                !enabled -> colors.textTertiary
+                                isSelected -> glass.accent
+                                else -> colors.textSecondary
+                            }),
+                            fontSize = 12.sp,
+                            maxLines = 1
                         )
-                        .glassPress(enabled = enabled) { onSelect(value) }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = text,
-                        color = when {
-                            !enabled -> colors.textTertiary
-                            isSelected -> glass.accent
-                            else -> colors.textSecondary
-                        },
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
+                    }
                 }
             }
         }
@@ -1906,7 +1908,7 @@ internal fun HmTextButton(
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.4f)
-            .glassPress(enabled = enabled, onClick = onClick)
+            .glassPress(enabled, if (danger) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
             .padding(horizontal = if (fillWidth) 0.dp else 12.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1972,7 +1974,7 @@ private fun PortalStatusBlock(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { onReload() }
+                    .glassPress(pressScale = GlassMotion.IconScale) { onReload() }
             )
         }
         for (c in list) {
@@ -2068,7 +2070,7 @@ internal fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
                 modifier = Modifier
                     .size(18.dp)
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { reloadKey++ }
+                    .glassPress(pressScale = GlassMotion.IconScale) { reloadKey++ }
             )
         }
         for (r in rules) {

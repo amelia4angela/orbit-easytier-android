@@ -4,25 +4,9 @@ package com.easytier.ui
 // 文件里实际只剩 NodeEditDialog + 两个遗留 Modifier。
 // HarmonyEasing 已提取到 Easing.kt（被 5 个文件引用，不该寄生在页面文件里）。
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import com.easytier.ui.glass.components.glassPress
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -36,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
@@ -66,7 +49,6 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.currentColors
-import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -90,40 +72,12 @@ fun Modifier.flGlassCard(
  * (no pointerInput needed).
  */
 @Composable
-fun Modifier.elasticPress(onClick: () -> Unit): Modifier {
-    var pressed by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collect { int ->
-            when (int) {
-                is PressInteraction.Press -> pressed = true
-                is PressInteraction.Release -> pressed = false
-                is PressInteraction.Cancel -> pressed = false
-            }
-        }
-    }
-    // 按下缩小，松开回弹一下
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "pressScale"
-    )
-    return this
-        .scale(scale)
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick
-        )
-}
+fun Modifier.elasticPress(onClick: () -> Unit): Modifier = glassPress(onClick = onClick)
 
 /**
  * Node editor dialog (add / edit a single peer node).
  *
- * 外观与动效走统一组件 [HmDialog]（20dp 圆角玻璃卡 + fadeIn/scaleIn 0.96 240ms）。
+ * 外观与动效走统一组件 [HmDialog]（20dp 圆角玻璃卡 + fadeIn/scaleIn 0.96 220ms）。
  */
 @Composable
 fun NodeEditDialog(
@@ -167,7 +121,7 @@ fun NodeEditDialog(
                             if (selected) colors.accent else colors.inputBorder,
                             GlassShapes.capsule
                         )
-                        .clickable { protocol = proto }
+                        .elasticPress { protocol = proto }
                         // 无障碍最小触控高度
                         .heightIn(min = 44.dp)
                         .padding(vertical = 8.dp),

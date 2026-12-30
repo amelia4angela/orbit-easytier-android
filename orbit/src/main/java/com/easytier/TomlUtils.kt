@@ -368,13 +368,9 @@ object TomlUtils {
     /**
      * 1:1 布尔开关：ConfigState 字段 ↔ EasyTier `[flags]` 键。
      *
-     * 键名取自 easytier `easytier/src/proto/common.proto`
-     * (message FlagsInConfig)，序列化形态见同版本 `easytier/src/common/config.rs`
-     * 里的 `Config { flags: Option<serde_json::Map<..>> }` + `gen_flags()`：
-     * 开关只能写在 `[flags]` 段，写在顶层会被 serde 静默忽略。
-     *
-     * 只输出开启的项（与官方 `dump()` 一致：等于默认值的项不写），
-     * 除了 multi_thread —— 它的核心默认是 true，写 true 只是显式化。
+     * EasyTier 2.7.2 从 easytier-proto/proto/common.proto 的 Flags 生成 FlagsPatch。
+     * easytier-core/src/config/toml.rs 的 Config.flags 只读取 [flags] 段。
+     * 默认开启的选项需要在关闭时显式写 false，见 buildFlags。
      */
     private class BoolFlag(
         val key: String,
@@ -399,7 +395,7 @@ object TomlUtils {
         BoolFlag("relay_all_peer_rpc", "relayAllRpc", read = { it.relayAllRpc }, write = { c, b -> c.copy(relayAllRpc = b) }),
         BoolFlag("enable_exit_node", "exitNode", read = { it.exitNode }, write = { c, b -> c.copy(exitNode = b) }),
         BoolFlag("latency_first", "latencyFirst", read = { it.latencyFirst }, write = { c, b -> c.copy(latencyFirst = b) }),
-        // 核心默认 multi_thread = true，打开时显式写一次（关闭则保持核心默认）
+        // 核心默认 multi_thread = true，关闭时由 buildFlags 显式写 false
         BoolFlag("multi_thread", "multiThread", read = { it.multiThread }, write = { c, b -> c.copy(multiThread = b) }),
         // UDP 前向纠错：一端开启即双向生效，丢包链路上明显降低有效丢包
         BoolFlag("enable_udp_fec", "enableUdpFec", read = { it.enableUdpFec }, write = { c, b -> c.copy(enableUdpFec = b) }),
@@ -510,11 +506,8 @@ object TomlUtils {
      * ```
      *
      * ## 为什么写整数
-     * TOML 里写整数和写字符串（`"Zstd"`）核心**都能解析**（实测 2.7.1 均通过，
-     * dump 时核心自己统一输出成 `data_compress_algo = "Zstd"` 的字符串形式）。
-     * 但 RPC / Web 那条 **JSON** 路径上 `data_compress_algo` 必须是整数 ——
-     * 写 `"zstd"` 会让 `serde_json::from_value(..).unwrap()` panic。
-     * 所以这里统一走整数，两条路径都安全。
+     * EasyTier 2.7.2 的 FlagsPatch 使用 protobuf 枚举。保持旧配置的整数编码，
+     * 导入时也接受核心 dump 输出的枚举名（如 "Zstd"）。
      *
      * ## 两种算法
      * - **Zstd**：压缩率高，CPU 开销略大。链路带宽紧张（移动网络 / 跨省）优先。
@@ -558,7 +551,7 @@ object TomlUtils {
     }
 
     /**
-     * `[flags]` 段内容（官方 FlagsInConfig）。返回 键 → 已格式化的 TOML 右值。
+     * `[flags]` 段内容（官方 FlagsPatch）。返回 键 → 已格式化的 TOML 右值。
      *
      * 顺序敏感的三个特殊项：
      *  - `enable_ipv6` / `enable_encryption` 是正向开关，UI 存的是「禁用」，需要取反；
@@ -606,7 +599,7 @@ object TomlUtils {
     /**
      * Build TOML string from [ConfigState] for the EasyTier daemon.
      *
-     * 结构对齐 EasyTier `Config`（easytier/src/common/config.rs）：
+     * 结构对齐 EasyTier `Config`（easytier-core/src/config/toml.rs）：
      * 顶层标量必须在任何表头之前，否则 TOML 会把它们并入上一个表；
      * 所有 flag 类开关进 `[flags]`。
      */
@@ -632,9 +625,17 @@ object TomlUtils {
         else -> ""
     }
 
+    private val dnsEnabledComment = Regex("dns_enabled=(\\w+)")
+    private val dnsServerComment = Regex("dns_server=(\\S+)")
+
     fun buildToml(s: ConfigState): String {
         val sb = StringBuilder()
 
+        // Android VPN 的 DNS 单独传给 VpnService，与核心的 [dns] 和 accept_dns 独立。
+        val dns = s.dnsServer.trim()
+        if (s.dnsEnabled && isIpLiteral(dns)) {
+            sb.append("# orbit-app: dns_enabled=true dns_server=$dns\n")
+        }
         // ── 顶层标量 ──
         sb.append("instance_name = \"${escapeToml(s.instanceName.ifEmpty { "default" })}\"\n")
         if (s.hostname.isNotBlank()) sb.append("hostname = \"${escapeToml(s.hostname.trim())}\"\n")
@@ -642,12 +643,13 @@ object TomlUtils {
         // 但分享配置 / 手改文件 / 第三方工具写入都可能把 "10.0.0.2/24" 留在 ip 里。
         // 不剥就会拼成 "10.0.0.2/24/24"，核心解析直接失败（表现为「启动不了」）。
         val ipOnly = s.ipAddress.substringBefore('/').trim()
-        if (ipOnly.isNotBlank()) {
+        // 2.7.2 的 instance/config.rs 在 DHCP 开启时忽略静态地址。
+        if (!s.dhcp && ipOnly.isNotBlank()) {
             val prefix = s.ipPrefix.ifBlank { "24" }
             sb.append("ipv4 = \"${escapeToml(ipOnly)}/$prefix\"\n")
         }
         if (s.dhcp) sb.append("dhcp = true\n")
-        // 顶层 key，和 ipv4/dhcp 同级（toml.rs:424 Config.ipv6_public_addr_auto）
+        // 顶层 key，和 ipv4/dhcp 同级（toml.rs Config.ipv6_public_addr_auto）
         if (s.ipv6PublicAddrAuto) sb.append("ipv6_public_addr_auto = true\n")
         socks5ProxyUrl(s.socks5)?.let { sb.append("socks5_proxy = \"${escapeToml(it)}\"\n") }
 
@@ -872,15 +874,9 @@ object TomlUtils {
         for (line in text.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
-            // App-layer settings carried as "# orbit-app: ..." — restore before the
-            // generic comment skip so DNS push survives export → import.
             if (trimmed.startsWith("# orbit-app:")) {
-                Regex("dns_enabled=(\\w+)").find(trimmed)?.let {
-                    j.put("dnsEnabled", it.groupValues[1] == "true")
-                }
-                Regex("dns_server=(\\S+)").find(trimmed)?.let {
-                    j.put("dnsServer", it.groupValues[1].trim('"'))
-                }
+                dnsEnabledComment.find(trimmed)?.let { j.put("dnsEnabled", it.groupValues[1] == "true") }
+                dnsServerComment.find(trimmed)?.let { j.put("dnsServer", it.groupValues[1].trim('"')) }
                 continue
             }
             // ACL 段：从 [acl 开头收集到下一个非 acl 的 section 之前，注释也保留
@@ -1192,6 +1188,11 @@ object TomlUtils {
         }
 
         for (rawLine in text.lines()) {
+            if (rawLine.trimStart().startsWith("# orbit-app:")) {
+                dnsEnabledComment.find(rawLine)?.let { cfg = cfg.copy(dnsEnabled = it.groupValues[1] == "true") }
+                dnsServerComment.find(rawLine)?.let { cfg = cfg.copy(dnsServer = it.groupValues[1].trim('"')) }
+                continue
+            }
             val line = stripInlineComment(rawLine).trim()
             if (line.isEmpty() || line.startsWith("//")) continue
             if (line.startsWith("[") && line.endsWith("]")) {          // [section] / [[peer]]

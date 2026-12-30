@@ -4,7 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -133,20 +132,11 @@ private const val DETENT_MIN_SCALE = 0.45f
 /** 满形变对应的水平速度（px/s）。约 900px/s ≈ 中速一划。 */
 private const val JELLY_FULL_SPEED_PX_PER_SEC = 900f
 
-/** 满速时 scaleX = 1.12（上限），scaleY = 1 - 0.06 = 0.94（下限）。 */
-private const val JELLY_SCALE_X = 0.12f
-private const val JELLY_SCALE_Y = 0.06f
+private const val JELLY_SCALE_X = 0.075f
+private const val JELLY_SCALE_Y = 0.035f
 
 /** 每帧朝目标形变追赶的比例（0.45 ≈ 2~3 帧跟上，手指停住后同样速度回收）。 */
 private const val JELLY_CHASE = 0.45f
-
-/** 位置吸附弹簧：轻微过冲但不抖。 */
-private const val PILL_DAMPING = 0.68f
-private const val PILL_STIFFNESS = 380f
-
-/** 形状（果冻）回收弹簧：比位置更弹一点，过冲即「Q 弹」。 */
-private const val JELLY_DAMPING = 0.62f
-private const val JELLY_STIFFNESS = 360f
 
 /** 帧间隔夹取范围，避免掉帧瞬间算出爆炸速度。 */
 private const val MIN_FRAME_SEC = 0.008f
@@ -216,12 +206,8 @@ fun LiquidGlassNavigationBar(
     val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grabTolerancePx = with(density) { GRAB_TOLERANCE.toPx() }
     val detentRadiusPx = with(density) { DETENT_RADIUS.toPx() }
-    val pillSpring = remember {
-        spring<Float>(dampingRatio = PILL_DAMPING, stiffness = PILL_STIFFNESS)
-    }
-    val jellySpring = remember {
-        spring<Float>(dampingRatio = JELLY_DAMPING, stiffness = JELLY_STIFFNESS)
-    }
+    val pillSpring = GlassMotion.pillSpring
+    val jellySpring = GlassMotion.jellySpring
 
     Box(
         modifier = modifier
@@ -290,18 +276,28 @@ fun LiquidGlassNavigationBar(
                 // 位置动画的唯一出口：点击（safeIndex 变）/ 松手（dragging 变）/ 换布局都会
                 // 重启本 effect，restart 同时取消上一次动画 —— 天然保证同一时刻只有一个动画。
                 // dragging=true 时直接返回：拖动跟手，不许动画抢位置。
-                LaunchedEffect(safeIndex, itemWidthPx, dragging) {
+                val motion = LocalOrbitMotion.current
+                LaunchedEffect(safeIndex, itemWidthPx, dragging, motion) {
                     if (dragging) return@LaunchedEffect
+                    if (motion == OrbitMotionMode.Off) {
+                        pillLeft = itemWidthPx * safeIndex
+                        return@LaunchedEffect
+                    }
                     animate(
                         initialValue = pillLeft,
                         targetValue = itemWidthPx * safeIndex,
-                        animationSpec = pillSpring
+                        animationSpec = if (motion == OrbitMotionMode.Full) pillSpring else tween(100, easing = HarmonyEasing)
                     ) { value, _ -> pillLeft = value }
                 }
 
                 // 果冻形变：拖动中逐帧把「这一帧的位移」换算成速度 → 目标形变；手指停住时
                 // frameDrag 归零，目标自动回 0。松手后用 spring 回收（轻微过冲＝Q 弹）。
-                LaunchedEffect(dragging) {
+                LaunchedEffect(dragging, motion) {
+                    if (motion != OrbitMotionMode.Full) {
+                        jelly = 0f
+                        frameDrag[0] = 0f
+                        return@LaunchedEffect
+                    }
                     if (!dragging) {
                         if (jelly != 0f) {
                             animate(jelly, 0f, animationSpec = jellySpring) { value, _ ->
@@ -400,7 +396,6 @@ fun LiquidGlassNavigationBar(
                             .width(pillWidth)
                             .fillMaxHeight()
                             .graphicsLayer {
-                                // 真实 scale 形变：scaleX ∈ [0.88, 1.12]，scaleY ∈ [0.94, 1.0]。
                                 // 形变不吃 Path / 不改胶囊宽度，绘制缓存（brush）完全不用重建。
                                 scaleX = 1f + JELLY_SCALE_X * jelly
                                 scaleY = 1f - JELLY_SCALE_Y * abs(jelly)
@@ -452,12 +447,12 @@ private fun RowScope.NavTabItem(
     // 颜色渐变 + 图标轻微放大 + 文字淡入淡出，三条动画互相独立。
     val tint by animateColorAsState(
         targetValue = if (active) accent else inactive,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "liquidNavTint"
     )
     val iconScale by animateFloatAsState(
         targetValue = if (active) LiquidGlassNavDimens.selectedIconScale else 1f,
-        animationSpec = GlassMotion.settleSpring(),
+        animationSpec = motionSpec(GlassMotion.settleSpring()),
         label = "liquidNavIconScale"
     )
     // 未选中文字**不再压透明度**。
@@ -492,7 +487,7 @@ private fun RowScope.NavTabItem(
             ) {
                 Crossfade(
                     targetState = active,
-                    animationSpec = tween(160, easing = HarmonyEasing),
+                    animationSpec = motionSpec(tween(GlassMotion.Icon, easing = HarmonyEasing)),
                     label = "liquidNavGlyph"
                 ) { selected ->
                     Icon(

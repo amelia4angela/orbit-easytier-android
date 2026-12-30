@@ -1,14 +1,13 @@
 package com.easytier.ui.glass.components
 
-import androidx.compose.animation.AnimatedVisibility
+import com.easytier.ui.OrbitOverlay
+import com.easytier.ui.OverlayKind
+import com.easytier.ui.rememberOverlay
+import com.easytier.ui.mounted
+import com.easytier.ui.overlayScrim
+import com.easytier.ui.LocalOrbitMotion
+import com.easytier.ui.OrbitMotionMode
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -32,11 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -56,8 +52,6 @@ import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
-import com.easytier.ui.theme.motionMs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -87,16 +81,9 @@ fun GlassBottomSheet(
 ) {
     val colors = glassColors()
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            mounted = true
-        } else if (mounted) {
-            delay(260)
-            mounted = false
-        }
-    }
-    if (!mounted) return
+    val sheetState = rememberOverlay(visible)
+    if (!sheetState.mounted) return
+    val mode = LocalOrbitMotion.current
 
     // Dialog 是独立窗口，采样不到 Activity 的背景，所以「玻璃模式的轻模糊」在这里只能降级成
     // 更柔和的渐变暗化 scrim（顶部更淡、底部压暗），Universal 则是原来的平铺暗化 —— 两者都是
@@ -116,35 +103,31 @@ fun GlassBottomSheet(
     // 位移只作用在面板本身（AnimatedVisibility 负责进场/退场），拖动区固定在顶部手柄条上，
     // 因此不会和内部列表的滚动抢手势。
     val dragY = remember { Animatable(0f) }
+    LaunchedEffect(mode, visible) {
+        if (visible) dragY.snapTo(0f)
+    }
+    suspend fun settle() {
+        if (mode == OrbitMotionMode.Full) dragY.animateTo(0f, GlassMotion.sheetSpring())
+        else dragY.snapTo(0f)
+    }
     val scope = rememberCoroutineScope()
     val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scrimBrush)
+                .overlayScrim(visible, scrimBrush)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) { onDismiss() }
+                ) { if (visible) onDismiss() }
         ) {
-            AnimatedVisibility(
-                visible = visible,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(
-                    initialOffsetY = { it },
-                    animationSpec = GlassMotion.appear()
-                ) + fadeIn(tween(160)),
-                exit = slideOutVertically(
-                    targetOffsetY = { it },
-                    animationSpec = tween(motionMs(220), easing = com.easytier.ui.HarmonyEasing)
-                ) + fadeOut(tween(motionMs(160)))
-            ) {
+            OrbitOverlay(sheetState, OverlayKind.Sheet, Modifier.align(Alignment.BottomCenter)) {
                 GlassSurface(
                     modifier = modifier
                         .fillMaxWidth()
@@ -188,28 +171,19 @@ fun GlassBottomSheet(
                                     else Modifier.padding(vertical = GlassSpace.xs)
                                 )
                                 .fillMaxWidth()
-                                .pointerInput(dragToDismiss, visible) {
-                                    if (!dragToDismiss) return@pointerInput
+                                .pointerInput(dragToDismiss, visible, mode) {
+                                    if (!dragToDismiss || !visible) return@pointerInput
                                     detectVerticalDragGestures(
                                         onDragEnd = {
                                             if (dragY.value > dismissThresholdPx) {
-                                                // 先归零再关，退场动画才会从原位滑走。
-                                                scope.launch { dragY.snapTo(0f) }
+                                                // Keep the finger offset through exit. Reset only on reopen.
                                                 onDismiss()
                                             } else {
-                                                scope.launch {
-                                                    dragY.animateTo(
-                                                        0f,
-                                                        spring(
-                                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    )
-                                                }
+                                                scope.launch { settle() }
                                             }
                                         },
                                         onDragCancel = {
-                                            scope.launch { dragY.animateTo(0f) }
+                                            scope.launch { settle() }
                                         },
                                         onVerticalDrag = { _, delta ->
                                             scope.launch {

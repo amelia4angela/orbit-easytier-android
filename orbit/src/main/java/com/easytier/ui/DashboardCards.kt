@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +30,8 @@ import com.easytier.ui.logs.titleZh
 import com.easytier.ui.logs.titleEn
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassTier
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.GlassRadius
@@ -79,7 +79,7 @@ internal fun QuickDiagnosticsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { expanded = !expanded }
+                    .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                     .heightIn(min = 32.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -108,25 +108,20 @@ internal fun QuickDiagnosticsCard(
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
-                        imageVector = if (expanded) {
-                            Icons.Outlined.ExpandLess
-                        } else {
-                            Icons.Outlined.ExpandMore
-                        },
+                        imageVector = Icons.Outlined.ExpandMore,
                         contentDescription = if (expanded) {
                             T("收起", "Collapse", langZh)
                         } else {
                             T("展开", "Expand", langZh)
                         },
                         tint = colors.textTertiary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp).expansionArrow(expanded)
                     )
                 }
             }
 
             // 诊断明细：折叠时整段不渲染（只留标题行的高度）
-            if (expanded) {
-
+            OrbitExpandableContent(expanded, spacing = 10.dp) {
             // 连接状态
             DiagRow(
                 label = T("连接状态", "Connection", langZh),
@@ -216,7 +211,7 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { expanded = !expanded }
+                    .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                     .heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -236,37 +231,39 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
                 )
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    imageVector = Icons.Outlined.ExpandMore,
                     contentDescription = if (expanded) {
                         T("收起", "Collapse", langZh)
                     } else {
                         T("展开", "Expand", langZh)
                     },
                     tint = colors.textTertiary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp).expansionArrow(expanded)
                 )
             }
-            if (expanded) recent.forEach { e ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        e.time.ifBlank { "--:--:--" },
-                        color = colors.textTertiary,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        // 去掉 NetworkDiagnostics 的 [CATEGORY] 前缀，展示更干净；
-                        // 前缀本身已在诊断卡里体现，不算丢失信息
-                        e.message.replace(Regex("""^\[[A-Z_]+\]\s*"""), "")
-                            .substringBefore('\n'),
-                        color = if (e.level == LogLevel.ERROR) colors.statusBad else colors.statusWarn,
-                        fontSize = 11.sp,
-                        maxLines = 2
-                    )
+            OrbitExpandableContent(expanded, spacing = 8.dp) {
+                recent.forEach { e ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            e.time.ifBlank { "--:--:--" },
+                            color = colors.textTertiary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            // 去掉 NetworkDiagnostics 的 [CATEGORY] 前缀，展示更干净；
+                            // 前缀本身已在诊断卡里体现，不算丢失信息
+                            e.message.replace(Regex("""^\[[A-Z_]+\]\s*"""), "")
+                                .substringBefore('\n'),
+                            color = if (e.level == LogLevel.ERROR) colors.statusBad else colors.statusWarn,
+                            fontSize = 11.sp,
+                            maxLines = 2
+                        )
+                    }
                 }
             }
         }

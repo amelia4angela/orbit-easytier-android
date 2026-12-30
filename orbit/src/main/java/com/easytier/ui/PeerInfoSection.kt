@@ -1,12 +1,8 @@
 package com.easytier.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 
 data class PeerInfoItem(
@@ -88,7 +83,7 @@ fun PeerInfoSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(glassShape(GlassRadius.sm))
-                        .clickable { onToggle() }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onToggle() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .heightIn(min = 32.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -110,34 +105,32 @@ fun PeerInfoSection(
                         )
                         Spacer(Modifier.width(4.dp))
                         Icon(
-                            imageVector = if (expanded) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = if (expanded) {
                                 T("收起", "Collapse", langZh)
                             } else {
                                 T("展开", "Expand", langZh)
                             },
                             tint = colors.textTertiary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).expansionArrow(expanded)
                         )
                     }
                 }
 
-                if (expanded) allNodes.forEachIndexed { index, item ->
-                    key(item.ip) {
-                        PeerRow(item = item, colors = colors, langZh = langZh)
-                    }
-                    if (index < allNodes.size - 1) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(GlassSize.hairline)
-                                .background(glass.border)
-                        )
+                OrbitExpandableContent(expanded, fadeOnly = true) {
+                    allNodes.forEachIndexed { index, item ->
+                        key(item.ip) {
+                            PeerRow(item = item, colors = colors, langZh = langZh)
+                        }
+                        if (index < allNodes.size - 1) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(GlassSize.hairline)
+                                    .background(glass.border)
+                            )
+                        }
                     }
                 }
             } else {
@@ -179,7 +172,7 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(glassShape(GlassRadius.sm))
-            .clickable { detailOpen = !detailOpen }
+            .glassPress(pressScale = GlassMotion.RowScale) { detailOpen = !detailOpen }
     ) {
         Row(
             modifier = Modifier
@@ -313,11 +306,7 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
             }
         }
 
-        AnimatedVisibility(
-            visible = detailOpen,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
+        OrbitExpandableContent(detailOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -1,15 +1,8 @@
 package com.easytier.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,11 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,10 +36,7 @@ import com.easytier.ui.glass.effects.glassSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.currentColors
-import com.easytier.ui.theme.motionMs
-import kotlinx.coroutines.delay
 import com.easytier.ui.glass.GlassTier
-import androidx.compose.animation.core.MutableTransitionState
 
 /**
  * Orbit 的统一弹窗外壳。
@@ -60,8 +46,7 @@ import androidx.compose.animation.core.MutableTransitionState
  * 20dp 圆角（GlassRadius.lg）+ 16sp SemiBold 标题 + 内容区。
  * 背景：Dialog 是独立窗口，既采样不到 GlassSky（没法做真实背景模糊），也自带一层平台
  * 暗化（窗口 dim），所以这里不再叠第二层 scrim，避免重复压暗。
- * 动效：与 [NodeEditDialog] 一致 —— fadeIn + scaleIn(0.96) 240ms 线性进出，
- * 退出时 200ms；内部 `mounted` 标记让 Dialog 留到退出动画播完。
+ * 与 GlassDialog 共用进出动画，退出完成后卸载窗口。
  *
  * 逻辑（谁该显示、按钮做什么、文案）仍由各调用方负责，这里只统一外观与动效。
  */
@@ -72,6 +57,7 @@ fun HmDialog(
     title: String? = null,
     maxWidth: Dp = 320.dp,
     horizontalPadding: Dp = 22.dp,
+    confirmation: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = currentColors()
@@ -80,24 +66,14 @@ fun HmDialog(
     val panelShape = remember { glassShape(GlassRadius.lg) }
     val glassTint = if (glass.isDark) 1.15f else 1.0f
 
-    // 窗口存在与否由退出动画的真实进度决定（原来 delay(240) 硬等，而退出动画是
-    // tween(motionMs(200))：玻璃模式 200ms 多等 40ms，UNIVERSAL 模式缩到 120ms
-    // —— 多等 120ms，那段时间窗口静止挂着、吞掉点击，就是「关弹窗顿一下」的来源）。
-    val transitionState = remember { MutableTransitionState(false) }
-    transitionState.targetState = visible
-    if (!transitionState.currentState && !transitionState.targetState) return
+    val transitionState = rememberOverlay(visible)
+    if (!transitionState.mounted) return
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        AnimatedVisibility(
-            visibleState = transitionState,
-            enter = fadeIn(tween(motionMs(240), easing = LinearEasing)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(motionMs(240), easing = LinearEasing)),
-            exit = fadeOut(tween(motionMs(200), easing = LinearEasing)) +
-                    scaleOut(targetScale = 0.98f, animationSpec = tween(motionMs(200), easing = LinearEasing))
-        ) {
+        OrbitOverlay(transitionState, if (confirmation) OverlayKind.Confirm else OverlayKind.Dialog) {
             Column(
                 modifier = Modifier
                     .widthIn(max = maxWidth)
@@ -158,9 +134,9 @@ fun HmDialogPrimaryButton(
     }
     Box(
         modifier = modifier
+            .glassPress(enabled, if (danger) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
             .clip(shape)
             .background(container)
-            .clickable(enabled = enabled) { onClick() }
             // 无障碍最小触控高度（GlassSize.buttonHeight = 46dp ≥ 44dp）
             .heightIn(min = GlassSize.buttonHeight)
             .padding(vertical = 11.dp),
@@ -190,7 +166,7 @@ fun HmDialogSecondaryButton(
             // 再叠玻璃薄雾/顶部高光/描边（不模糊，弹窗里没有可采样的背景）。
             .background(colors.inputBg, shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 1.15f, paintFill = false)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.ButtonScale) { onClick() }
             .heightIn(min = GlassSize.buttonHeight)
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center
@@ -212,7 +188,7 @@ fun HmDialogTextButton(
     Box(
         modifier = modifier
             .clip(shape)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.ButtonScale) { onClick() }
             .heightIn(min = 44.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center

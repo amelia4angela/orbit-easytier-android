@@ -1,16 +1,12 @@
 package com.easytier.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +50,6 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.currentColors
-import com.easytier.ui.theme.motionMs
-import kotlinx.coroutines.delay
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.foundation.layout.ColumnScope
 
@@ -79,7 +72,7 @@ data class HmDropdownOption(
  *
  * 点击在**行右侧**弹出锚定的小弹层（[Popup]，不遮全屏）：右边缘与行右端对齐，
  * 宽度按内容自适应（160–220dp，不再与整行同宽）；16dp 圆角 + [flGlassCard] 玻璃底
- * + 细边框，单选高亮，点选即生效并收起，点外部关闭。入场 220ms：从上往下 8dp +
+ * + 细边框，单选高亮，点选即生效并收起，点外部关闭。入场 180ms：从上往下 6dp +
  * fade，全部走 [HarmonyEasing]；下方空间不够时向上翻，水平方向夹在窗口内。
  *
  * [card] = true 按设置列表的卡片样式渲染（surface 底 + 12dp 圆角 + 16dp 内边距），
@@ -87,7 +80,7 @@ data class HmDropdownOption(
  */
 /**
  * 锚定在调用方下方的动作菜单 —— 与 [HmDropdownField] 的下拉弹层同一套手法：
- * Popup + 行下方 6dp、乳白玻璃 POPUP 材质、24dp 阴影、220/160ms 进出场，
+ * Popup + 行下方 6dp、乳白玻璃 POPUP 材质、24dp 阴影、180/120ms 进出场，
  * 无遮罩、点外面或返回键关闭。
  *
  * 用途：替代居中的 GlassDialog —— 配置页「更多」这类「就在按钮下方展开」的小动作集，
@@ -105,35 +98,19 @@ fun HmAnchoredMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = glassColors()
-    // Popup 卸载要等退场动画播完，否则关闭瞬间直接消失
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            mounted = true
-        } else if (mounted) {
-            delay(200)
-            mounted = false
-        }
-    }
+    val menuState = rememberOverlay(expanded)
 
     val density = LocalDensity.current
     val gapPx = with(density) { 6.dp.roundToPx() }
-    val slidePx = with(density) { 8.dp.roundToPx() }
     val positionProvider = remember(gapPx) { HmDropdownPositionProvider(gapPx) }
 
-    if (mounted) {
+    if (menuState.mounted) {
         Popup(
             popupPositionProvider = positionProvider,
-            onDismissRequest = onDismiss,
-            properties = PopupProperties(focusable = true)
+            onDismissRequest = { if (expanded) onDismiss() },
+            properties = PopupProperties(focusable = expanded)
         ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(motionMs(220), easing = HarmonyEasing)) +
-                    slideInVertically(tween(motionMs(220), easing = HarmonyEasing)) { -slidePx },
-                exit = fadeOut(tween(motionMs(160), easing = HarmonyEasing)) +
-                    slideOutVertically(tween(motionMs(160), easing = HarmonyEasing)) { -slidePx }
-            ) {
+            OrbitOverlay(menuState, OverlayKind.Menu) {
                 Column(
                     modifier = modifier
                         .widthIn(min = widthMinDp.dp, max = widthMaxDp.dp)
@@ -169,27 +146,17 @@ fun HmDropdownField(
     var expanded by remember { mutableStateOf(false) }
     val glass = glassColors()
     val fieldShape = remember { glassShape(GlassRadius.sm) }
-    // Popup stays mounted until the exit animation finishes.
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            mounted = true
-        } else if (mounted) {
-            delay(200)
-            mounted = false
-        }
-    }
+    val menuState = rememberOverlay(expanded)
 
     val density = LocalDensity.current
     val gapPx = with(density) { 6.dp.roundToPx() }
-    val slidePx = with(density) { 8.dp.roundToPx() }
 
     val currentLabel = options.getOrNull(selectedIndex)?.label
         ?: fallbackValue.ifEmpty { options.firstOrNull()?.label.orEmpty() }
 
     val triangleAngle by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(220, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(180, easing = HarmonyEasing)),
         label = "dropdownTriangle"
     )
 
@@ -225,7 +192,7 @@ fun HmDropdownField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = enabled) { expanded = !expanded }
+                    .glassPress(enabled, GlassMotion.RowScale) { expanded = !expanded }
                     .padding(
                         horizontal = if (card) 16.dp else 12.dp,
                         vertical = if (card) 16.dp else 10.dp
@@ -288,19 +255,13 @@ fun HmDropdownField(
                 )
             }
 
-            if (mounted) {
+            if (menuState.mounted) {
                 Popup(
                     popupPositionProvider = positionProvider,
                     onDismissRequest = { expanded = false },
-                    properties = PopupProperties(focusable = true)
+                    properties = PopupProperties(focusable = expanded)
                 ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = expanded,
-                        enter = fadeIn(tween(motionMs(220), easing = HarmonyEasing)) +
-                        slideInVertically(tween(motionMs(220), easing = HarmonyEasing)) { -slidePx },
-                        exit = fadeOut(tween(motionMs(160), easing = HarmonyEasing)) +
-                        slideOutVertically(tween(motionMs(160), easing = HarmonyEasing)) { -slidePx }
-                    ) {
+                    OrbitOverlay(menuState, OverlayKind.Menu) {
                         Column(
                             modifier = Modifier
                                 // 小弹层：按内容自适应，下限 160dp、上限 220dp，
@@ -327,7 +288,7 @@ fun HmDropdownField(
                                             if (selected) glass.accentSoft else Color.Transparent,
                                             optionShape
                                         )
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.RowScale) {
                                             expanded = false
                                             onSelect(index)
                                         }

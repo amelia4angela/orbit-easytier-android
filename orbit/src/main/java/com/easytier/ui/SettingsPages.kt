@@ -1,5 +1,9 @@
 package com.easytier.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -14,7 +18,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -107,7 +110,7 @@ fun HmBackGlyph(
         modifier = modifier
             .size(44.dp)
             .clip(glassShape(GlassRadius.sm))
-            .clickable { onBack() },
+            .glassPress(pressScale = GlassMotion.IconScale) { onBack() },
         contentAlignment = Alignment.Center
     ) {
         Text("<", color = colors.accentLight, fontSize = 22.sp, fontWeight = FontWeight.Medium)
@@ -315,7 +318,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
-                .clickable {
+                .glassPress(pressScale = GlassMotion.RowScale) {
                     val next = !logEnabled
                     logEnabled = next
                     com.easytier.AppLogger.setEnabled(next)
@@ -359,7 +362,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
-                .clickable { onRestartCore() }
+                .glassPress(pressScale = GlassMotion.RowScale) { onRestartCore() }
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -526,7 +529,7 @@ fun ThemePage(
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .then(
                     if (glassCapable) {
-                        Modifier.clickable {
+                        Modifier.glassPress(pressScale = GlassMotion.RowScale) {
                             setMode(
                                 if (glassOn) ThemeMode.UNIVERSAL else ThemeMode.LIQUID_GLASS
                             )
@@ -657,7 +660,7 @@ fun ThemePage(
         )
 
         // 换一张：仅在线模式可见
-        if (bgMode == BgMode.ONLINE) {
+        OrbitExpandableContent(bgMode == BgMode.ONLINE) {
             BgRefreshRow(
                 langZh = langZh,
                 busy = bgBusy,
@@ -767,7 +770,7 @@ private fun BgRefreshRow(
         modifier = Modifier
             .fillMaxWidth()
             .orbitGlassCard(tier = GlassTier.SECONDARY)
-            .clickable(enabled = !busy) { onClick() }
+            .glassPress(!busy, GlassMotion.RowScale) { onClick() }
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -829,15 +832,15 @@ private fun ThemeOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(glassShape(GlassRadius.sm))
-            .background(if (selected) glass.accentSoft else Color.Transparent)
-            .clickable { onClick() }
+            .background(motionColor(if (selected) glass.accentSoft else Color.Transparent, GlassMotion.Color))
+            .glassPress(pressScale = GlassMotion.RowScale) { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
-                color = if (selected) colors.accentLight else colors.textPrimary,
+                color = motionColor(if (selected) colors.accentLight else colors.textPrimary),
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
@@ -861,14 +864,23 @@ private fun ThemeOptionRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(GlassShapes.capsule)
-                        .background(colors.accent)
-                )
-            }
+            val mode = LocalOrbitMotion.current
+            val target = if (selected) 1f else 0f
+            val progress = if (mode == OrbitMotionMode.Off) null else animateFloatAsState(
+                target, motionSpec(if (selected) GlassMotion.selectionSpring else
+                    androidx.compose.animation.core.tween(100, easing = HarmonyEasing)),
+                label = "themeSelection"
+            )
+            Box(
+                Modifier.size(9.dp).graphicsLayer {
+                    val fraction = progress?.value ?: target
+                    alpha = fraction.coerceIn(0f, 1f)
+                    if (mode == OrbitMotionMode.Full) {
+                        scaleX = 0.75f + 0.25f * fraction
+                        scaleY = scaleX
+                    }
+                }.background(colors.accent, GlassShapes.capsule)
+            )
         }
     }
 }
@@ -1136,7 +1148,7 @@ private fun PermissionRow(
                         // 行内动作芯片：胶囊 + 品牌柔色（accentSoft），点击区抬到 44dp
                         .clip(GlassShapes.capsule)
                         .background(glass.accentSoft, GlassShapes.capsule)
-                        .clickable { onAction() }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onAction() }
                         .heightIn(min = 44.dp)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center

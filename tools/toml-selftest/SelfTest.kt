@@ -1,6 +1,12 @@
 import com.easytier.TomlUtils
 import com.easytier.ui.ConfigState
 import com.easytier.ui.PeerNode
+import com.easytier.jni.myNodeInfo
+import com.easytier.jni.networkLength
+import com.easytier.jni.peerId
+import com.easytier.jni.statLong
+import com.easytier.jni.virtualIpv4
+import org.json.JSONObject
 import org.tomlj.Toml
 
 /**
@@ -13,14 +19,14 @@ fun check(cond: Boolean, msg: String) {
     if (cond) println("ok   $msg") else { failures++; println("FAIL $msg") }
 }
 
-/** 官方 2.6.4 Config 顶层字段（easytier/src/common/config.rs）。 */
+/** 官方 2.7.2 Config 顶层字段（easytier-core/src/config/toml.rs）。 */
 val OFFICIAL_TOP = setOf(
-    "netns", "hostname", "instance_name", "instance_id", "ipv4", "ipv6",
+    "netns", "hostname", "dns", "instance_name", "instance_id", "ipv4", "ipv6",
     "ipv6_public_addr_provider", "ipv6_public_addr_auto", "ipv6_public_addr_prefix",
-    "dhcp", "network_identity", "listeners", "mapped_listeners", "exit_nodes",
+    "dhcp", "dhcpv6", "network_identity", "listeners", "mapped_listeners", "exit_nodes",
     "peer", "proxy_network", "vpn_portal_config", "routes", "socks5_proxy",
     "port_forward", "secure_mode", "flags", "acl", "tcp_whitelist", "udp_whitelist",
-    "stun_servers", "stun_servers_v6", "credential_file", "source"
+    "stun_servers", "tcp_stun_servers", "stun_servers_v6", "credential_file", "managed_credentials", "source"
 )
 
 fun fullConfig() = ConfigState(
@@ -68,6 +74,21 @@ fun fullConfig() = ConfigState(
 )
 
 fun main() {
+    // collectNetworkInfos 的 pbjson 字段及标准 camelCase 别名。
+    for (sample in listOf(
+        """{"my_node_info":{"peer_id":4294967295,"virtual_ipv4":{"network_length":20}}}""",
+        """{"myNodeInfo":{"peerId":4294967295,"virtualIpv4":{"networkLength":20}}}"""
+    )) {
+        val node = JSONObject(sample).myNodeInfo()
+        check(node?.peerId() == -1 && node.virtualIpv4()?.networkLength() == 20,
+            "保留 uint32 peer_id 位模式与 IPv4 前缀 $sample")
+    }
+    val stats = JSONObject("""{"rx_bytes":"9007199254740993","txBytes":123,"latency_us":"4567"}""")
+    check(stats.statLong("rx_bytes", "rxBytes") == 9007199254740993L &&
+        stats.statLong("tx_bytes", "txBytes") == 123L, "精确读取字符串和数字流量计数")
+    check(stats.statLong("latency_us", "latencyUs") == 4567L, "latency_us 保持微秒")
+
+
     // ── 1) 全开配置 ──
     val text = TomlUtils.buildToml(fullConfig())
     println("══════ generated toml ══════")
@@ -179,6 +200,20 @@ fun main() {
     check(minimal.getArray("peer") == null, "无服务器时不生成 [[peer]]")
     check(!minimalText.contains("tcp://\""), "无空 uri")
     check(!minimalText.contains("ipv4 = \"/24\""), "无非法 ipv4 \"/24\"")
+
+    val auto = TomlUtils.buildToml(fullConfig().copy(
+        dhcp = true, dnsEnabled = true, dnsServer = "10.0.0.53", acceptDns = false
+    ))
+    val parsed = Toml.parse(auto)
+    check(!parsed.hasErrors() && parsed.getBoolean("dhcp") == true && !parsed.contains("ipv4"),
+        "DHCP 开启时忽略保留的静态 IP")
+    check(!parsed.contains("dns") && !parsed.contains("flags.accept_dns"), "Android DNS 不写入核心 DNS 配置")
+    val imported = TomlUtils.parseLenient(auto).state
+    val restored = TomlUtils.jsonToConfigState(TomlUtils.parseTomlToJson(auto))
+    check(listOf(imported, restored).all { it.dhcp && it.dnsEnabled && it.dnsServer == "10.0.0.53" },
+        "两条导入路径都能恢复 DHCP 和 Orbit DNS 注释")
+    val mixed = TomlUtils.parseLenient("ipv4 = \"10.0.0.1/24\"\ndhcp = true").state
+    check(mixed.dhcp && mixed.ipAddress == "10.0.0.1", "仍能读取同时含 ipv4 和 dhcp 的旧配置")
 
     // ── 4) 旧格式（顶层裸 flag）仍能读 ──
     val legacy = """

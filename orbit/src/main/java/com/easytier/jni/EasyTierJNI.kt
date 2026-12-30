@@ -23,14 +23,9 @@ object EasyTierJNI {
 
     @JvmStatic external fun getLastError(): String?
 
-    // ── RPC 调用（2.7.1 新增能力）────────────────────────────────────────
+    // ── RPC 调用（EasyTier 2.7.2）────────────────────────────────────────
     /**
      * 调用 EasyTier 内部 RPC，请求/响应都是 protobuf 的 JSON 形式。
-     *
-     * 能拿到 [collectNetworkInfos] 给不了的细节：每个 peer 的隧道类型
-     * （`PeerConnInfo.tunnel`）、丢包率（`loss_rate`）、连接级流量统计
-     * （`stats`），以及本机的 NAT 类型（`NodeInfo.stun_info`）和核心版本
-     * （`NodeInfo.version`）。
      *
      * @param serviceName 服务名，例如 `api.instance.PeerManageRpc`
      * @param methodName  方法名，例如 `ListPeer`（snake_case 也认）

@@ -2,17 +2,11 @@ package com.easytier.ui
 
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.GlassMotion
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +50,6 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.currentColors
-import com.easytier.ui.theme.motionMs
-import kotlinx.coroutines.delay
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.foundation.layout.ColumnScope
 
@@ -81,7 +72,7 @@ data class HmDropdownOption(
  *
  * 点击在**行右侧**弹出锚定的小弹层（[Popup]，不遮全屏）：右边缘与行右端对齐，
  * 宽度按内容自适应（160–220dp，不再与整行同宽）；16dp 圆角 + [flGlassCard] 玻璃底
- * + 细边框，单选高亮，点选即生效并收起，点外部关闭。入场 220ms：从上往下 8dp +
+ * + 细边框，单选高亮，点选即生效并收起，点外部关闭。入场 180ms：从上往下 6dp +
  * fade，全部走 [HarmonyEasing]；下方空间不够时向上翻，水平方向夹在窗口内。
  *
  * [card] = true 按设置列表的卡片样式渲染（surface 底 + 12dp 圆角 + 16dp 内边距），
@@ -89,7 +80,7 @@ data class HmDropdownOption(
  */
 /**
  * 锚定在调用方下方的动作菜单 —— 与 [HmDropdownField] 的下拉弹层同一套手法：
- * Popup + 行下方 6dp、乳白玻璃 POPUP 材质、24dp 阴影、220/160ms 进出场，
+ * Popup + 行下方 6dp、乳白玻璃 POPUP 材质、24dp 阴影、180/120ms 进出场，
  * 无遮罩、点外面或返回键关闭。
  *
  * 用途：替代居中的 GlassDialog —— 配置页「更多」这类「就在按钮下方展开」的小动作集，

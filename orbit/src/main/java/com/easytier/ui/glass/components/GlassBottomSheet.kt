@@ -8,13 +8,6 @@ import com.easytier.ui.overlayScrim
 import com.easytier.ui.LocalOrbitMotion
 import com.easytier.ui.OrbitMotionMode
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -38,11 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -62,8 +52,6 @@ import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
-import com.easytier.ui.theme.motionMs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -188,8 +176,7 @@ fun GlassBottomSheet(
                                     detectVerticalDragGestures(
                                         onDragEnd = {
                                             if (dragY.value > dismissThresholdPx) {
-                                                // 先归零再关，退场动画才会从原位滑走。
-                                                scope.launch { dragY.snapTo(0f) }
+                                                // Keep the finger offset through exit. Reset only on reopen.
                                                 onDismiss()
                                             } else {
                                                 scope.launch { settle() }

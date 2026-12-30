@@ -8,7 +8,8 @@ import android.widget.Toast
 import com.easytier.ui.setOrbitContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -394,7 +395,7 @@ class ConfigEditActivity : AppCompatActivity() {
 
         // ── Dialogs ──
         // 全部换成玻璃壳（GlassDialog）：20dp 圆角 + 乳白玻璃填充 + 顶部高光/0.5dp 描边，
-        // 弹性浮现（GlassMotion.appear spring）。规则沿用既有约定：确认类弹窗不放「取消」，
+        // 统一弹窗浮现。规则沿用既有约定：确认类弹窗不放「取消」，
         // 点空白处 / 返回键即取消；删除类用 danger 红钮。业务分支（保存、切换、删除、导入导出）
         // 与原 AlertDialog 完全一致。
 
@@ -425,7 +426,7 @@ class ConfigEditActivity : AppCompatActivity() {
                                 .fillMaxWidth()
                                 .clip(glassShape(GlassRadius.sm))
                                 .background(if (isCurrent) glass.accentSoft else Color.Transparent)
-                                .clickable {
+                                .glassPress(pressScale = GlassMotion.RowScale) {
                                     // Auto-save before switching
                                     onSaveConfig(configName, configState)
                                     configState = onLoadConfig(name)

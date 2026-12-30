@@ -71,7 +71,6 @@ import com.easytier.ui.glass.GlassTier
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.GlassRadius

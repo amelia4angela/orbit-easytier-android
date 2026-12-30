@@ -50,6 +50,7 @@ import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.components.GlassBottomSheet
 import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.AppColors
@@ -493,7 +494,7 @@ private fun IpSheetRoundButton(
     Box(
         modifier = Modifier
             .size(36.dp)
-            .glassPress(enabled = enabled, onClick = onClick)
+            .glassPress(enabled, GlassMotion.IconScale, onClick)
             .clip(CircleShape)
             .background(
                 when {

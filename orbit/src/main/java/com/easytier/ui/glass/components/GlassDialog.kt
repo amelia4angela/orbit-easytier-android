@@ -5,13 +5,6 @@ import com.easytier.ui.OverlayKind
 import com.easytier.ui.rememberOverlay
 import com.easytier.ui.mounted
 import com.easytier.ui.overlayScrim
-import com.easytier.ui.LocalOrbitMotion
-import com.easytier.ui.OrbitMotionMode
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,11 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -39,25 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.easytier.ui.HarmonyEasing
 import com.easytier.ui.glass.GlassLevel
-import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.glassColors
-import kotlinx.coroutines.delay
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.graphics.Color
 
-/**
- * Glass version of the app's `HmDialog` — new component, `HmDialog` itself is untouched.
- *
- * Differences: the scrim is a translucent wash (a Dialog window cannot sample the activity
- * behind it, so blur would only blur the scrim itself), the panel is a real glass pane with
- * backdrop-style sheen, and the appearance animation is a spring overshoot instead of a linear
- * tween. The mounted-until-exit-animation-finishes pattern is kept from `HmDialog`.
- */
+/** Glass panel with an optional scrim and the same transition lifecycle as HmDialog. */
 @Composable
 fun GlassDialog(
     visible: Boolean,

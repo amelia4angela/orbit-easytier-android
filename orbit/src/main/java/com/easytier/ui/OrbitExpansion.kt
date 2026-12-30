@@ -22,6 +22,7 @@ internal fun OrbitExpandableContent(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val mode = LocalOrbitMotion.current
+    if (!expanded && mode == OrbitMotionMode.Off) return
     val resize = mode == OrbitMotionMode.Full && !fadeOnly
     val enter = when {
         mode == OrbitMotionMode.Off -> EnterTransition.None

@@ -2,12 +2,9 @@ package com.easytier.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.*
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +52,7 @@ import com.easytier.ui.glass.LocalGlassBoost
 import com.easytier.ui.glass.components.GlassSurface
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.components.milkyGlass
 import com.easytier.ui.glass.GlassSize
 import com.easytier.ui.glass.effects.GlassSky
@@ -255,7 +253,7 @@ fun MainScreen(
     // 过渡时长：UNIVERSAL 自动压到 60%（≤200ms）。AnimatedContent 的 transitionSpec 不是
     // @Composable 作用域，所以在这里先取值、再在闭包里引用。
     val motion = LocalOrbitMotion.current
-    val motionPageIn = motionMs(260)
+    val motionPageIn = motionMs(GlassMotion.Settings)
     val motionPageFade = motionMs(200)
     val motionPageOut = motionMs(120)
     val motionTabIn = motionMs(240)
@@ -764,7 +762,7 @@ fun SettingsNavRow(
             .fillMaxWidth()
             // 设置行卡：内容卡玻璃材质（高不透明填充 + 低强度薄雾/描边，无背景模糊）
             .orbitGlassCard(tier = GlassTier.SECONDARY)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.RowScale) { onClick() }
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -974,7 +972,7 @@ fun AboutPage(
                             .fillMaxWidth()
                             // 可点链接块：内容卡玻璃材质（与上面品牌链接块同一圆角/强度档）
                             .orbitGlassCard(tier = GlassTier.SUBTLE)
-                            .clickable {
+                            .glassPress(pressScale = GlassMotion.RowScale) {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
                                     android.net.Uri.parse("https://github.com/amelia4angela/orbit-easytier-android")
@@ -1009,7 +1007,7 @@ fun AboutPage(
                             .fillMaxWidth()
                             // 检查更新行：内容卡玻璃材质（内嵌 HmSwitch，交互不变）
                             .orbitGlassCard(tier = GlassTier.SUBTLE)
-                            .clickable(enabled = !checking) {
+                            .glassPress(!checking, GlassMotion.RowScale) {
                                 checking = true
                                 updateStatus = null
                                 scope.launch {
@@ -1142,7 +1140,7 @@ fun AboutPage(
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .clip(privacyLinkShape)
-                    .clickable { onOpenPrivacy() }
+                    .glassPress(pressScale = GlassMotion.RowScale) { onOpenPrivacy() }
                     // 无障碍最小触控高度
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1157,7 +1155,7 @@ fun AboutPage(
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .clip(privacyLinkShape)
-                    .clickable { onOpenLicenses() }
+                    .glassPress(pressScale = GlassMotion.RowScale) { onOpenLicenses() }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             )

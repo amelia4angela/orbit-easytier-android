@@ -55,7 +55,7 @@ object GlassMotion {
     /** Reduced-motion substitute: short, linear, no overshoot. */
     val reduced: TweenSpec<Float> = tween(80, easing = LinearEasing)
 
-    /** Swap [spec] for the reduced-motion one when motion is disabled. */
+    /** Swap [spec] for the reduced-motion one for reduced motion only. */
     @Suppress("UNCHECKED_CAST")
     fun <T> adapt(spec: AnimationSpec<T>, reducedMotion: Boolean): AnimationSpec<T> =
         if (reducedMotion) reduced as AnimationSpec<T> else spec

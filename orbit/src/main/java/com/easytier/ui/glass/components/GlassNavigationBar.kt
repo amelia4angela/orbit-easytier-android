@@ -118,14 +118,14 @@ fun GlassNavigationBar(
                     val full = com.easytier.ui.LocalOrbitMotion.current == com.easytier.ui.OrbitMotionMode.Full
                     LaunchedEffect(active, full) {
                         if (active) {
-                            kotlinx.coroutines.delay(if (full) 180L else 0L)
+                            if (full) kotlinx.coroutines.delay(180L)
                             lit = true
                         } else {
                             lit = false
                         }
                     }
                     val tint by animateColorAsState(
-                        targetValue = if (lit) activeTint else colors.textTertiary,
+                        targetValue = if (lit && full || active && !full) activeTint else colors.textTertiary,
                         animationSpec = motionSpec(GlassMotion.quickEase()),
                         label = "glassNavTint"
                     )

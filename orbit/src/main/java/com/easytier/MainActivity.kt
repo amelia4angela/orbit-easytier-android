@@ -51,7 +51,6 @@ import com.easytier.net.NetworkLifecycleManager
 import com.easytier.net.toUiLabel
 import com.easytier.vpn.EasyTierVpnService
 import com.easytier.ui.*
-import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassRadius
 import com.easytier.ui.glass.GlassSpace
 import com.easytier.glass.GlassMaterialConfig
@@ -64,11 +63,6 @@ import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.rememberGlassLevel
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
 import com.easytier.ui.theme.EasyTierTheme
 import com.easytier.ui.theme.LocalIsDarkTheme
 import com.easytier.ui.theme.ProvideThemeMode

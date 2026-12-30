@@ -1,12 +1,8 @@
 package com.easytier.ui.glass.components
 
 import androidx.compose.material3.Icon
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,15 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -44,7 +34,6 @@ import com.easytier.ui.glass.GlassSpace
 import com.easytier.ui.glass.GlassTypography
 import com.easytier.ui.glass.LocalGlassLevel
 import com.easytier.ui.glass.effects.glassSurface
-import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode

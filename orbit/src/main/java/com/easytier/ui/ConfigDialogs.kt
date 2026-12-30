@@ -3,7 +3,6 @@ package com.easytier.ui
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +49,7 @@ import androidx.compose.foundation.layout.height
  * 逻辑与文案保持原样：点列表项 = 切换到该配置（[onSelect] 给的是下标，调用方负责
  * loadConfig 并关闭）；底部两个动作「删除」「新建…」。
  *
- * 外观统一走 [GlassDialog]（20dp 圆角乳白玻璃面板 + specular/描边 + 弹性浮现），
+ * 外观统一走 [GlassDialog]（20dp 圆角乳白玻璃面板 + specular/描边 + 短距离浮现），
  * 按钮走 [GlassButton]：语义色 + spring 按压；列表只是换壳，选中项用 ✓ 标记。
  *
  * 「取消」按钮已去掉：Dialog 会把「点空白处 / 返回键」变成 onDismiss，少一个按钮更干净。

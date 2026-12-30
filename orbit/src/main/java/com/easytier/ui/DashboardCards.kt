@@ -30,10 +30,8 @@ import com.easytier.ui.logs.titleZh
 import com.easytier.ui.logs.titleEn
 import com.easytier.ui.theme.currentColors
 import com.easytier.ui.glass.GlassTier
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.GlassRadius

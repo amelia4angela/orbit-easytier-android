@@ -5,23 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
 import com.easytier.ui.HarmonyEasing
 import com.easytier.ui.LocalOrbitMotion
@@ -41,7 +38,6 @@ import com.easytier.ui.glass.effects.GlassBackdropSlice
 import com.easytier.ui.glass.effects.GlassShaderSpec
 import com.easytier.ui.glass.effects.LocalGlassRefraction
 import com.easytier.ui.glass.effects.glassSurface
-import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.effects.universalSurface
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
@@ -90,7 +86,10 @@ fun Modifier.glassPress(
         .drawWithContent {
             drawContent()
             val alpha = highlight?.value ?: target
-            if (alpha > 0f) drawRect(tint, alpha = alpha)
+            if (alpha > 0f) {
+                val radius = if (size.width == size.height) size.width / 2f else 10.dp.toPx()
+                drawRoundRect(tint, cornerRadius = CornerRadius(radius), alpha = alpha)
+            }
         }
 }
 

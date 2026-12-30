@@ -20,6 +20,7 @@ internal enum class OverlayKind { Dialog, Confirm, Menu, Sheet }
 @Composable
 internal fun rememberOverlay(visible: Boolean): MutableTransitionState<Boolean> {
     val off = LocalOrbitMotion.current == OrbitMotionMode.Off
+    // Drop a pending exit immediately in Off without resetting a visible editor.
     val state = remember(off && !visible) { MutableTransitionState(off && visible) }
     state.targetState = visible
     return state

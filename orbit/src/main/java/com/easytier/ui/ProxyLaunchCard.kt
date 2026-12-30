@@ -72,8 +72,8 @@ import com.easytier.glass.GlassMaterial
 import com.easytier.glass.orbitGlass
 import com.easytier.ui.glass.GlassColors
 import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.effects.glassSurface
-import com.easytier.ui.glass.effects.rememberGlassPerformance
 import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.theme.AppColors
@@ -412,7 +412,7 @@ fun ProxyLaunchCard(
                             if (onIpClick != null) {
                                 Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .glassPress(onClick = onIpClick)
+                                    .glassPress(pressScale = GlassMotion.RowScale, onClick = onIpClick)
                             } else {
                                 Modifier
                             }
@@ -867,7 +867,7 @@ private fun LaunchButton(
                     spotColor = if (universal) Color(0x33000000)
                     else GlassColors.AppleBlue.copy(alpha = 0.55f)
                 )
-                .glassPress(enabled = enabled, onClick = onClick)
+                .glassPress(enabled, if (running) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
                 .clip(CircleShape)
                 .background(discBrush)
                 .background(discSheen)
@@ -927,13 +927,13 @@ private fun rememberLaunchBreath(active: Boolean): State<Float> {
 private fun LaunchSpinner(boxSize: Dp = 26.dp) {
     val angle = if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
         rememberInfiniteTransition(label = "launchSpinner").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "launchSpinnerAngle"
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "launchSpinnerAngle"
         ).value
     } else 0f
     Canvas(modifier = Modifier.size(boxSize)) {

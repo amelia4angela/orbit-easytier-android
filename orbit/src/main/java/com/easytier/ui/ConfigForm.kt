@@ -9,16 +9,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import com.easytier.TomlFileExport
 import com.easytier.WireGuardKey
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -69,7 +64,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Shield
@@ -992,7 +986,7 @@ fun ConfigForm(
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clip(glassShape(GlassRadius.sm))
-                                    .clickable {
+                                    .glassPress(pressScale = GlassMotion.IconScale) {
                                         val list = pfList.toMutableList().also { it.removeAt(pfIndex) }
                                         onConfigChange(
                                             config.copy(
@@ -1012,7 +1006,7 @@ fun ConfigForm(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(glassShape(GlassRadius.sm))
-                        .clickable {
+                        .glassPress {
                             onConfigChange(config.copy(portForwards = pfList + ""))
                         }
                         .heightIn(min = 40.dp)
@@ -1177,7 +1171,7 @@ fun ConfigForm(
                                 .padding(top = 10.dp)
                                 .size(42.dp)
                                 .clip(glassShape(GlassRadius.sm))
-                                .clickable {
+                                .glassPress(pressScale = GlassMotion.IconScale) {
                                     onConfigChange(
                                         config.copy(vpnPortalPrivateKey = WireGuardKey.generatePrivateKey())
                                     )
@@ -1289,7 +1283,7 @@ fun ConfigForm(
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             pClipboard.setText(AnnotatedString(pCfg.clientConfig))
                                             pCopiedName = cName
                                         }
@@ -1303,7 +1297,7 @@ fun ConfigForm(
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             pPendingText = pCfg.clientConfig
                                             val safe = cName.replace(Regex("""[/\\:*?"<>|\s]"""), "_")
                                                 .ifEmpty { "client" }.take(40)
@@ -1325,7 +1319,7 @@ fun ConfigForm(
                                         .padding(top = 10.dp)
                                         .size(22.dp)
                                         .clip(glassShape(GlassRadius.sm))
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.IconScale) {
                                             val list = cList.toMutableList().also { it.removeAt(ci) }
                                             onConfigChange(config.copy(vpnPortalClientList = list))
                                         }
@@ -1340,7 +1334,7 @@ fun ConfigForm(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(glassShape(GlassRadius.sm))
-                            .clickable {
+                            .glassPress {
                                 onConfigChange(config.copy(vpnPortalClientList = cList + ""))
                             }
                             .heightIn(min = 40.dp)
@@ -1554,7 +1548,7 @@ private fun NodeActionButton(
         modifier = Modifier
             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
             .clip(glassShape(GlassRadius.sm))
-            .clickable(enabled = enabled, onClick = onClick),
+            .glassPress(enabled, GlassMotion.IconScale, onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1753,7 +1747,7 @@ fun HmToggle(
             .fillMaxWidth()
             // 玻璃行材质：glassSurface = 薄玻璃填充 + 顶部高光 + 0.5dp 描边，无背景模糊、
             // 无阴影（一屏几十行，行行投影会变成一摞浮块）。文字层级/字号/颜色不变。
-            .glassPress(enabled = enabled) { onCheckedChange(!checked) }
+            .glassPress(enabled, GlassMotion.RowScale) { onCheckedChange(!checked) }
             .clip(rowShape)
             .glassSurface(radius = GlassRadius.sm, shape = rowShape, intensity = 0.45f)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1885,7 +1879,7 @@ internal fun HmTextButton(
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 0.4f)
-            .glassPress(enabled = enabled, onClick = onClick)
+            .glassPress(enabled, if (danger) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
             .padding(horizontal = if (fillWidth) 0.dp else 12.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1951,7 +1945,7 @@ private fun PortalStatusBlock(
                 modifier = Modifier
                     .size(20.dp)
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { onReload() }
+                    .glassPress(pressScale = GlassMotion.IconScale) { onReload() }
             )
         }
         for (c in list) {
@@ -2047,7 +2041,7 @@ internal fun AclStatsBlock(langZh: Boolean, colors: AppColors) {
                 modifier = Modifier
                     .size(18.dp)
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { reloadKey++ }
+                    .glassPress(pressScale = GlassMotion.IconScale) { reloadKey++ }
             )
         }
         for (r in rules) {

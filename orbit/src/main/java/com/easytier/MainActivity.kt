@@ -467,58 +467,63 @@ class MainActivity : ComponentActivity() {
                         maxWidth = if (LocalConfiguration.current.screenWidthDp >= 840) 460.dp else 340.dp,
                         dismissOnOutsideTap = false
                     ) {
-                        Text(
-                            text = tr(
-                                "Orbit 需要以下权限才能正常工作",
-                                "Orbit needs the following permissions"
-                            ),
-                            color = permGlass.textTertiary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                        permItems.forEach { (icon, name, desc) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(text = icon, fontSize = 16.sp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = name,
-                                        color = permGlass.textPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = desc,
-                                        color = permGlass.textSecondary,
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 16.sp
-                                    )
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(GlassSpace.md)
+                        ) {
+                            Text(
+                                text = tr(
+                                    "Orbit 需要以下权限才能正常工作",
+                                    "Orbit needs the following permissions"
+                                ),
+                                color = permGlass.textTertiary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                            permItems.forEach { (icon, name, desc) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(text = icon, fontSize = 16.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = name,
+                                            color = permGlass.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = desc,
+                                            color = permGlass.textSecondary,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            GlassButton(
-                                text = tr("跳过", "Skip"),
-                                modifier = Modifier.weight(1f),
-                                tone = GlassButtonTone.SECONDARY,
-                                rounded = GlassRadius.md,
-                                minHeight = 44.dp,
-                                onClick = { onPermissionIntroSkip() }
-                            )
-                            GlassButton(
-                                text = tr("同意并继续", "Agree & Continue"),
-                                modifier = Modifier.weight(1f),
-                                tone = GlassButtonTone.PRIMARY,
-                                rounded = GlassRadius.md,
-                                minHeight = 44.dp,
-                                onClick = { onPermissionIntroAccept() }
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GlassButton(
+                                    text = tr("跳过", "Skip"),
+                                    modifier = Modifier.weight(1f),
+                                    tone = GlassButtonTone.SECONDARY,
+                                    rounded = GlassRadius.md,
+                                    minHeight = 44.dp,
+                                    onClick = { onPermissionIntroSkip() }
+                                )
+                                GlassButton(
+                                    text = tr("同意并继续", "Agree & Continue"),
+                                    modifier = Modifier.weight(1f),
+                                    tone = GlassButtonTone.PRIMARY,
+                                    rounded = GlassRadius.md,
+                                    minHeight = 44.dp,
+                                    onClick = { onPermissionIntroAccept() }
+                                )
+                            }
                         }
                     }
                     }   // end CompositionLocalProvider(LocalIsDarkTheme)

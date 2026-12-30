@@ -455,22 +455,17 @@ class NetworkLifecycleManager private constructor(app: Context) {
         // 3) 启动核心：同步 JNI 放 Dispatchers.IO，外层 20s 超时
         emit(gen, NetState.StartingCore)
         val startDeferred = scope.async(Dispatchers.IO) {
-            val rc = runCatching { core.start(req.instanceName, req.networkConfig, req.noTunMode, req.dnsServer) }
-            if (!isCurrent(gen)) {
-                // 已被 stop() / 新 start() / 超时取代：核心若真起来了必须清掉，不能留半死实例
-                NetworkDiagnostics.log(
-                    "start:superseded-cleanup", DiagCategory.STALE_CONNECTION,
-                    mapOf("generation" to gen, "rc" to rc.getOrNull())
-                )
-                hardCleanup()
+            // 迟到的任务不能全局清理，停止由持有 gate 的生命周期操作负责。
+            runCatching {
+                core.startIfCurrent(req.instanceName, req.networkConfig, req.noTunMode, req.dnsServer) { isCurrent(gen) }
             }
-            rc
         }
         val started: Result<Int>? = withTimeoutOrNull(START_TIMEOUT_MS) { startDeferred.await() }
 
         if (started == null) {
             // 超时：先推进代数让迟到的 native 返回失效，再置状态 + 主动清理
-            val expiredGen = generation.incrementAndGet()
+            val expiredGen = gen + 1
+            val expired = generation.compareAndSet(gen, expiredGen)
             NetworkDiagnostics.log(
                 "start:timeout", DiagCategory.NATIVE_HANG,
                 mapOf(
@@ -480,9 +475,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     "network" to netType
                 )
             )
-            // 清理放独立协程：不占着 gate，也不再依赖调用方是否还活着
-            scope.launch { hardCleanup() }
-            if (expiredGen != gen + 1) {
+            // 在释放 gate 前标记停止，后台只处理该代，不延长启动超时。
+            core.beginStop()?.let { op -> scope.launch { stopCoreWithTimeout(op) } }
+            if (!expired || !isCurrent(expiredGen)) {
                 // 期间已有新的 start/stop 接手 —— 不覆盖它的状态，也不报「超时」给 UI
                 return@withLock superseded()
             }
@@ -490,6 +485,11 @@ class NetworkLifecycleManager private constructor(app: Context) {
             return@withLock Result.failure(StartTimeoutException(START_TIMEOUT_MS))
         }
 
+        if (!isCurrent(gen)) {
+            // 新请求还在等 gate，此时才能安全收回刚启动的旧配置。
+            if (started.getOrNull() == 0) core.beginStop()?.let { stopCoreWithTimeout(it) }
+            return@withLock superseded()
+        }
         val rc = started.getOrNull()
         if (rc == null) {
             val e = started.exceptionOrNull() ?: IllegalStateException("unknown start error")
@@ -595,6 +595,13 @@ class NetworkLifecycleManager private constructor(app: Context) {
         withContext(NonCancellable) { runCatching { job.await() } }
     }
 
+    private suspend fun stopCoreWithTimeout(op: EasyTierManager.StopOperation): Boolean {
+        scope.launch(Dispatchers.IO) { core.finishStop(op) }
+        withTimeoutOrNull(STOP_TIMEOUT_MS) { op.completed.await() }?.let { return it }
+        core.forceResetAfterStopTimeout(op)
+        return false
+    }
+
     private suspend fun runStop(gen: Long, t0: Long) = gate.withLock {
         if (!isCurrent(gen)) {
             // 排队期间又有更新的 start/stop 进来了 —— 以最新的为准
@@ -602,23 +609,15 @@ class NetworkLifecycleManager private constructor(app: Context) {
             return@withLock
         }
         emit(gen, NetState.Stopping)
-        val stopDeferred = scope.async(Dispatchers.IO) { runCatching { core.stop() } }
-        val done = withTimeoutOrNull(STOP_TIMEOUT_MS) { stopDeferred.await() }
-        if (done == null) {
+        val op = core.beginStop()
+        if (op != null && !stopCoreWithTimeout(op)) {
             NetworkDiagnostics.log(
                 "stop:timeout", DiagCategory.NATIVE_HANG,
                 mapOf("generation" to gen, "afterMs" to STOP_TIMEOUT_MS)
             )
             // 超时后**绝不能**报 Stopped：核心可能还活着，UI 却显示已断开，
             // 流量会继续被一条没有核心在服务的 TUN 收走（全黑洞），这是 VPN 应用最坏的失败模式。
-            // 先异步兜底清理，同时如实置「停止失败」，让用户能再点一次。
-            // native 的 stop 卡住了：stop() 的 finally 永远不会跑，_isRunning/stopping/
-            // startInFlightEpoch 会停在脏值上，导致「再点停止」排队、「再点启动」被拒。
-            // 这里只复位软件状态（不碰 native，反正碰不到），保证用户还能重试。
-            runCatching { core.forceResetAfterStopTimeout() }
-                .onFailure { AppLogger.w(TAG, "forceResetAfterStopTimeout failed: ${it.message}") }
             releaseProbeExecutor()
-            scope.launch { hardCleanup() }
             if (isCurrent(gen)) {
                 emit(gen, NetState.CoreFailed("停止失败：核心无响应（${STOP_TIMEOUT_MS}ms 未返回）"))
             }
@@ -641,7 +640,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
             mapOf(
                 "generation" to gen,
                 "elapsedMs" to (SystemClock.elapsedRealtime() - t0),
-                "timedOut" to (done == null)
+                "timedOut" to false
             )
         )
     }
@@ -900,11 +899,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
      * 所以每次超时都会泄漏一个线程，必须计数并设上限，避免长时间运行后线程无限累积。
      */
     private fun replaceProbeExecutor(why: String) {
-        runCatching { probeExecutor.shutdownNow() }
         // 累计泄漏数：**只增不清**（只有隧道真正停止时才随 executor 一起归零），
         // 否则「中途成功一次」就把计数清零，长时间 native 卡死时永远触发不到上限。
-        probeExecutorLeaks++
-        if (probeExecutorLeaks > MAX_PROBE_EXECUTOR_REPLACEMENTS) {
+        if (probeExecutorLeaks >= MAX_PROBE_EXECUTOR_REPLACEMENTS) {
             // 到这里说明 native 反复卡死，再换新线程只会无限堆线程 —— 不再新建，
             // 后续探针会排在卡死的线程后面并一律超时，由 NATIVE_HANG 恢复流程处理。
             NetworkDiagnostics.log(
@@ -913,6 +910,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
             )
             return
         }
+        probeExecutorLeaks++
+        runCatching { probeExecutor.shutdownNow() }
         probeExecutor = newProbeExecutor()
     }
 

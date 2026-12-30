@@ -84,8 +84,31 @@ data class ProxyNetworkInfo(
     val mobile: Boolean? = null,
     val proxy: Boolean? = null,
     val hosting: Boolean? = null,
-    val level: String? = null
+    val level: String? = null,
+    val network: Network? = null,
+    val ipv6Unavailable: Boolean = false
 )
+
+// 同一传输类型也可能切换网络。链路信息缺失时，不能据此判定 IPv6 不可用。
+private fun networkSnapshot(context: Context): ProxyNetworkInfo {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ProxyNetworkInfo()
+    val network = cm.activeNetwork
+    val addresses = network?.let { cm.getLinkProperties(it)?.linkAddresses }
+    return ProxyNetworkInfo(
+        networkType = networkTypeOf(context),
+        network = network,
+        ipv6Unavailable = addresses?.none {
+            val address = it.address
+            address is Inet6Address && !address.isLinkLocalAddress
+        } == true
+    )
+}
+
+internal fun ProxyNetworkInfo.ipv6OrPrevious(old: ProxyNetworkInfo): String? =
+    ipv6 ?: old.ipv6.takeIf {
+        !ipv6Unavailable && network != null && network == old.network &&
+            networkType != NetworkType.NONE && networkType == old.networkType
+    }
 
 /** [ProxyNetworkInfo.ipType] 的 token → 文案。未知 token 原样返回。 */
 fun ipTypeLabel(token: String?, langZh: Boolean): String? = when (token) {
@@ -220,15 +243,15 @@ object ProxyNetworkProbe {
     private var lastGoodAt: Long = 0L
 
     suspend fun probe(context: Context): ProxyNetworkInfo = withContext(Dispatchers.IO) {
-        val networkType = networkTypeOf(context)
-        if (networkType == NetworkType.NONE) {
-            return@withContext ProxyNetworkInfo(networkType = NetworkType.NONE)
+        val snapshot = networkSnapshot(context)
+        if (snapshot.networkType == NetworkType.NONE) {
+            return@withContext snapshot
         }
         val ipv6 = async { fetchIpv6() }
         val ip = fetchIp()
         // Country only makes sense together with an IP; skip the extra request if we have none.
         val country = if (ip != null) fetchCountryCode(ip) else null
-        ProxyNetworkInfo(countryCode = country, ip = ip, ipv6 = ipv6.await(), networkType = networkType)
+        snapshot.copy(countryCode = country, ip = ip, ipv6 = ipv6.await())
     }
 
     /**
@@ -241,24 +264,28 @@ object ProxyNetworkProbe {
      */
     suspend fun probeDetailed(context: Context, forceRefresh: Boolean): ProxyNetworkInfo =
         withContext(Dispatchers.IO) {
-            val transport = networkTypeOf(context)
+            val snapshot = networkSnapshot(context)
+            val transport = snapshot.networkType
+            fun withSnapshot(info: ProxyNetworkInfo, ipv6: String?) = info.copy(
+                networkType = transport, network = snapshot.network,
+                ipv6Unavailable = snapshot.ipv6Unavailable, ipv6 = ipv6
+            )
             val cached = lastGood
             if (!forceRefresh && cached != null &&
                 System.currentTimeMillis() - lastGoodAt < DETAIL_CACHE_MS
             ) {
-                return@withContext cached.copy(networkType = transport)
+                return@withContext withSnapshot(cached, snapshot.ipv6OrPrevious(cached))
             }
             if (transport == NetworkType.NONE) {
                 // 无网时由面板保留当前显示值，避免旧缓存覆盖新地址。
-                return@withContext ProxyNetworkInfo(networkType = transport)
+                return@withContext snapshot
             }
 
             val ipv6 = async { fetchIpv6() }
             val details = fetchDetailed()
             val v6 = ipv6.await()
-            val fresh = details?.copy(ipv6 = v6)
-            if (fresh != null) {
-                val result = fresh.copy(networkType = transport)
+            if (details != null) {
+                val result = withSnapshot(details, v6)
                 lastGood = result
                 lastGoodAt = System.currentTimeMillis()
                 return@withContext result
@@ -271,16 +298,16 @@ object ProxyNetworkProbe {
                 // 同一个 IP：保留旧的组织/ASN（它们来自更丰富的源），只更新网络类型。
                 val sameIp = cached?.takeIf { it.ip == ip }
                 val result = if (sameIp != null) {
-                    sameIp.copy(networkType = transport, ipv6 = v6)
+                    withSnapshot(sameIp, v6)
                 } else {
-                    ProxyNetworkInfo(ip = ip, ipv6 = v6, apiSource = source, networkType = transport)
+                    snapshot.copy(ip = ip, ipv6 = v6, apiSource = source)
                 }
                 lastGood = result
                 lastGoodAt = System.currentTimeMillis()
                 return@withContext result
             }
 
-            ProxyNetworkInfo(ipv6 = v6, networkType = transport)
+            snapshot.copy(ipv6 = v6)
         }
 
     private fun fetchDetailed(): ProxyNetworkInfo? {
@@ -673,7 +700,7 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
             // 两个地址族独立保留上次成功值，国家代码只跟随同一 IPv4。
             info = fresh.copy(
                 ip = fresh.ip ?: info.ip,
-                ipv6 = fresh.ipv6 ?: info.ipv6,
+                ipv6 = fresh.ipv6OrPrevious(info),
                 countryCode = fresh.countryCode ?: info.countryCode.takeIf {
                     fresh.ip == null || fresh.ip == info.ip
                 }

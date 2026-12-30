@@ -1,6 +1,8 @@
 package com.easytier.ui
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -103,7 +105,7 @@ fun OutboundIpSheet(
 
     // 打开面板即拉一次；点刷新（refreshTick++）再拉。协程被取消（关面板/连点）时旧请求直接作废，
     // 这是天然的「防重复」——按钮另外在 loading 期间禁用。
-    LaunchedEffect(visible, refreshTick, seed.ip) {
+    LaunchedEffect(visible, refreshTick, seed.ip, seed.network, seed.networkType, seed.ipv6Unavailable) {
         if (!visible) return@LaunchedEffect
         loading = true
         failed = false
@@ -119,9 +121,12 @@ fun OutboundIpSheet(
     }
 
     val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-        val angle = remember { Animatable(0f) }
-        LaunchedEffect(angle) { angle.animateTo(360f, tween(900, easing = LinearEasing)) }
-        angle.asState()
+        rememberInfiniteTransition(label = "IP refresh").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+            label = "IP refresh rotation"
+        )
     } else {
         null
     }
@@ -503,15 +508,16 @@ private fun IpSheetRoundButton(
  * 不能贴到新 IP 上）；同一 IP 的轻量更新沿用明细，完整响应按实际返回值展示。
  */
 private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo): ProxyNetworkInfo {
-    val ipv6 = fresh.ipv6 ?: old.ipv6
-    if (fresh.ip == null) return old.copy(ipv6 = ipv6, networkType = fresh.networkType)
-    if (old.ip != fresh.ip) return fresh.copy(ipv6 = ipv6)
-    if (fresh.apiSource == null) {
+    val ipv6 = fresh.ipv6OrPrevious(old)
+    if (fresh.ip == null || (old.ip == fresh.ip && fresh.apiSource == null)) {
         return old.copy(
             ipv6 = ipv6,
+            network = fresh.network,
+            ipv6Unavailable = fresh.ipv6Unavailable,
             networkType = fresh.networkType,
-            countryCode = fresh.countryCode ?: old.countryCode
+            countryCode = if (fresh.ip == null) old.countryCode else fresh.countryCode ?: old.countryCode
         )
     }
+    if (old.ip != fresh.ip) return fresh.copy(ipv6 = ipv6)
     return fresh.copy(ipv6 = ipv6, countryCode = fresh.countryCode ?: old.countryCode)
 }

@@ -575,6 +575,7 @@ private class DetailSource(
 internal class ExitIpState {
     var info by mutableStateOf(ProxyNetworkInfo())
     var loading by mutableStateOf(false)
+    var probeGeneration = 0L
     var revision by mutableIntStateOf(0)
     var refreshTick by mutableIntStateOf(0)
 }
@@ -636,6 +637,7 @@ internal fun rememberProxyNetworkInfo(active: Boolean, detailed: Boolean): ExitI
     LaunchedEffect(state, detailed, state.refreshTick) {
         if (!foreground) return@LaunchedEffect
         while (true) {
+            val generation = ++state.probeGeneration
             state.loading = true
             try {
                 // Only debounce the remaining part of a network callback burst.
@@ -644,7 +646,8 @@ internal fun rememberProxyNetworkInfo(active: Boolean, detailed: Boolean): ExitI
                 state.info = ProxyNetworkProbe.probe(context, detailed)
                 state.revision++
             } finally {
-                state.loading = false
+                // A cancelled HTTP call can finish after the next effect starts.
+                if (state.probeGeneration == generation) state.loading = false
             }
             delay(if (active) IP_REFRESH_INTERVAL_MS else IP_IDLE_REFRESH_INTERVAL_MS)
         }

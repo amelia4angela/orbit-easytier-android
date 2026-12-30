@@ -15,10 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URL
 
 /**
@@ -49,6 +52,7 @@ enum class NetworkType(val labelZh: String, val labelEn: String) {
 data class ProxyNetworkInfo(
     val countryCode: String? = null,
     val ip: String? = null,
+    val ipv6: String? = null,
     val networkType: NetworkType = NetworkType.NONE,
     /** ISP / 组织名，如 `Chinanet SN`。 */
     val organization: String? = null,
@@ -88,7 +92,7 @@ fun riskTagLabel(tag: String, langZh: Boolean): String = when (tag) {
  * 隐藏 IP（脱敏显示）。
  *
  * 只改**显示**，[ProxyNetworkInfo] 里的真实 IP 与代理链路完全不受影响。
- * 规则（IPv4 / IPv6 同一套）：前 3 字符 + `...` + 后 2 字符 —— `113.5.6.60` → `113...60`。
+ * IPv4 按段隐藏，IPv6 按字符隐藏。
  */
 object IpMask {
 
@@ -201,17 +205,18 @@ object ProxyNetworkProbe {
         if (networkType == NetworkType.NONE) {
             return@withContext ProxyNetworkInfo(networkType = NetworkType.NONE)
         }
+        val ipv6 = async { fetchIpv6() }
         val ip = fetchIp()
         // Country only makes sense together with an IP; skip the extra request if we have none.
         val country = if (ip != null) fetchCountryCode(ip) else null
-        ProxyNetworkInfo(countryCode = country, ip = ip, networkType = networkType)
+        ProxyNetworkInfo(countryCode = country, ip = ip, ipv6 = ipv6.await(), networkType = networkType)
     }
 
     /**
      * 明细探测（面板用）。与 [probe] 共用同一套 [httpGet] / IP 校验，不是第二条请求链路。
      *
      * 降级链：ip-api.com → ipapi.co → ipwho.is → 原有 IP 端点（只拿 IP）。
-     * 全部失败时返回[上一次成功值]（网络类型取当前实时值），因此面板不会因为一次刷新失败而清空。
+     * 失败时由面板按地址族保留上一次成功值。
      *
      * @param forceRefresh true = 跳过 20 s 内存缓存（下拉/点刷新）
      */
@@ -225,11 +230,14 @@ object ProxyNetworkProbe {
                 return@withContext cached.copy(networkType = transport)
             }
             if (transport == NetworkType.NONE) {
-                // 没网就别打请求；有旧值就把旧值挂着（网络类型显示无网络）。
-                return@withContext (cached ?: ProxyNetworkInfo()).copy(networkType = NetworkType.NONE)
+                // 无网时由面板保留当前显示值，避免旧缓存覆盖新地址。
+                return@withContext ProxyNetworkInfo(networkType = transport)
             }
 
-            val fresh = fetchDetailed()
+            val ipv6 = async { fetchIpv6() }
+            val details = fetchDetailed()
+            val v6 = ipv6.await()
+            val fresh = details?.copy(ipv6 = v6)
             if (fresh != null) {
                 val result = fresh.copy(networkType = transport)
                 lastGood = result
@@ -244,16 +252,16 @@ object ProxyNetworkProbe {
                 // 同一个 IP：保留旧的组织/ASN（它们来自更丰富的源），只更新网络类型。
                 val sameIp = cached?.takeIf { it.ip == ip }
                 val result = if (sameIp != null) {
-                    sameIp.copy(networkType = transport)
+                    sameIp.copy(networkType = transport, ipv6 = v6)
                 } else {
-                    ProxyNetworkInfo(ip = ip, apiSource = source, networkType = transport)
+                    ProxyNetworkInfo(ip = ip, ipv6 = v6, apiSource = source, networkType = transport)
                 }
                 lastGood = result
                 lastGoodAt = System.currentTimeMillis()
                 return@withContext result
             }
 
-            (cached ?: ProxyNetworkInfo()).copy(networkType = transport)
+            ProxyNetworkInfo(ipv6 = v6, networkType = transport)
         }
 
     private fun fetchDetailed(): ProxyNetworkInfo? {
@@ -265,6 +273,13 @@ object ProxyNetworkProbe {
             if (parsed.ip != null) return parsed
         }
         return null
+    }
+
+    private fun fetchIpv6(): String? {
+        val value = httpGet("https://api6.ipify.org")?.trim() ?: return null
+        // Only numeric literals reach InetAddress, never a hostname.
+        if (value.length !in 3..45 || ':' !in value || !IP_LITERAL.matches(value)) return null
+        return value.takeIf { runCatching { InetAddress.getByName(it) is Inet6Address }.getOrDefault(false) }
     }
 
     private fun fetchIp(): String? = fetchIpWithSource()?.first
@@ -309,7 +324,7 @@ object ProxyNetworkProbe {
     private fun parseIpApi(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optString("status") != "success") return null
-        val ip = json.optString("query").takeIf { looksLikeIp(it) } ?: return null
+        val ip = json.optString("query").takeIf { isIpv4(it) } ?: return null
         val mobile = json.optBoolean("mobile", false)
         val hosting = json.optBoolean("hosting", false)
         val proxy = json.optBoolean("proxy", false)
@@ -339,7 +354,7 @@ object ProxyNetworkProbe {
     private fun parseIpApiCo(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (json.optBoolean("error", false)) return null
-        val ip = json.optString("ip").takeIf { looksLikeIp(it) } ?: return null
+        val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
         val org = json.optString("org").ifBlank { null }
         val asn = normalizeAsn(
             json.optString("asn").ifBlank { org?.substringBefore(' ').orEmpty() }
@@ -362,7 +377,7 @@ object ProxyNetworkProbe {
     private fun parseIpWhoIs(body: String): ProxyNetworkInfo? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (!json.optBoolean("success", true)) return null
-        val ip = json.optString("ip").takeIf { looksLikeIp(it) } ?: return null
+        val ip = json.optString("ip").takeIf { isIpv4(it) } ?: return null
         val connection = json.optJSONObject("connection")
         val isp = connection?.optString("isp").orEmpty()
         val org = connection?.optString("org").orEmpty()
@@ -441,17 +456,20 @@ object ProxyNetworkProbe {
     private fun parseIp(raw: String): String? {
         val body = raw.trim()
         if (body.isEmpty()) return null
-        if (looksLikeIp(body)) return body
+        if (isIpv4(body)) return body
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        json.optString("ip").takeIf { looksLikeIp(it) }?.let { return it }
-        json.optJSONObject("data")?.optString("ip")?.takeIf { looksLikeIp(it) }?.let { return it }
+        json.optString("ip").takeIf { isIpv4(it) }?.let { return it }
+        json.optJSONObject("data")?.optString("ip")?.takeIf { isIpv4(it) }?.let { return it }
         return null
     }
 
-    private fun looksLikeIp(value: String): Boolean =
-        value.length in 3..64 &&
-            IP_LITERAL.matches(value) &&
-            (value.contains('.') || value.contains(':'))
+    private fun isIpv4(value: String): Boolean {
+        if (value.length !in 7..15) return false
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all { part ->
+            part.length in 1..3 && part.all { it in '0'..'9' } && part.toInt() <= 255
+        }
+    }
 }
 
 /**
@@ -504,7 +522,7 @@ private class DetailSource(
  * 出站 IP 面板的数据入口。
  *
  * 与启动卡片的 [rememberProxyNetworkInfo] 共用 [ProxyNetworkProbe] 的 HTTP 与 IP 校验，
- * 只是走「字段丰富」的那条降级链。失败返回上一次成功值（[ProxyNetworkProbe] 内的内存缓存），
+ * 只是走「字段丰富」的那条降级链。失败时由面板保留上一次成功值，
  * 所以面板刷新失败不会清空已有数据，也不会伪造任何字段。
  *
  * @param forceRefresh true = 用户点了刷新，跳过 20 s 缓存
@@ -558,6 +576,7 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
             val registered = runCatching {
                 cm.registerNetworkCallback(
                     NetworkRequest.Builder()
+                        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         .build(),
                     callback
@@ -578,13 +597,14 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
         if (networkGeneration > 0) delay(NETWORK_CHANGE_DEBOUNCE_MS)
         while (true) {
             val fresh = ProxyNetworkProbe.probe(context)
-            // 没网 / 端点全挂时 fresh.ip == null：保留上一次成功结果，只更新网络类型，
-            // 断开连接或电梯里断网都不会把 IP 变成 `--`。
-            info = if (fresh.ip == null && info.ip != null) {
-                info.copy(networkType = fresh.networkType)
-            } else {
-                fresh
-            }
+            // 两个地址族独立保留上次成功值，国家代码只跟随同一 IPv4。
+            info = fresh.copy(
+                ip = fresh.ip ?: info.ip,
+                ipv6 = fresh.ipv6 ?: info.ipv6,
+                countryCode = fresh.countryCode ?: info.countryCode.takeIf {
+                    fresh.ip == null || fresh.ip == info.ip
+                }
+            )
             delay(if (active) IP_REFRESH_INTERVAL_MS else IP_IDLE_REFRESH_INTERVAL_MS)
         }
     }

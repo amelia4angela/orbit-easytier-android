@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.glass.GlassColors
@@ -193,6 +192,7 @@ private fun LaunchBody(
     Spacer(Modifier.height(4.dp))
 
     val ipText = (if (hideIp) IpMask.mask(networkInfo.ip) else networkInfo.ip) ?: "--"
+    val ipv6Text = (if (hideIp) IpMask.mask(networkInfo.ipv6) else networkInfo.ipv6) ?: "--"
     val networkLabel = T(
         networkInfo.networkType.labelZh,
         networkInfo.networkType.labelEn,
@@ -246,10 +246,9 @@ private fun LaunchBody(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                // 隐藏 IP 只改这一行显示：真实网络信息与代理链路完全不受影响。
                 text = ipText,
                 color = colors.textPrimary,
-                fontSize = ipFontSize(ipText),
+                fontSize = 28.sp,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 34.sp,
                 letterSpacing = 0.2.sp,
@@ -257,6 +256,13 @@ private fun LaunchBody(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().resultFade(if (hideIp) null else ipText)
+            )
+            Text(
+                text = T("IPv6  $ipv6Text", "IPv6  $ipv6Text", langZh),
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,12 +510,6 @@ private fun CountryChip(
             maxLines = 1
         )
     }
-}
-
-private fun ipFontSize(ip: String): TextUnit = when {
-    ip.length <= 15 -> 28.sp
-    ip.length <= 21 -> 22.sp
-    else -> 16.sp
 }
 
 @Composable

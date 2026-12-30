@@ -99,27 +99,21 @@ fun OutboundIpSheet(
     var successfulRefresh by remember { mutableIntStateOf(0) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // 启动卡片在面板打开后拿到 IP 时补进来（只在面板自己还没有 IP 时，不覆盖明细）。
+    // 切换出口时清掉旧 IPv4 的归属信息。IPv6 独立更新。
     LaunchedEffect(seed) {
-        if (info.ip == null && seed.ip != null) {
-            info = info.copy(
-                ip = seed.ip,
-                countryCode = info.countryCode ?: seed.countryCode,
-                networkType = seed.networkType
-            )
-        }
+        info = mergeDetailed(info, seed)
     }
 
     // 打开面板即拉一次；点刷新（refreshTick++）再拉。协程被取消（关面板/连点）时旧请求直接作废，
     // 这是天然的「防重复」——按钮另外在 loading 期间禁用。
-    LaunchedEffect(visible, refreshTick) {
+    LaunchedEffect(visible, refreshTick, seed.ip) {
         if (!visible) return@LaunchedEffect
         loading = true
         failed = false
         try {
             val fresh = fetchDetailedNetworkInfo(context, forceRefresh = true)
             info = mergeDetailed(info, fresh)
-            failed = fresh.ip == null
+            failed = fresh.ip == null && fresh.ipv6 == null
             if (!failed) successfulRefresh++
         } finally {
             // 被取消（关面板 / 又点了一次刷新）也要把转圈关掉，避免下次打开停在 loading。
@@ -216,6 +210,7 @@ fun OutboundIpSheet(
         ) {
             IpBasicInfoCard(
                 ip = shownIp,
+                ipv6 = if (hideIp) IpMask.mask(info.ipv6) else info.ipv6,
                 revision = successfulRefresh,
                 ipType = ipTypeLabel(info.ipType, langZh),
                 unknown = unknown,
@@ -259,6 +254,7 @@ fun OutboundIpSheet(
 @Composable
 private fun IpBasicInfoCard(
     ip: String?,
+    ipv6: String?,
     revision: Int,
     ipType: String?,
     unknown: String,
@@ -269,21 +265,17 @@ private fun IpBasicInfoCard(
     universal: Boolean
 ) {
     IpSheetCard(isDark = isDark) {
-        IpSheetRow(
-            label = T("IP 地址", "IP address", langZh),
-            colors = colors,
-            glass = glass,
-            universal = universal
-        ) {
-            Text(
-                modifier = Modifier.resultFade(revision.takeIf { it > 0 }),
-                text = ip ?: "--",
-                color = if (ip != null) colors.statusGood else colors.textTertiary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        listOf(T("IPv4", "IPv4", langZh) to ip, T("IPv6", "IPv6", langZh) to ipv6).forEach { (label, address) ->
+            IpSheetRow(label, colors, glass, universal) {
+                Text(
+                    modifier = Modifier.resultFade(revision.takeIf { it > 0 }),
+                    text = address ?: "--",
+                    color = if (address != null) colors.statusGood else colors.textTertiary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End
+                )
+            }
         }
         // 「类型」现在是本卡最后一行 → 不再画分隔线
         IpSheetRow(
@@ -530,10 +522,12 @@ private fun IpSheetRoundButton(
  * 合并刷新结果：失败（没有 IP）保留旧值；IP 变了就整份换成新的（旧的组织/ASN 属于旧 IP，
  * 不能贴到新 IP 上）；IP 相同则把这次没给的字段用旧值补上。
  */
-private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo?): ProxyNetworkInfo {
-    if (fresh == null || fresh.ip == null) return old
-    if (old.ip != null && old.ip != fresh.ip) return fresh
+private fun mergeDetailed(old: ProxyNetworkInfo, fresh: ProxyNetworkInfo): ProxyNetworkInfo {
+    val ipv6 = fresh.ipv6 ?: old.ipv6
+    if (fresh.ip == null) return old.copy(ipv6 = ipv6, networkType = fresh.networkType)
+    if (old.ip != fresh.ip) return fresh.copy(ipv6 = ipv6)
     return fresh.copy(
+        ipv6 = ipv6,
         countryCode = fresh.countryCode ?: old.countryCode,
         organization = fresh.organization ?: old.organization,
         asn = fresh.asn ?: old.asn,

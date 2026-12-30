@@ -34,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -142,18 +145,20 @@ internal fun LogsTab(langZh: Boolean) {
     }
     var showDiagOnly by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(true) }
-    var expandedIndex by remember { mutableStateOf<Int?>(null) }
+    var expandedKey by remember { mutableStateOf<String?>(null) }
 
     // 筛选（后台线程）
-    val filtered by produceState(initialValue = entries, entries, query, activeLevels, showDiagOnly) {
+    val filterId = remember(query, activeLevels, showDiagOnly) { Any() }
+    val result by produceState(initialValue = filterId to entries, entries, filterId) {
         value = withContext(Dispatchers.Default) {
-            entries.filter { e ->
+            filterId to entries.filter { e ->
                 e.level in activeLevels &&
                     (!showDiagOnly || e.diagCategory != null) &&
                     (query.isBlank() || e.raw.contains(query, ignoreCase = true))
             }
         }
     }
+    val filtered = result.second
 
     // 等级计数（INFO / WARN / ERROR 数量统计）
     val levelCounts = remember(entries) { entries.groupingBy { it.level }.eachCount() }
@@ -171,18 +176,26 @@ internal fun LogsTab(langZh: Boolean) {
     val isAtBottom by remember { derivedStateOf { !listState.canScrollForward } }
 
     // 新日志提示：不在底部时累计「上次看到之后新增多少条」
-    var seenCount by remember { mutableIntStateOf(0) }
-    val pendingNew = (filtered.size - seenCount).coerceAtLeast(0)
-
-    // 自动跟随：只在底部、且开关打开时滚动
-    LaunchedEffect(filtered.size, autoScroll) {
+    val tail = filtered.lastOrNull()?.stableKey
+    // Reset the anchor when the background filter actually publishes its new result.
+    var seenKey by remember(result.first) { mutableStateOf(tail) }
+    val pendingNew = remember(filtered, seenKey) {
+        if (seenKey == null) 0 else filtered.lastIndex - filtered.indexOfLast { it.stableKey == seenKey }
+    }
+    LaunchedEffect(tail, filtered.size, autoScroll) {
         if (autoScroll && !listState.canScrollForward && filtered.isNotEmpty()) {
             listState.scrollToItem(filtered.lastIndex)
         }
     }
-    // 在底部时把「已看到」同步到最新
-    LaunchedEffect(isAtBottom, filtered.size) {
-        if (isAtBottom) seenCount = filtered.size
+    LaunchedEffect(isAtBottom, tail) {
+        if (isAtBottom || tail == null || seenKey == null) seenKey = tail
+    }
+    var copyCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(copyCount) {
+        if (copyCount != 0) {
+            delay(GlassMotion.ResultHold)
+            copyCount = 0
+        }
     }
 
     // 导出走 SAF：不需要存储权限，API 23 可用
@@ -320,6 +333,7 @@ internal fun LogsTab(langZh: Boolean) {
                         ) {
                             LogLevel.entries.filter { it != LogLevel.UNKNOWN }.forEach { lv ->
                                 val on = lv in activeLevels
+                                val levelFill = motionColor(if (on) colors.accentContainer else Color.Transparent)
                                 FilterChip(
                                     selected = on,
                                     onClick = {
@@ -332,17 +346,20 @@ internal fun LogsTab(langZh: Boolean) {
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = colors.accentContainer,
+                                        containerColor = levelFill,
+                                        selectedContainerColor = levelFill,
                                         selectedLabelColor = colors.accent
                                     )
                                 )
                             }
+                            val diagFill = motionColor(if (showDiagOnly) colors.accentContainer else Color.Transparent)
                             FilterChip(
                                 selected = showDiagOnly,
                                 onClick = { showDiagOnly = !showDiagOnly },
                                 label = { Text(T("仅诊断", "Diag only", langZh), fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = colors.accentContainer,
+                                    containerColor = diagFill,
+                                    selectedContainerColor = diagFill,
                                     selectedLabelColor = colors.accent
                                 )
                             )
@@ -355,32 +372,38 @@ internal fun LogsTab(langZh: Boolean) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(onClick = { paused = !paused }) {
-                                Text(
-                                    if (paused) T("继续", "Resume", langZh) else T("暂停", "Pause", langZh),
-                                    fontSize = 12.sp,
-                                    color = if (paused) colors.statusWarn else colors.accent
-                                )
+                                Crossfade(paused, animationSpec = motionSpec(tween(GlassMotion.ShortFade, easing = HarmonyEasing))) { stopped ->
+                                    Text(
+                                        if (stopped) T("继续", "Resume", langZh) else T("暂停", "Pause", langZh),
+                                        fontSize = 12.sp,
+                                        color = if (stopped) colors.statusWarn else colors.accent
+                                    )
+                                }
                             }
                             TextButton(onClick = { autoScroll = !autoScroll }) {
                                 Text(
                                     if (autoScroll) T("跟随开", "Follow on", langZh)
                                     else T("跟随关", "Follow off", langZh),
                                     fontSize = 12.sp,
-                                    color = if (autoScroll) colors.accent else colors.textTertiary
+                                    color = motionColor(if (autoScroll) colors.accent else colors.textTertiary)
                                 )
                             }
                             TextButton(onClick = {
                                 clipboard.setText(
                                     AnnotatedString(filtered.joinToString("\n") { it.raw })
                                 )
+                                copyCount++
                             }) {
-                                Text(T("复制", "Copy", langZh), fontSize = 12.sp, color = colors.accent)
+                                Crossfade(copyCount != 0, animationSpec = motionSpec(GlassMotion.quickEase())) { copied ->
+                                    Text(if (copied) T("已复制", "Copied", langZh) else T("复制", "Copy", langZh),
+                                        fontSize = 12.sp, color = colors.accent)
+                                }
                             }
                             TextButton(onClick = { exportLauncher.launch("orbit-logs.txt") }) {
                                 Text(T("导出", "Export", langZh), fontSize = 12.sp, color = colors.accent)
                             }
                             TextButton(onClick = {
-                                AppLogger.clear(); rawText = ""; seenCount = 0
+                                AppLogger.clear(); rawText = ""; seenKey = null; expandedKey = null
                             }) {
                                 Text(T("清空", "Clear", langZh), fontSize = 12.sp, color = colors.statusBad)
                             }
@@ -434,14 +457,13 @@ internal fun LogsTab(langZh: Boolean) {
 
             if (!collectionOn || filtered.isEmpty()) {
                 Box(modifier = listModifier, contentAlignment = Alignment.Center) {
-                    Text(
-                        when {
-                            !collectionOn -> T("日志采集已关闭", "Collection is off", langZh)
-                            entries.isEmpty() -> T("暂无日志", "No logs yet", langZh)
-                            else -> T("没有符合条件的日志", "No matching logs", langZh)
-                        },
-                        color = colors.textTertiary, fontSize = 13.sp
-                    )
+                    val message = when {
+                        !collectionOn -> T("日志采集已关闭", "Collection is off", langZh)
+                        entries.isEmpty() -> T("暂无日志", "No logs yet", langZh)
+                        else -> T("没有符合条件的日志", "No matching logs", langZh)
+                    }
+                    Text(message, modifier = Modifier.resultFade(message),
+                        color = colors.textTertiary, fontSize = 13.sp)
                 }
             } else {
                 LazyColumn(
@@ -460,14 +482,14 @@ internal fun LogsTab(langZh: Boolean) {
                         // 用内容的稳定 key，不用 index —— 环形缓冲丢头部后 index 会整体前移，
                         // 用 index 会让全列表 key 失效（见 LogEntry.stableKey 的说明）。
                         key = { _, entry -> entry.stableKey }
-                    ) { index, entry ->
+                    ) { _, entry ->
                         LogRow(
                             entry = entry,
-                            expanded = expandedIndex == index,
+                            expanded = expandedKey == entry.stableKey,
                             langZh = langZh,
                             colors = colors,
                             onClick = {
-                                expandedIndex = if (expandedIndex == index) null else index
+                                expandedKey = if (expandedKey == entry.stableKey) null else entry.stableKey
                             }
                         )
                     }
@@ -476,15 +498,31 @@ internal fun LogsTab(langZh: Boolean) {
         }
 
         // ── 新日志浮标：不在底部时出现，点击跳到底部 ──
-        if (pendingNew > 0 && !isAtBottom && filtered.isNotEmpty()) {
+        val showBadge = pendingNew > 0 && !isAtBottom && collectionOn
+        val rise = with(LocalDensity.current) { 10.dp.roundToPx() }
+        val enter = when (motion) {
+            OrbitMotionMode.Full -> fadeIn(tween(GlassMotion.Icon, easing = HarmonyEasing)) +
+                slideInVertically(tween(GlassMotion.Detail, easing = HarmonyEasing)) { rise } +
+                scaleIn(tween(GlassMotion.Detail, easing = HarmonyEasing), initialScale = 0.96f)
+            OrbitMotionMode.Reduced -> fadeIn(tween(100, easing = HarmonyEasing))
+            OrbitMotionMode.Off -> EnterTransition.None
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showBadge,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = liquidGlassNavBarBottomPadding() + 8.dp),
+            enter = enter,
+            exit = if (motion == OrbitMotionMode.Off) ExitTransition.None
+                else fadeOut(tween(GlassMotion.ShortFade, easing = HarmonyEasing))
+        ) {
+            var count by remember { mutableIntStateOf(pendingNew) }
+            LaunchedEffect(pendingNew) { if (pendingNew > 0) count = pendingNew }
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = liquidGlassNavBarBottomPadding() + 8.dp)
                     .clip(RoundedCornerShape(50))
                     .background(colors.accent)
-                    .clickable {
-                        seenCount = filtered.size
+                    .clickable(enabled = showBadge) {
+                        seenKey = tail
                         scope.launch {
                             if (motion == OrbitMotionMode.Full) listState.animateScrollToItem(filtered.lastIndex)
                             else listState.scrollToItem(filtered.lastIndex)
@@ -493,7 +531,7 @@ internal fun LogsTab(langZh: Boolean) {
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
-                    T("↓ $pendingNew 条新日志", "↓ $pendingNew new", langZh),
+                    T("↓ 有 $count 条新日志", "↓ $count new", langZh),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -525,7 +563,12 @@ private fun LogRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(if (expanded) colors.surface else Color.Transparent)
+            .background(motionColor(if (expanded) colors.surface else Color.Transparent))
+            .then(
+                if (truncated && entry.message.length <= 2048 && LocalOrbitMotion.current == OrbitMotionMode.Full)
+                    Modifier.animateContentSize(tween(GlassMotion.Detail, easing = HarmonyEasing))
+                else Modifier
+            )
             .clickable { onClick() }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)

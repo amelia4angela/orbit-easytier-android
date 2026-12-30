@@ -64,6 +64,7 @@ import com.easytier.ui.theme.*
 import com.easytier.ui.glass.GlassTier
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -1090,9 +1091,10 @@ fun ConfigForm(
                 val pCtx = LocalContext.current
                 val pClipboard = LocalClipboardManager.current
                 var pCopiedName by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(pCopiedName) {
+                var copyRevision by remember { mutableIntStateOf(0) }
+                LaunchedEffect(copyRevision) {
                     if (pCopiedName != null) {
-                        kotlinx.coroutines.delay(1500)
+                        kotlinx.coroutines.delay(GlassMotion.ResultHold)
                         pCopiedName = null
                     }
                 }
@@ -1283,10 +1285,9 @@ fun ConfigForm(
                             // 服务端公钥、AllowedIPs、Endpoint），拿不到就不画按钮。
                             val pCfg = portalCfgByName[cName]
                             if (pCfg != null) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentCopy,
-                                    contentDescription = T("复制配置", "Copy config", langZh),
-                                    tint = if (pCopiedName == cName) colors.accent else colors.textTertiary,
+                                androidx.compose.animation.Crossfade(
+                                    targetState = pCopiedName == cName,
+                                    animationSpec = motionSpec(tween(GlassMotion.Icon, easing = HarmonyEasing)),
                                     modifier = Modifier
                                         .padding(top = 10.dp)
                                         .size(22.dp)
@@ -1294,8 +1295,17 @@ fun ConfigForm(
                                         .glassPress(pressScale = GlassMotion.IconScale) {
                                             pClipboard.setText(AnnotatedString(pCfg.clientConfig))
                                             pCopiedName = cName
+                                            copyRevision++
                                         }
-                                )
+                                ) { copied ->
+                                    Icon(
+                                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = if (copied) T("已复制", "Copied", langZh)
+                                            else T("复制配置", "Copy config", langZh),
+                                        tint = if (copied) colors.accent else colors.textTertiary,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Outlined.SaveAlt,

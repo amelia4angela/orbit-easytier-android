@@ -6,7 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,4 +49,14 @@ internal fun Modifier.expansionArrow(expanded: Boolean): Modifier {
         target, tween(180, easing = HarmonyEasing), label = "expandArrow"
     ) else null
     return graphicsLayer { rotationZ = angle?.value ?: target }
+}
+
+/** Keep the last message readable during exit, even if typing clears validation immediately. */
+@Composable
+internal fun OrbitValidationMessage(error: String?, content: @Composable (String) -> Unit) {
+    OrbitExpandableContent(error != null) {
+        var previous by remember { mutableStateOf(error.orEmpty()) }
+        if (error != null) SideEffect { previous = error }
+        content(error ?: previous)
+    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.AclGroupDeclare
 import com.easytier.ui.HmTextField
+import com.easytier.ui.OrbitValidationMessage
 import com.easytier.ui.HmTextButton
 import com.easytier.ui.T
 import com.easytier.ui.glass.GlassRadius
@@ -116,9 +117,9 @@ fun AclGroupInlineEditor(
             modifier = Modifier.padding(top = 10.dp)
         )
 
-        if (error != null) {
+        OrbitValidationMessage(error) { message ->
             Text(
-                text = error!!,
+                text = message,
                 color = colors.dangerText,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,

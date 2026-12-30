@@ -1,5 +1,8 @@
 package com.easytier.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.graphics.Color
 import com.easytier.ui.glass.GlassMotion
@@ -92,4 +95,15 @@ internal fun motionColor(target: Color, duration: Int = GlassMotion.Icon): Color
     return animateColorAsState(
         target, motionSpec(tween(duration, easing = HarmonyEasing)), label = "orbitColor"
     ).value
+}
+
+/** Fade only the new result, without retaining a previous value (e.g. an unmasked IP). */
+@Composable
+internal fun Modifier.resultFade(revision: Any?): Modifier {
+    val mode = LocalOrbitMotion.current
+    if (mode == OrbitMotionMode.Off || revision == null) return this
+    val opacity = remember(revision) { Animatable(0.45f) }
+    val spec = motionSpec(GlassMotion.quick)
+    LaunchedEffect(opacity, mode) { opacity.animateTo(1f, spec) }
+    return graphicsLayer { alpha = opacity.value }
 }

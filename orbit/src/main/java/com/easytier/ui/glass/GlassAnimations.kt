@@ -24,6 +24,7 @@ object GlassMotion {
     const val Settings = 260
     const val Sheet = 260
     const val Result = 160
+    const val ResultHold = 1200L
     const val ShortFade = 120
     const val Detail = 180
     const val Connection = 220

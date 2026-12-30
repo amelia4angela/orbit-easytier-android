@@ -118,6 +118,7 @@ internal fun ConfigTab(
     val colors = currentColors()
     val glass = glassColors()
     val scrollState = rememberScrollState()
+    var saved by remember(currentConfigName) { mutableStateOf(false) }
     var hasUnsaved by remember { mutableStateOf(false) }
     var lastConfig by remember { mutableStateOf(config) }
     // 阶段 C：次要操作（管理/编辑器/删除）收进「更多」菜单后的展开状态
@@ -135,11 +136,17 @@ internal fun ConfigTab(
     // ⏱ Debounced auto-save: when config text fields change, wait 3s idle then auto-save
     LaunchedEffect(config) {
         if (config != lastConfig) {
+            saved = false
             hasUnsaved = true
             lastConfig = config
             delay(3000L)
             onAutoSaveConfig()
             hasUnsaved = false
+            if (currentConfigName.isNotEmpty()) {
+                saved = true
+                delay(GlassMotion.ResultHold)
+                saved = false
+            }
         }
     }
 
@@ -215,13 +222,18 @@ internal fun ConfigTab(
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(Modifier.weight(1f))
-                            if (hasUnsaved) {
-                                Text(
-                                    "● ${T("未保存", "Unsaved", langZh)}",
-                                    color = colors.accentLight,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                            if (hasUnsaved || saved) {
+                                androidx.compose.animation.Crossfade(
+                                    saved, animationSpec = motionSpec(GlassMotion.quickEase())
+                                ) { done ->
+                                    Text(
+                                        if (done) T("已保存", "Saved", langZh)
+                                        else "● ${T("未保存", "Unsaved", langZh)}",
+                                        color = if (done) colors.statusGood else colors.accentLight,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 Spacer(Modifier.width(6.dp))
                             }
                             if (!locked) {

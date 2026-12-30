@@ -521,7 +521,6 @@ internal fun LogsTab(langZh: Boolean) {
                     .clip(RoundedCornerShape(50))
                     .background(colors.accent)
                     .clickable(enabled = showBadge) {
-                        seenKey = tail
                         scope.launch {
                             if (motion == OrbitMotionMode.Full) listState.animateScrollToItem(filtered.lastIndex)
                             else listState.scrollToItem(filtered.lastIndex)

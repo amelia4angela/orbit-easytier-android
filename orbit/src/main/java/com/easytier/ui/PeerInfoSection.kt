@@ -112,34 +112,32 @@ fun PeerInfoSection(
                         )
                         Spacer(Modifier.width(4.dp))
                         Icon(
-                            imageVector = if (expanded) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = if (expanded) {
                                 T("收起", "Collapse", langZh)
                             } else {
                                 T("展开", "Expand", langZh)
                             },
                             tint = colors.textTertiary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).expansionArrow(expanded)
                         )
                     }
                 }
 
-                if (expanded) allNodes.forEachIndexed { index, item ->
-                    key(item.ip) {
-                        PeerRow(item = item, colors = colors, langZh = langZh)
-                    }
-                    if (index < allNodes.size - 1) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(GlassSize.hairline)
-                                .background(glass.border)
-                        )
+                OrbitExpandableContent(expanded, fadeOnly = true) {
+                    allNodes.forEachIndexed { index, item ->
+                        key(item.ip) {
+                            PeerRow(item = item, colors = colors, langZh = langZh)
+                        }
+                        if (index < allNodes.size - 1) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(GlassSize.hairline)
+                                    .background(glass.border)
+                            )
+                        }
                     }
                 }
             } else {
@@ -315,11 +313,7 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
             }
         }
 
-        AnimatedVisibility(
-            visible = detailOpen,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
+        OrbitExpandableContent(detailOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

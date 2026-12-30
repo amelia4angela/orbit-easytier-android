@@ -1433,11 +1433,10 @@ internal fun FormCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (collapsible) {
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.ExpandLess
-                                          else Icons.Outlined.ExpandMore,
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
                             tint = colors.textTertiary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).expansionArrow(expanded)
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -1458,17 +1457,7 @@ internal fun FormCard(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showContent,
-                enter = expandVertically(
-                    animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
-                    expandFrom = Alignment.Top
-                ) + fadeIn(animationSpec = tween(180, delayMillis = 40)),
-                exit = shrinkVertically(
-                    animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
-                    shrinkTowards = Alignment.Top
-                ) + fadeOut(animationSpec = tween(120))
-            ) {
+            OrbitExpandableContent(showContent) {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1508,11 +1497,10 @@ internal fun FormSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (expanded) Icons.Outlined.ExpandLess
-                              else Icons.Outlined.ExpandMore,
+                imageVector = Icons.Outlined.ExpandMore,
                 contentDescription = null,
                 tint = colors.textTertiary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(16.dp).expansionArrow(expanded)
             )
             Spacer(Modifier.width(4.dp))
             Text(
@@ -1523,17 +1511,7 @@ internal fun FormSection(
                 letterSpacing = 0.5.sp
             )
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(
-                animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
-                expandFrom = Alignment.Top
-            ) + fadeIn(animationSpec = motionSpec(tween(160, delayMillis = 30))),
-            exit = shrinkVertically(
-                animationSpec = tween(180, easing = HarmonyEasing),
-                shrinkTowards = Alignment.Top
-            ) + fadeOut(animationSpec = tween(100))
-        ) {
+        OrbitExpandableContent(expanded) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -659,7 +659,7 @@ fun ThemePage(
         )
 
         // 换一张：仅在线模式可见
-        if (bgMode == BgMode.ONLINE) {
+        OrbitExpandableContent(bgMode == BgMode.ONLINE) {
             BgRefreshRow(
                 langZh = langZh,
                 busy = bgBusy,

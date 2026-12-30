@@ -292,7 +292,7 @@ internal fun ConfigTab(
                 //  3) 三项横排太挤（每个只占 1/3 宽，文字会被截），所以**竖排**。
                 //
                 // 「更多」按钮的 icon 固定朝下，展开后不再翻转（翻转会让按钮内容变化）。
-                if (showMoreMenu) {
+                OrbitExpandableContent(showMoreMenu) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)

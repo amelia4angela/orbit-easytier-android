@@ -258,24 +258,19 @@ internal fun LogsTab(langZh: Boolean) {
                             )
                             Spacer(Modifier.width(4.dp))
                             Icon(
-                                imageVector = if (metaExpanded) {
-                                    Icons.Outlined.ExpandLess
-                                } else {
-                                    Icons.Outlined.ExpandMore
-                                },
+                                imageVector = Icons.Outlined.ExpandMore,
                                 contentDescription = if (metaExpanded) {
                                     T("收起", "Collapse", langZh)
                                 } else {
                                     T("展开", "Expand", langZh)
                                 },
                                 tint = colors.textTertiary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp).expansionArrow(metaExpanded)
                             )
                         }
                     }
 
-                    if (metaExpanded) {
-
+                    OrbitExpandableContent(metaExpanded, spacing = 10.dp) {
                     if (!collectionOn) {
                         Text(
                             T(

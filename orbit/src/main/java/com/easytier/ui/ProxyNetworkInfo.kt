@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,8 +15,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -47,7 +55,7 @@ enum class NetworkType(val labelZh: String, val labelEn: String) {
  * stays `null` and the UI says so.
  *
  * [organization] [asn] [ipType] [riskTags] [apiSource] [level] are only filled by the detailed
- * probe ([fetchDetailedNetworkInfo]); the lightweight 60 s card probe leaves them `null`.
+ * probe (see [ProxyNetworkProbe]); the lightweight card probe leaves them `null`.
  */
 data class ProxyNetworkInfo(
     val countryCode: String? = null,
@@ -103,12 +111,6 @@ private fun networkSnapshot(context: Context): ProxyNetworkInfo {
         } == true
     )
 }
-
-internal fun ProxyNetworkInfo.ipv6OrPrevious(old: ProxyNetworkInfo): String? =
-    ipv6 ?: old.ipv6.takeIf {
-        !ipv6Unavailable && network != null && network == old.network &&
-            networkType != NetworkType.NONE && networkType == old.networkType
-    }
 
 /** [ProxyNetworkInfo.ipType] 的 token → 文案。未知 token 原样返回。 */
 fun ipTypeLabel(token: String?, langZh: Boolean): String? = when (token) {
@@ -223,11 +225,8 @@ object ProxyNetworkProbe {
         DetailSource("https://ipwho.is/", ::parseIpWhoIs)
     )
 
-    /** 明细链整体软截止：三个源都不答也只是让面板继续显示旧值。 */
+    /** 明细链整体软截止：超时后降级到纯 IP 探测。 */
     private const val DETAIL_DEADLINE_MS = 16_000L
-
-    /** 非强制刷新时，这份缓存能复用多久（面板反复开关不重复打 API）。 */
-    private const val DETAIL_CACHE_MS = 20_000L
 
     /** IP literal guard: hex digits + '.'/':' only, so a captive-portal HTML page is rejected. */
     private val IP_LITERAL = Regex("^[0-9A-Fa-f:.]+$")
@@ -235,82 +234,37 @@ object ProxyNetworkProbe {
     /** `AS4134` 形式校验。 */
     private val ASN_LITERAL = Regex("^AS\\d{1,10}$")
 
-    /** 上一次成功拿到的明细（只在内存里；刷新失败时原样返回，UI 不闪空）。 */
-    @Volatile
-    private var lastGood: ProxyNetworkInfo? = null
+    // Cancelling a UI effect cannot interrupt blocking HttpURLConnection calls.
+    // Hold the lock until both address families finish, even across tab recreation.
+    private val probeLock = Mutex()
 
-    @Volatile
-    private var lastGoodAt: Long = 0L
-
-    suspend fun probe(context: Context): ProxyNetworkInfo = withContext(Dispatchers.IO) {
-        val snapshot = networkSnapshot(context)
-        if (snapshot.networkType == NetworkType.NONE) {
-            return@withContext snapshot
-        }
-        val ipv6 = async { fetchIpv6() }
-        val ip = fetchIp()
-        // Country only makes sense together with an IP; skip the extra request if we have none.
-        val country = if (ip != null) fetchCountryCode(ip) else null
-        snapshot.copy(countryCode = country, ip = ip, ipv6 = ipv6.await())
-    }
-
-    /**
-     * 明细探测（面板用）。与 [probe] 共用同一套 [httpGet] / IP 校验，不是第二条请求链路。
-     *
-     * 降级链：ip-api.com → ipapi.co → ipwho.is → 原有 IP 端点（只拿 IP）。
-     * 失败时由面板按地址族保留上一次成功值。
-     *
-     * @param forceRefresh true = 跳过 20 s 内存缓存（下拉/点刷新）
-     */
-    suspend fun probeDetailed(context: Context, forceRefresh: Boolean): ProxyNetworkInfo =
+    suspend fun probe(context: Context, detailed: Boolean): ProxyNetworkInfo = probeLock.withLock {
         withContext(Dispatchers.IO) {
             val snapshot = networkSnapshot(context)
-            val transport = snapshot.networkType
-            fun withSnapshot(info: ProxyNetworkInfo, ipv6: String?) = info.copy(
-                networkType = transport, network = snapshot.network,
-                ipv6Unavailable = snapshot.ipv6Unavailable, ipv6 = ipv6
-            )
-            val cached = lastGood
-            if (!forceRefresh && cached != null &&
-                System.currentTimeMillis() - lastGoodAt < DETAIL_CACHE_MS
-            ) {
-                return@withContext withSnapshot(cached, snapshot.ipv6OrPrevious(cached))
-            }
-            if (transport == NetworkType.NONE) {
-                // 无网时由面板保留当前显示值，避免旧缓存覆盖新地址。
-                return@withContext snapshot
-            }
+            if (snapshot.networkType == NetworkType.NONE) return@withContext snapshot
 
             val ipv6 = async { fetchIpv6() }
-            val details = fetchDetailed()
+            val details = if (detailed) fetchDetailed() else null
+            val result = details ?: if (detailed) {
+                val fallback = fetchIpWithSource()
+                ProxyNetworkInfo(ip = fallback?.first, apiSource = fallback?.second)
+            } else {
+                val ip = fetchIp()
+                ProxyNetworkInfo(ip = ip, countryCode = ip?.let { fetchCountryCode(it) })
+            }
             val v6 = ipv6.await()
-            if (details != null) {
-                val result = withSnapshot(details, v6)
-                lastGood = result
-                lastGoodAt = System.currentTimeMillis()
-                return@withContext result
+            val current = networkSnapshot(context)
+            if (snapshot.network != current.network || snapshot.networkType != current.networkType) {
+                return@withContext current
             }
-
-            // 明细源全挂 → 最后兜底只拿 IP（原有三个端点）。
-            val legacy = fetchIpWithSource()
-            if (legacy != null) {
-                val (ip, source) = legacy
-                // 同一个 IP：保留旧的组织/ASN（它们来自更丰富的源），只更新网络类型。
-                val sameIp = cached?.takeIf { it.ip == ip }
-                val result = if (sameIp != null) {
-                    withSnapshot(sameIp, v6)
-                } else {
-                    snapshot.copy(ip = ip, ipv6 = v6, apiSource = source)
-                }
-                lastGood = result
-                lastGoodAt = System.currentTimeMillis()
-                return@withContext result
-            }
-
-            snapshot.copy(ipv6 = v6)
+            result.copy(
+                networkType = current.networkType, network = current.network,
+                ipv6Unavailable = current.ipv6Unavailable, ipv6 = v6
+            )
         }
+    }
 
-    private fun fetchDetailed(): ProxyNetworkInfo? {
+    private suspend fun fetchDetailed(): ProxyNetworkInfo? {
         val deadline = System.currentTimeMillis() + DETAIL_DEADLINE_MS
         for (source in DETAIL_SOURCES) {
             if (System.currentTimeMillis() >= deadline) break
@@ -321,17 +275,17 @@ object ProxyNetworkProbe {
         return null
     }
 
-    private fun fetchIpv6(): String? {
+    private suspend fun fetchIpv6(): String? {
         val value = httpGet("https://api6.ipify.org")?.trim() ?: return null
         // Only numeric literals reach InetAddress, never a hostname.
         if (value.length !in 3..45 || ':' !in value || !IP_LITERAL.matches(value)) return null
         return value.takeIf { runCatching { InetAddress.getByName(it) is Inet6Address }.getOrDefault(false) }
     }
 
-    private fun fetchIp(): String? = fetchIpWithSource()?.first
+    private suspend fun fetchIp(): String? = fetchIpWithSource()?.first
 
     /** IP + 应答它的端点主机名（用于 apiSource）。 */
-    private fun fetchIpWithSource(): Pair<String, String>? {
+    private suspend fun fetchIpWithSource(): Pair<String, String>? {
         val deadline = System.currentTimeMillis() + DEADLINE_MS
         for (endpoint in IP_ENDPOINTS) {
             if (System.currentTimeMillis() >= deadline) break
@@ -343,7 +297,7 @@ object ProxyNetworkProbe {
         return null
     }
 
-    private fun fetchCountryCode(ip: String): String? {
+    private suspend fun fetchCountryCode(ip: String): String? {
         for (template in COUNTRY_ENDPOINTS) {
             val body = httpGet(String.format(template, ip)) ?: continue
             val code = runCatching {
@@ -531,12 +485,14 @@ object ProxyNetworkProbe {
         return withPrefix.takeIf { ASN_LITERAL.matches(it) }
     }
 
-    private fun httpGet(url: String): String? {
+    private suspend fun httpGet(url: String): String? {
+        currentCoroutineContext().ensureActive()
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
+                useCaches = false
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Orbit/Android")
@@ -604,10 +560,8 @@ private fun transportOf(caps: NetworkCapabilities): NetworkType? = when {
     else -> null
 }
 
-private const val IP_REFRESH_INTERVAL_MS = 60_000L
-
-/** 未启动代理时的慢速刷新：仍然跟踪设备出口 IP，只是不每分钟打一次第三方 API。 */
-private const val IP_IDLE_REFRESH_INTERVAL_MS = 180_000L
+private const val IP_REFRESH_INTERVAL_MS = 18_000L
+private const val IP_IDLE_REFRESH_INTERVAL_MS = 60_000L
 
 /** 切网时合并 NetworkCallback 连发事件的抖动窗口。 */
 private const val NETWORK_CHANGE_DEBOUNCE_MS = 600L
@@ -618,54 +572,41 @@ private class DetailSource(
     val parse: (String) -> ProxyNetworkInfo?
 )
 
-/**
- * 出站 IP 面板的数据入口。
- *
- * 与启动卡片的 [rememberProxyNetworkInfo] 共用 [ProxyNetworkProbe] 的 HTTP 与 IP 校验，
- * 只是走「字段丰富」的那条降级链。失败时由面板保留上一次成功值，
- * 所以面板刷新失败不会清空已有数据，也不会伪造任何字段。
- *
- * @param forceRefresh true = 用户点了刷新，跳过 20 s 缓存
- */
-suspend fun fetchDetailedNetworkInfo(
-    context: Context,
-    forceRefresh: Boolean = false
-): ProxyNetworkInfo = ProxyNetworkProbe.probeDetailed(context, forceRefresh)
+internal class ExitIpState {
+    var info by mutableStateOf(ProxyNetworkInfo())
+    var loading by mutableStateOf(false)
+    var revision by mutableIntStateOf(0)
+    var refreshTick by mutableIntStateOf(0)
+}
 
-/**
- * Wires [ProxyNetworkProbe] into composition.
- *
- * 语义（重要）：这里探测并展示的是**设备出口 IP**——手机浏览网页时在公网上露出的地址，
- * 与 EasyTier 隧道内的虚拟 IP（`10.144.144.x`）是两回事。所以「代理没启动却显示 IP」
- * 是正确行为，不是残留、也不是泄漏：用户随时能看到自己当前的公网出口。
- *
- * 既然语义与连接状态无关，[active] 就**不再决定有没有数据**，只决定两件事：
- *  - 刷新频率：运行中 60 s 一次；未运行 180 s 一次（仍跟踪出口，只是省流量/省电）
- *  - 提示含义：连接状态本身由启动卡片的状态行表达，网络行只描述「设备当前出口」
- *
- * 断开连接不清空：刷新失败（无网 / 端点全挂）时保留上一次成功结果，只更新网络类型。
- * 网络切换（Wi-Fi ↔ 移动数据、VPN 起落）由 [ConnectivityManager.NetworkCallback] 触发立即重查。
- */
+// Both surfaces consume the same completed sample, including partial failures.
 @Composable
-fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
+internal fun rememberProxyNetworkInfo(active: Boolean, detailed: Boolean): ExitIpState {
     val context = LocalContext.current
-
-    // 初值只有网络类型（还没有 IP）；下面第一次 effect 立刻查一次，App 一起来就有数。
-    var info by remember {
-        mutableStateOf(ProxyNetworkInfo(networkType = networkTypeOf(context)))
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember(lifecycle) { mutableStateOf(false) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> foreground = true
+                Lifecycle.Event.ON_PAUSE -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
-    // 网络切换代次：Wi-Fi ↔ 移动数据、VPN 起落都会 +1，用来立刻重查一次。
-    var networkGeneration by remember { mutableIntStateOf(0) }
+    var networkChangedAt by remember { mutableStateOf(0L) }
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                networkGeneration++
+                networkChangedAt = SystemClock.elapsedRealtime()
             }
 
             override fun onLost(network: Network) {
-                networkGeneration++
+                networkChangedAt = SystemClock.elapsedRealtime()
             }
         }
         if (cm == null) {
@@ -688,25 +629,25 @@ fun rememberProxyNetworkInfo(active: Boolean): ProxyNetworkInfo {
         }
     }
 
-    // 分支说明：
-    //  - 进入组合立刻查一次（不等 active，也不管上次是断开还是连接）
-    //  - active 变化 / 网络切换 / 重进页面都会重启本 effect → 立即重查
-    //  - 之后按 active 决定的周期继续刷新（运行中 60 s，未运行 180 s）
-    LaunchedEffect(active, networkGeneration) {
-        // 网络刚变化：等 600 ms 合并 onAvailable/onLost 的连发，避免一次切网打好几轮请求。
-        if (networkGeneration > 0) delay(NETWORK_CHANGE_DEBOUNCE_MS)
+    // Invalidate both addresses synchronously, including a switch between two Wi-Fi networks.
+    val state = remember(context, active, foreground, networkChangedAt) {
+        ExitIpState().apply { info = networkSnapshot(context) }
+    }
+    LaunchedEffect(state, detailed, state.refreshTick) {
+        if (!foreground) return@LaunchedEffect
         while (true) {
-            val fresh = ProxyNetworkProbe.probe(context)
-            // 两个地址族独立保留上次成功值，国家代码只跟随同一 IPv4。
-            info = fresh.copy(
-                ip = fresh.ip ?: info.ip,
-                ipv6 = fresh.ipv6OrPrevious(info),
-                countryCode = fresh.countryCode ?: info.countryCode.takeIf {
-                    fresh.ip == null || fresh.ip == info.ip
-                }
-            )
+            state.loading = true
+            try {
+                // Only debounce the remaining part of a network callback burst.
+                val remaining = networkChangedAt + NETWORK_CHANGE_DEBOUNCE_MS - SystemClock.elapsedRealtime()
+                if (remaining > 0) delay(remaining)
+                state.info = ProxyNetworkProbe.probe(context, detailed)
+                state.revision++
+            } finally {
+                state.loading = false
+            }
             delay(if (active) IP_REFRESH_INTERVAL_MS else IP_IDLE_REFRESH_INTERVAL_MS)
         }
     }
-    return info
+    return state
 }

@@ -60,10 +60,9 @@ internal fun StatusTab(
         }
     }
 
-    // 设备出口 IP / 国家码 / 网络类型：与隧道状态解耦 —— 一进页面就查一次，断开也不清空
-    // （这是「设备公网出口」，不是隧道内虚拟 IP，未启动代理时显示才是正确的）。
-    // active 只决定刷新频率：运行中 60s，未运行时 180s；切网/切前后台会立即重查。
-    val networkInfo = rememberProxyNetworkInfo(active = isConnected)
+    var showIpSheet by remember { mutableStateOf(false) }
+    val exitIp = rememberProxyNetworkInfo(active = isConnected, detailed = showIpSheet)
+    val networkInfo = exitIp.info
 
     // 诊断数据（阶段 D）：从 AppLogger 的真实日志解析，与日志页共用同一套 LogEntry 解析器。
     // 运行中 5s 刷一次，未运行 15s —— 比日志页(2s)慢，避免仪表盘常驻时无谓开销。
@@ -78,7 +77,6 @@ internal fun StatusTab(
     // 隐藏 IP（只影响显示）：启动时从 prefs 读一次，拨动开关即落盘；面板与卡片共用这份状态。
     val context = LocalContext.current
     var hideIp by remember { mutableStateOf(IpMask.isHidden(context)) }
-    var showIpSheet by remember { mutableStateOf(false) }
 
     // 节点卡折叠状态由这里持有：折叠是页面级状态，放在卡片内部的话，
     // 切 Tab 回来、或者重新连接时会丢。两栏布局也要用，所以提到分支外层。
@@ -193,7 +191,7 @@ internal fun StatusTab(
     OutboundIpSheet(
         visible = showIpSheet,
         onDismiss = { showIpSheet = false },
-        seed = networkInfo,
+        exitIp = exitIp,
         langZh = langZh,
         hideIp = hideIp,
         onHideIpChange = { next ->

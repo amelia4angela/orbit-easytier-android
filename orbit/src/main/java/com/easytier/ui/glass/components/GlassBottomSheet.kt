@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.easytier.ui.theme.DialogNavigationBars
 import com.easytier.ui.glass.GlassLevel
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassSpace
@@ -112,12 +111,12 @@ fun GlassBottomSheet(
     }
     val scope = rememberCoroutineScope()
     val dismissThresholdPx = with(LocalDensity.current) { 96.dp.toPx() }
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Dialog(
         onDismissRequest = { if (visible) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        DialogNavigationBars()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -126,6 +125,7 @@ fun GlassBottomSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { if (visible) onDismiss() }
+                .safeDrawingPadding()
         ) {
             OrbitOverlay(sheetState, OverlayKind.Sheet, Modifier.align(Alignment.BottomCenter)) {
                 GlassSurface(
@@ -151,7 +151,7 @@ fun GlassBottomSheet(
                         start = GlassSpace.lg,
                         end = GlassSpace.lg,
                         top = GlassSpace.sm,
-                        bottom = GlassSpace.xxl + navBottom
+                        bottom = GlassSpace.xxl
                     )
                 ) {
                     Column(

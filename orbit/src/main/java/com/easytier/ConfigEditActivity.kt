@@ -56,6 +56,7 @@ import com.easytier.ui.glass.glassColors
 import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.rememberGlassLevel
 import com.easytier.ui.theme.EasyTierTheme
+import com.easytier.ui.theme.configureOrbitInsets
 import com.easytier.ui.theme.ProvideThemeMode
 import com.easytier.ui.theme.currentColors
 import org.json.JSONObject
@@ -85,7 +86,6 @@ class ConfigEditActivity : AppCompatActivity() {
 
     private var currentConfigName = "default"
     private var langZh = true
-    private var isDarkTheme = false
     /** 待写入的 .toml 内容（SAF 选完位置后才写） */
     private var pendingExportToml: String? = null
 
@@ -108,11 +108,13 @@ class ConfigEditActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.configureOrbitInsets()
 
         langZh = getSharedPreferences("easytier_lang", MODE_PRIVATE)
             .getBoolean("lang_zh", true)
-        isDarkTheme = getSharedPreferences("easytier_theme", MODE_PRIVATE)
-            .getBoolean("dark_theme", false)
+        val themePrefs = getSharedPreferences("easytier_theme", MODE_PRIVATE)
+        val dynamicColor = themePrefs.getBoolean("dynamic_color", false)
+        val savedDark = themePrefs.getBoolean("dark_theme", false)
         currentConfigName = intent?.getStringExtra(EXTRA_CURRENT_CONFIG) ?: "default"
 
         // 全局材质引擎：独立 Activity 也要在首帧前加载（否则从主界面跳进来会用默认倍率画一帧）
@@ -125,6 +127,7 @@ class ConfigEditActivity : AppCompatActivity() {
         setOrbitContent {
             // 独立的 Activity 也有自己的组合：同样在顶层读一次用户选择（<33 恒为 UNIVERSAL）。
             ProvideThemeMode {
+            val isDarkTheme = if (dynamicColor) androidx.compose.foundation.isSystemInDarkTheme() else savedDark
             EasyTierTheme(darkTheme = isDarkTheme) {
             // 液态玻璃作用域：只提供调色板 + 质量档位，ConfigForm 的卡片/分组容器
             // （flGlassCard → glassCard）按档位渲染；编辑逻辑与此无关，一行未动。

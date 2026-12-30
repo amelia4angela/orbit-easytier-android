@@ -1,10 +1,7 @@
 package com.easytier.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,16 +119,9 @@ fun OutboundIpSheet(
     }
 
     val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-        val transition = rememberInfiniteTransition(label = "ipRefreshSpin")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "ipRefreshAngle"
-        )
+        val angle = remember { Animatable(0f) }
+        LaunchedEffect(angle) { angle.animateTo(360f, tween(900, easing = LinearEasing)) }
+        angle.asState()
     } else {
         null
     }

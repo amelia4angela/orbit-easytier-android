@@ -3,6 +3,9 @@ package com.easytier.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +54,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -303,6 +308,7 @@ private fun LaunchBody(
             langZh = langZh,
             universal = universal,
             scale = pop.asState(),
+            tint = tone ?: colors.accent,
             onClick = {
                 if (!busy) {
                     if (running) {
@@ -519,6 +525,7 @@ private fun LaunchButton(
     langZh: Boolean,
     universal: Boolean,
     scale: State<Float>,
+    tint: Color,
     onClick: () -> Unit
 ) {
     val label = when {
@@ -526,13 +533,15 @@ private fun LaunchButton(
         else -> T("启动", "Start", langZh)
     }
 
-    val halo = GlassColors.AppleBlue.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
-    val discBrush = remember {
+    val waves = LocalLaunchWave.current
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val halo = tint.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
+    val discBrush = remember(tint) {
         Brush.verticalGradient(
-            0f to Color(0xFFB5DFFF),
-            0.32f to Color(0xFF419CFF),
-            0.58f to Color(0xFF0A77EF),
-            1f to GlassColors.AppleBlueDeep
+            0f to lerp(tint, Color.White, 0.52f),
+            0.32f to lerp(tint, Color.Black, 0.12f),
+            0.58f to lerp(tint, Color.Black, 0.28f),
+            1f to lerp(tint, Color.Black, 0.42f)
         )
     }
     val discRim = remember {
@@ -543,10 +552,17 @@ private fun LaunchButton(
 
     Box(
         Modifier.size(LaunchHaloSize)
+            .then(
+                if (waves != null) Modifier.onGloballyPositioned { coordinates = it }
+                else Modifier
+            )
             .background(halo, CircleShape)
-            .border(1.dp, GlassColors.AppleBlue.copy(alpha = 0.20f), CircleShape),
+            .border(1.dp, tint.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
+        if (running && !busy && LocalOrbitMotion.current == OrbitMotionMode.Full) {
+            RunningHalo(currentColors().statusGood)
+        }
         Box(
             modifier = Modifier
                 .size(LaunchDiscSize)
@@ -560,11 +576,18 @@ private fun LaunchButton(
                     shape = CircleShape,
                     clip = false,
                     ambientColor = if (universal) Color(0x33000000)
-                    else GlassColors.AppleBlue.copy(alpha = 0.22f),
+                    else tint.copy(alpha = 0.22f),
                     spotColor = if (universal) Color(0x33000000)
-                    else GlassColors.AppleBlue.copy(alpha = 0.26f)
+                    else tint.copy(alpha = 0.26f)
                 )
-                .glassPress(!busy, if (running) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
+                .glassPress(!busy, if (running) GlassMotion.DangerScale else GlassMotion.ButtonScale) {
+                    val anchor = coordinates
+                    if (waves != null && anchor != null && anchor.isAttached) {
+                        val center = Offset(anchor.size.width / 2f, anchor.size.height / 2f)
+                        waves.value = LaunchWave(anchor.localToRoot(center), tint, contracting = running)
+                    }
+                    onClick()
+                }
                 .clip(CircleShape)
                 .background(discBrush)
                 .border(width = 1.dp, brush = discRim, shape = CircleShape),
@@ -600,6 +623,34 @@ private fun LaunchButton(
             }
         }
     }
+}
+
+@Composable
+private fun RunningHalo(color: Color) {
+    val transition = rememberInfiniteTransition(label = "runningHalo")
+    val angle = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing)),
+        label = "haloAngle"
+    )
+    Spacer(
+        Modifier.size(LaunchHaloSize)
+            .graphicsLayer { rotationZ = angle.value }
+            .drawWithCache {
+                val clear = color.copy(alpha = 0f)
+                val trail = Brush.sweepGradient(
+                    0f to clear,
+                    0.56f to clear,
+                    0.85f to color.copy(alpha = 0.46f),
+                    0.96f to color,
+                    1f to clear
+                )
+                val stroke = Stroke(2.dp.toPx())
+                val radius = (size.minDimension - stroke.width) / 2f
+                onDrawBehind { drawCircle(trail, radius, style = stroke) }
+            }
+    )
 }
 
 @Composable

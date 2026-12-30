@@ -290,9 +290,13 @@ fun MainScreen(
             )
         )
     }
+    val waves = if (motion == OrbitMotionMode.Full) {
+        remember { mutableStateOf<LaunchWave?>(null) }
+    } else null
     GlassTheme(level = glassLevel.value) {
         // 图片背景：填充更实 + 模糊更强（LocalGlassBoost），二级页底色按 LocalBgSurface 走。
         CompositionLocalProvider(
+            LocalLaunchWave provides waves,
             LocalGlassBoost provides if (bgMode == BgMode.ONLINE) 1.55f else 1f,
             LocalBgSurface provides when {
                 bgMode == BgMode.OFF -> BgSurface.FLAT
@@ -607,6 +611,7 @@ fun MainScreen(
                     }
                 }
             }
+            if (waves != null) LaunchWaveOverlay(waves)
         }
         } // end CompositionLocalProvider(LocalGlassBoost / LocalBgSurface)
     }

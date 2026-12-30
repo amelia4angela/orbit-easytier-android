@@ -74,6 +74,7 @@ fun HmDialog(
     title: String? = null,
     maxWidth: Dp = 320.dp,
     horizontalPadding: Dp = 22.dp,
+    confirmation: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = currentColors()
@@ -82,24 +83,14 @@ fun HmDialog(
     val panelShape = remember { glassShape(GlassRadius.lg) }
     val glassTint = if (glass.isDark) 1.15f else 1.0f
 
-    // 窗口存在与否由退出动画的真实进度决定（原来 delay(240) 硬等，而退出动画是
-    // tween(motionMs(200))：玻璃模式 200ms 多等 40ms，UNIVERSAL 模式缩到 120ms
-    // —— 多等 120ms，那段时间窗口静止挂着、吞掉点击，就是「关弹窗顿一下」的来源）。
-    val transitionState = remember { MutableTransitionState(false) }
-    transitionState.targetState = visible
-    if (!transitionState.currentState && !transitionState.targetState) return
+    val transitionState = rememberOverlay(visible)
+    if (!transitionState.mounted) return
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        AnimatedVisibility(
-            visibleState = transitionState,
-            enter = fadeIn(tween(motionMs(240), easing = LinearEasing)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(motionMs(240), easing = LinearEasing)),
-            exit = fadeOut(tween(motionMs(200), easing = LinearEasing)) +
-                    scaleOut(targetScale = 0.98f, animationSpec = tween(motionMs(200), easing = LinearEasing))
-        ) {
+        OrbitOverlay(transitionState, if (confirmation) OverlayKind.Confirm else OverlayKind.Dialog) {
             Column(
                 modifier = Modifier
                     .widthIn(max = maxWidth)

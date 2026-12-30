@@ -403,6 +403,7 @@ internal fun ConfigTab(
     // ── 删除配置：二次确认（危险操作不当场执行）──
     HmDialog(
         visible = showDeleteConfirm,
+        confirmation = true,
         onDismiss = { showDeleteConfirm = false },
         title = T("删除配置", "Delete config", langZh)
     ) {

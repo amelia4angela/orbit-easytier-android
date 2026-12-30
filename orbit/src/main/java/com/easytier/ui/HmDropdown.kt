@@ -107,35 +107,19 @@ fun HmAnchoredMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = glassColors()
-    // Popup 卸载要等退场动画播完，否则关闭瞬间直接消失
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            mounted = true
-        } else if (mounted) {
-            delay(200)
-            mounted = false
-        }
-    }
+    val menuState = rememberOverlay(expanded)
 
     val density = LocalDensity.current
     val gapPx = with(density) { 6.dp.roundToPx() }
-    val slidePx = with(density) { 8.dp.roundToPx() }
     val positionProvider = remember(gapPx) { HmDropdownPositionProvider(gapPx) }
 
-    if (mounted) {
+    if (menuState.mounted) {
         Popup(
             popupPositionProvider = positionProvider,
-            onDismissRequest = onDismiss,
-            properties = PopupProperties(focusable = true)
+            onDismissRequest = { if (expanded) onDismiss() },
+            properties = PopupProperties(focusable = expanded)
         ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(motionMs(220), easing = HarmonyEasing)) +
-                    slideInVertically(tween(motionMs(220), easing = HarmonyEasing)) { -slidePx },
-                exit = fadeOut(tween(motionMs(160), easing = HarmonyEasing)) +
-                    slideOutVertically(tween(motionMs(160), easing = HarmonyEasing)) { -slidePx }
-            ) {
+            OrbitOverlay(menuState, OverlayKind.Menu) {
                 Column(
                     modifier = modifier
                         .widthIn(min = widthMinDp.dp, max = widthMaxDp.dp)
@@ -171,27 +155,17 @@ fun HmDropdownField(
     var expanded by remember { mutableStateOf(false) }
     val glass = glassColors()
     val fieldShape = remember { glassShape(GlassRadius.sm) }
-    // Popup stays mounted until the exit animation finishes.
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            mounted = true
-        } else if (mounted) {
-            delay(200)
-            mounted = false
-        }
-    }
+    val menuState = rememberOverlay(expanded)
 
     val density = LocalDensity.current
     val gapPx = with(density) { 6.dp.roundToPx() }
-    val slidePx = with(density) { 8.dp.roundToPx() }
 
     val currentLabel = options.getOrNull(selectedIndex)?.label
         ?: fallbackValue.ifEmpty { options.firstOrNull()?.label.orEmpty() }
 
     val triangleAngle by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(220, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(180, easing = HarmonyEasing)),
         label = "dropdownTriangle"
     )
 
@@ -290,19 +264,13 @@ fun HmDropdownField(
                 )
             }
 
-            if (mounted) {
+            if (menuState.mounted) {
                 Popup(
                     popupPositionProvider = positionProvider,
                     onDismissRequest = { expanded = false },
-                    properties = PopupProperties(focusable = true)
+                    properties = PopupProperties(focusable = expanded)
                 ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = expanded,
-                        enter = fadeIn(tween(motionMs(220), easing = HarmonyEasing)) +
-                        slideInVertically(tween(motionMs(220), easing = HarmonyEasing)) { -slidePx },
-                        exit = fadeOut(tween(motionMs(160), easing = HarmonyEasing)) +
-                        slideOutVertically(tween(motionMs(160), easing = HarmonyEasing)) { -slidePx }
-                    ) {
+                    OrbitOverlay(menuState, OverlayKind.Menu) {
                         Column(
                             modifier = Modifier
                                 // 小弹层：按内容自适应，下限 160dp、上限 220dp，

@@ -573,6 +573,7 @@ class ConfigEditActivity : AppCompatActivity() {
         // Delete Confirm Dialog —— 删除是破坏性操作，确认钮走 DANGER 红
         GlassDialog(
             visible = showDeleteConfirm,
+            confirmation = true,
             onDismiss = { showDeleteConfirm = false },
             title = tr("删除配置", "Delete Config")
         ) {

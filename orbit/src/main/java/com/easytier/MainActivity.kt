@@ -355,26 +355,24 @@ class MainActivity : ComponentActivity() {
 
                 // 配置管理器 / 配置服务器 —— 统一 HmDialog 外观（逻辑仍在 MainActivity）
                 val managerNames = configManagerNames
-                if (managerNames != null) {
-                    ConfigManagerDialog(
-                        names = managerNames,
-                        currentName = currentConfigName,
-                        langZh = langZh,
-                        onSelect = { idx ->
-                            configManagerNames = null
-                            managerNames.getOrNull(idx)?.let { loadConfig(it) }
-                        },
-                        onNew = {
-                            configManagerNames = null
-                            promptSaveAs()
-                        },
-                        onDelete = {
-                            configManagerNames = null
-                            showDeleteConfigDialog()
-                        },
-                        onDismiss = { configManagerNames = null }
-                    )
-                }
+                ConfigManagerDialog(
+                    names = managerNames,
+                    currentName = currentConfigName,
+                    langZh = langZh,
+                    onSelect = { idx ->
+                        configManagerNames = null
+                        managerNames?.getOrNull(idx)?.let { loadConfig(it) }
+                    },
+                    onNew = {
+                        configManagerNames = null
+                        promptSaveAs()
+                    },
+                    onDelete = {
+                        configManagerNames = null
+                        showDeleteConfigDialog()
+                    },
+                    onDismiss = { configManagerNames = null }
+                )
 
                 // 删除确认（只针对当前配置）+ 新建配置：都是 HmDialog 外观，
                 // 点空白处 / 返回键即取消。
@@ -441,7 +439,7 @@ class MainActivity : ComponentActivity() {
 
                 // ── 权限说明：玻璃弹窗（原 android.app.AlertDialog，平板上密密麻麻一大段文字）──
                 // 外观和导入提示走同一套组件；文案按条目拆开，一权限一行，不再是一坨换行文本。
-                if (permissionIntroVisible) {
+                run {
                     val permItems = if (langZh) listOf(
                         Triple("🔒", "VPN 权限", "创建虚拟网卡 (TUN)，所有 VPN 应用都需要"),
                         Triple("💾", "存储权限", "读写配置文件；拒绝则配置保存在应用内部存储区"),
@@ -461,7 +459,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                     val permGlass = glassColors()   // 在 provider 内取，和弹窗内部同一套颜色
                     GlassDialog(
-                        visible = true,
+                        visible = permissionIntroVisible,
                         onDismiss = { },
                         title = tr("权限说明", "Permissions Required"),
                         maxWidth = if (LocalConfiguration.current.screenWidthDp >= 840) 460.dp else 340.dp,
@@ -530,7 +528,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Log dialog — Compose version with auto-scroll + pause
-                if (showLogDialogState) {
+                val logOverlay = rememberOverlay(showLogDialogState)
+                if (logOverlay.mounted) {
                     val glass = glassColors()
                     var logContent by remember { mutableStateOf(AppLogger.getLatestLines(120)) }
                     val scrollState = rememberScrollState()
@@ -539,6 +538,7 @@ class MainActivity : ComponentActivity() {
 
                     // Auto-scroll to bottom on open, then auto-refresh every 2s
                     LaunchedEffect(showLogDialogState) {
+                        if (!showLogDialogState) return@LaunchedEffect
                         // Small delay to let layout settle, then scroll to bottom
                         delay(100)
                         scrollState.scrollTo(scrollState.maxValue)
@@ -556,20 +556,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // 弹性浮现：Dialog 是独立窗口，进/出场各一次 160ms 淡入 + spring 放大。
-                    val appeared = remember {
-                        MutableTransitionState(false).apply { targetState = true }
-                    }
-
                     Dialog(
                         onDismissRequest = { showLogDialogState = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)
                     ) {
-                        AnimatedVisibility(
-                            visibleState = appeared,
-                            enter = fadeIn(tween(160)) +
-                                scaleIn(initialScale = 0.94f, animationSpec = GlassMotion.appear())
-                        ) {
+                        OrbitOverlay(logOverlay) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth(0.92f)

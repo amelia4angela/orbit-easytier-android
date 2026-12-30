@@ -1,6 +1,12 @@
 package com.easytier.ui.glass.components
 
-import androidx.compose.animation.AnimatedVisibility
+import com.easytier.ui.OrbitOverlay
+import com.easytier.ui.OverlayKind
+import com.easytier.ui.rememberOverlay
+import com.easytier.ui.mounted
+import com.easytier.ui.overlayScrim
+import com.easytier.ui.LocalOrbitMotion
+import com.easytier.ui.OrbitMotionMode
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,45 +75,28 @@ fun GlassDialog(
      * 注意：即使 dim=false，全屏仍然有一层**透明**的可点区域，用来实现「点空白关闭」。
      */
     dimBackground: Boolean = true,
+    confirmation: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = glassColors()
-    // 用 MutableTransitionState 精确同步「窗口存在」与「退出动画」。
-    //
-    // 原实现：visible 变 false 后 `delay(220)` 硬等再卸载，而退出动画只有 tween(160)
-    // —— 动画早就结束，Dialog 窗口还静止挂着 60ms，这段里的点击全被它吃掉，
-    // 手感就是「关闭时顿一下」。
-    // 现在：窗口在 currentState || targetState 期间存在；动画真正跑完 currentState
-    // 才翻 false，自动卸载。零硬等，且与动画时长解耦（改动画速度不用再改这里的数字）。
-    val transitionState = remember { MutableTransitionState(false) }
-    transitionState.targetState = visible
-    if (!transitionState.currentState && !transitionState.targetState) return
+    val transitionState = rememberOverlay(visible)
+    if (!transitionState.mounted) return
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (visible) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (dimBackground) colors.scrim else Color.Transparent)
+                .then(if (dimBackground) Modifier.overlayScrim(visible, androidx.compose.ui.graphics.SolidColor(colors.scrim)) else Modifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) { if (dismissOnOutsideTap) onDismiss() },
+                ) { if (visible && dismissOnOutsideTap) onDismiss() },
             contentAlignment = Alignment.Center
         ) {
-            AnimatedVisibility(
-                visibleState = transitionState,
-                enter = fadeIn(GlassMotion.quickEase()) + scaleIn(
-                    initialScale = 0.9f,
-                    animationSpec = GlassMotion.appear()
-                ),
-                exit = fadeOut(GlassMotion.quickEase()) + scaleOut(
-                    targetScale = 0.96f,
-                    animationSpec = tween(160, easing = HarmonyEasing)
-                )
-            ) {
+            OrbitOverlay(transitionState, if (confirmation) OverlayKind.Confirm else OverlayKind.Dialog) {
                 GlassSurface(
                     modifier = modifier
                         .widthIn(max = maxWidth)

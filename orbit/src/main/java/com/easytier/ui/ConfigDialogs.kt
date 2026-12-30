@@ -57,7 +57,7 @@ import androidx.compose.foundation.layout.height
  */
 @Composable
 fun ConfigManagerDialog(
-    names: List<String>,
+    names: List<String>?,
     currentName: String,
     langZh: Boolean,
     onSelect: (Int) -> Unit,
@@ -67,8 +67,12 @@ fun ConfigManagerDialog(
 ) {
     val glass = glassColors()
 
+    var last by remember { mutableStateOf(emptyList<String>() to currentName) }
+    androidx.compose.runtime.SideEffect { if (names != null) last = names to currentName }
+    val displayNames = names ?: last.first
+    val displayCurrent = if (names != null) currentName else last.second
     GlassDialog(
-        visible = true,
+        visible = names != null,
         onDismiss = onDismiss,
         title = T("配置管理器", "Config Manager", langZh),
         // 轻量列表弹窗：不压暗背景（与「连接配置服务器」一致）。
@@ -76,7 +80,7 @@ fun ConfigManagerDialog(
         dimBackground = false
     ) {
         Text(
-            text = T("当前: $currentName", "Current: $currentName", langZh),
+            text = T("当前: $displayCurrent", "Current: $displayCurrent", langZh),
             color = glass.textTertiary,
             fontSize = 12.sp
         )
@@ -87,8 +91,8 @@ fun ConfigManagerDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            names.forEachIndexed { index, name ->
-                val selected = name == currentName
+            displayNames.forEachIndexed { index, name ->
+                val selected = name == displayCurrent
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -157,6 +161,7 @@ fun DeleteConfigConfirmDialog(
 
     GlassDialog(
         visible = name != null,
+        confirmation = true,
         onDismiss = onDismiss,
         title = T("删除配置", "Delete Config", langZh)
     ) {

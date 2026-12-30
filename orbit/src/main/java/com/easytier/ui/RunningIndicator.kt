@@ -56,7 +56,7 @@ fun RunningIndicator(
     val colors = currentColors()
     val tint = if (running) colors.accent else colors.warning
 
-    val transition = rememberInfiniteTransition(label = "runningPulse")
+    val transition = if (LocalOrbitMotion.current == OrbitMotionMode.Full) rememberInfiniteTransition(label = "runningPulse") else null
 
     Row(
         modifier = modifier
@@ -77,7 +77,7 @@ fun RunningIndicator(
             repeat(3) { index ->
                 // 每个点 0.45 → 1.0 反复呼吸，起始相位依次错开 150ms；
                 // 周期 620ms ≈ 每秒 1.6 个脉冲，和「连接中」的心理节奏接近。
-                val pulse by transition.animateFloat(
+                val pulse = transition?.animateFloat(
                     initialValue = 0.45f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(
@@ -86,7 +86,7 @@ fun RunningIndicator(
                         initialStartOffset = StartOffset(index * 150)
                     ),
                     label = "pulseDot$index"
-                )
+                )?.value ?: 1f
                 Box(
                     modifier = Modifier
                         .size(7.dp)

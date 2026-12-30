@@ -16,7 +16,7 @@ import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import com.easytier.ui.setOrbitContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.foundation.*
@@ -280,7 +280,7 @@ class MainActivity : ComponentActivity() {
         // QS tile tap while the process was dead → run the pending toggle
         handleQuickToggle()
 
-        setContent {
+        setOrbitContent {
             // ── 主题模式（玻璃 / Universal）──
             // 状态提升到 setContent 顶层：设置页开关只改这个 state，重组成全局即时生效，
             // **不重建 Activity** —— pageStack / subPage / 连接状态一行都不会丢。

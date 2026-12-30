@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -225,7 +227,7 @@ fun HmDropdownField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = enabled) { expanded = !expanded }
+                    .glassPress(enabled, GlassMotion.RowScale) { expanded = !expanded }
                     .padding(
                         horizontal = if (card) 16.dp else 12.dp,
                         vertical = if (card) 16.dp else 10.dp
@@ -327,7 +329,7 @@ fun HmDropdownField(
                                             if (selected) glass.accentSoft else Color.Transparent,
                                             optionShape
                                         )
-                                        .clickable {
+                                        .glassPress(pressScale = GlassMotion.RowScale) {
                                             expanded = false
                                             onSelect(index)
                                         }

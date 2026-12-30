@@ -153,7 +153,7 @@ fun ProxyLaunchCard(
     val isDark = LocalIsDarkTheme.current
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
     // 只取 reducedMotion；玻璃档位由内层 glassSurface 自己决定，这里不干预。
-    val reducedMotion = rememberGlassPerformance().reducedMotion
+    val reducedMotion = LocalOrbitMotion.current != OrbitMotionMode.Full
 
     val running = state.status == ConnectionStatus.RUNNING ||
         state.status == ConnectionStatus.NO_TUN
@@ -186,8 +186,8 @@ fun ProxyLaunchCard(
     val wideCard = cardSize.width > 0 && cardSize.width > cardSize.height * 1.7f
 
     var phaseStep by remember { mutableIntStateOf(0) }
-    LaunchedEffect(running, wideCard) {
-        if (!running || wideCard) {
+    LaunchedEffect(running, wideCard, reducedMotion) {
+        if (!running || wideCard || reducedMotion) {
             phaseStep = 0
             return@LaunchedEffect
         }
@@ -214,11 +214,11 @@ fun ProxyLaunchCard(
     // 启动成功的一次性柔光：只在 running 由 false → true 时播放，进页面不闪。
     val flash = remember { Animatable(0f) }
     var seenRunning by remember { mutableStateOf(running) }
-    LaunchedEffect(running) {
-        if (running && !seenRunning) {
+    LaunchedEffect(running, reducedMotion) {
+        if (running && !seenRunning && !reducedMotion) {
             flash.snapTo(1f)
             flash.animateTo(0f, tween(FLASH_DURATION_MS, easing = LinearOutSlowInEasing))
-        } else if (!running) {
+        } else {
             flash.snapTo(0f)
         }
         seenRunning = running
@@ -227,11 +227,11 @@ fun ProxyLaunchCard(
     // 状态切换的轻微弹性（spring pop），减少动效时直接落在 1f。
     val pop = remember { Animatable(1f) }
     var seenPopRunning by remember { mutableStateOf(running) }
-    LaunchedEffect(running) {
+    LaunchedEffect(running, reducedMotion) {
         if (running != seenPopRunning && !reducedMotion) {
             pop.snapTo(0.90f)
             pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
-        } else if (running != seenPopRunning) {
+        } else {
             pop.snapTo(1f)
         }
         seenPopRunning = running
@@ -254,7 +254,7 @@ fun ProxyLaunchCard(
             failed -> colors.statusBad
             else -> colors.textSecondary
         },
-        animationSpec = tween(260),
+        animationSpec = motionSpec(tween(260)),
         label = "launchStatusColor"
     )
     // 状态胶囊底：运行中柔和绿、异常柔和红、其它中性灰。透明底压在玻璃上仍然读得清，
@@ -268,7 +268,7 @@ fun ProxyLaunchCard(
             isDark -> Color.White.copy(alpha = 0.10f)
             else -> Color.White.copy(alpha = 0.62f)
         },
-        animationSpec = tween(260),
+        animationSpec = motionSpec(tween(260)),
         label = "launchStatusPill"
     )
     val dotColor = when {
@@ -597,7 +597,7 @@ private fun StatusPill(
             Spacer(Modifier.width(6.dp))
             Crossfade(
                 targetState = text,
-                animationSpec = tween(220),
+                animationSpec = motionSpec(tween(220)),
                 label = "launchStatusText"
             ) { label ->
                 Text(
@@ -883,7 +883,7 @@ private fun LaunchButton(
             }
             Crossfade(
                 targetState = iconState,
-                animationSpec = tween(200),
+                animationSpec = motionSpec(tween(200)),
                 label = "launchIcon"
             ) { which ->
                 when (which) {
@@ -925,8 +925,8 @@ private fun rememberLaunchBreath(active: Boolean): State<Float> {
 /** Hand-drawn spinner (no third-party lib): faint full ring + bright 96° arc, 850 ms / turn. */
 @Composable
 private fun LaunchSpinner(boxSize: Dp = 26.dp) {
-    val transition = rememberInfiniteTransition(label = "launchSpinner")
-    val angle by transition.animateFloat(
+    val angle = if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
+        rememberInfiniteTransition(label = "launchSpinner").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -934,7 +934,8 @@ private fun LaunchSpinner(boxSize: Dp = 26.dp) {
             repeatMode = RepeatMode.Restart
         ),
         label = "launchSpinnerAngle"
-    )
+        ).value
+    } else 0f
     Canvas(modifier = Modifier.size(boxSize)) {
         val stroke = 2.5.dp.toPx()
         val inset = stroke / 2f

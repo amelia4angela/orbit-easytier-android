@@ -64,8 +64,7 @@ enum class GlassButtonTone {
 /**
  * Glass button with spring press feedback.
  *
- * Press/release use two different springs ([GlassMotion.pressSpring] / `releaseSpring`) so the
- * button snaps in and settles gently — the same feel as the app's `elasticPress`, retuned.
+ * Press feedback is shared with glassPress.
  * Reduced-motion users get no scale transform at all.
  */
 @Composable
@@ -84,24 +83,7 @@ fun GlassButton(
     contentPadding: PaddingValues = GlassPaddings.button
 ) {
     val colors = glassColors()
-    val perf = rememberGlassPerformance(level)
     val shape = RoundedCornerShape(rounded)
-
-    var pressed by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    LaunchedEffect(interaction) {
-        interaction.interactions.collect { event ->
-            when (event) {
-                is PressInteraction.Press -> pressed = true
-                is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false
-            }
-        }
-    }
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !perf.reducedMotion) 0.96f else 1f,
-        animationSpec = if (pressed) GlassMotion.pressSpring else GlassMotion.releaseSpring,
-        label = "glassButtonScale"
-    )
 
     val disabledAlpha = 0.45f
     val alpha = if (enabled) 1f else disabledAlpha
@@ -140,7 +122,7 @@ fun GlassButton(
 
     Box(
         modifier = modifier
-            .scale(scale)
+            .glassPress(enabled, if (tone == GlassButtonTone.DANGER) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick)
             .graphicsLayer { this.alpha = alpha }
             .defaultMinSize(minHeight = minHeight)
             .shadow(
@@ -163,12 +145,6 @@ fun GlassButton(
                     universal -> Modifier.border(0.8.dp, colors.universalBorder, shape)
                     else -> Modifier.border(GlassSize.hairline, colors.rimGradient, shape)
                 }
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
             )
             .padding(contentPadding),
         contentAlignment = Alignment.Center
@@ -213,7 +189,7 @@ fun GlassIconButton(
     Box(
         modifier = modifier
             .size(38.dp)
-            .glassPress(enabled = enabled, onClick = onClick)
+            .glassPress(enabled, GlassMotion.IconScale, onClick)
             .glassSurface(
                 level = level,
                 radius = 19.dp,

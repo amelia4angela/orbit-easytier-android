@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.motionSpec
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,12 +52,12 @@ fun GlassChip(
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
     val fill by animateColorAsState(
         targetValue = if (selected) colors.accent else if (universal) colors.universalFill else colors.fillTop,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "glassChipFill"
     )
     val label by animateColorAsState(
         targetValue = if (selected) colors.onAccent else colors.textSecondary,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "glassChipLabel"
     )
 
@@ -125,7 +126,7 @@ fun GlassSegmentedControl(
             val segWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { segWidth.toPx() }
             val slot by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = safeIndex.toFloat(),
-                animationSpec = GlassMotion.settleSpring(),
+                animationSpec = motionSpec(GlassMotion.settleSpring()),
                 label = "glassSegmentSlot"
             )
 
@@ -143,7 +144,7 @@ fun GlassSegmentedControl(
                     val active = index == safeIndex
                     val label by animateColorAsState(
                         targetValue = if (active) colors.onAccent else colors.textSecondary,
-                        animationSpec = GlassMotion.quickEase(),
+                        animationSpec = motionSpec(GlassMotion.quickEase()),
                         label = "glassSegmentLabel$index"
                     )
                     Box(

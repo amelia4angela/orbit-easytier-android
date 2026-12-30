@@ -1,5 +1,6 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.GlassMotion
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -212,7 +213,7 @@ internal fun MoreTab(
                 .fillMaxWidth()
                 // 关于入口：与 SettingsNavRow 同一套内容卡玻璃材质
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
-                .clickable { onNavigateToAbout() }
+                .glassPress(pressScale = GlassMotion.CardScale) { onNavigateToAbout() }
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

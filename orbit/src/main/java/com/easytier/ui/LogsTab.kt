@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -107,6 +109,7 @@ import com.easytier.ui.glass.GlassRadius
  */
 @Composable
 internal fun LogsTab(langZh: Boolean) {
+    val motion = LocalOrbitMotion.current
     // 顶部信息卡（统计/搜索/筛选/操作）默认折叠：日志页主体是列表，
     // 那一整块常驻会把列表挤到很短。
     var metaExpanded by remember { mutableStateOf(false) }
@@ -212,7 +215,7 @@ internal fun LogsTab(langZh: Boolean) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(glassShape(GlassRadius.sm))
-                            .clickable { metaExpanded = !metaExpanded }
+                            .glassPress(pressScale = GlassMotion.RowScale) { metaExpanded = !metaExpanded }
                             .heightIn(min = 32.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -489,7 +492,8 @@ internal fun LogsTab(langZh: Boolean) {
                     .clickable {
                         seenCount = filtered.size
                         scope.launch {
-                            listState.animateScrollToItem(filtered.lastIndex)
+                            if (motion == OrbitMotionMode.Full) listState.animateScrollToItem(filtered.lastIndex)
+                            else listState.scrollToItem(filtered.lastIndex)
                         }
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp)

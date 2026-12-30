@@ -101,7 +101,7 @@ fun StatusGear(
     }
 
     // 启动中缓慢旋转（只在 isStarting 分支里创建 infiniteTransition，静态态零动画）
-    val angle = if (isStarting) {
+    val angle = if (isStarting && LocalOrbitMotion.current == OrbitMotionMode.Full) {
         val spin = rememberInfiniteTransition(label = "statusSpin")
         spin.animateFloat(
             initialValue = 0f,

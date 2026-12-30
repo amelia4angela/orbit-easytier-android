@@ -1,0 +1,84 @@
+package com.easytier.ui
+
+import android.app.ActivityManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.easytier.ui.glass.effects.animatorDurationScale
+import com.easytier.ui.glass.effects.isPowerSaveMode
+import com.easytier.ui.theme.PerformanceMode
+import com.easytier.ui.theme.ThemePreferencesRepository
+
+enum class OrbitMotionMode { Full, Reduced, Off }
+
+val LocalOrbitMotion = compositionLocalOf { OrbitMotionMode.Full }
+
+private fun Context.motionMode(): OrbitMotionMode = when {
+    !ThemePreferencesRepository.isAnimationEnabled(this) -> OrbitMotionMode.Off
+    animatorDurationScale(this) == 0f -> OrbitMotionMode.Off
+    ThemePreferencesRepository.performanceMode(this) == PerformanceMode.POWER_SAVE -> OrbitMotionMode.Off
+    isPowerSaveMode(this) || (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice ->
+        OrbitMotionMode.Reduced
+    else -> OrbitMotionMode.Full
+}
+
+internal fun ComponentActivity.setOrbitContent(content: @Composable () -> Unit) {
+    setContent {
+        var mode by remember { mutableStateOf(motionMode()) }
+        DisposableEffect(this@setOrbitContent) {
+            fun refresh() { mode = motionMode() }
+            val prefs = ThemePreferencesRepository.prefs(this@setOrbitContent)
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = refresh()
+            }
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = refresh()
+            }
+            val resume = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) refresh()
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
+            )
+            ContextCompat.registerReceiver(
+                this@setOrbitContent, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            lifecycle.addObserver(resume)
+            refresh()
+            onDispose {
+                lifecycle.removeObserver(resume)
+                unregisterReceiver(receiver)
+                contentResolver.unregisterContentObserver(observer)
+                prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        }
+        CompositionLocalProvider(LocalOrbitMotion provides mode, content = content)
+    }
+}
+
+@Composable
+internal fun <T> motionSpec(full: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    when (LocalOrbitMotion.current) {
+        OrbitMotionMode.Full -> full
+        OrbitMotionMode.Reduced -> tween(80, easing = HarmonyEasing)
+        OrbitMotionMode.Off -> snap()
+    }

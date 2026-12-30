@@ -1,5 +1,6 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.GlassMotion
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -198,7 +199,7 @@ internal fun ConfigTab(
                             // 在乳白卡上会显得厚重，和「液态玻璃面板」的气质不符）
                             .background(glass.fillGradient, selectorShape)
                             .border(GlassSize.hairline, glass.rimGradient, selectorShape)
-                            .clickable(enabled = !locked) { onConfigNameClick() }
+                            .glassPress(!locked, GlassMotion.RowScale) { onConfigNameClick() }
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(
@@ -366,7 +367,7 @@ internal fun ConfigTab(
                             .border(GlassSize.hairline, colors.accent.copy(alpha = 0.5f), ctaShape)
                     }
                 )
-                .clickable {
+                .glassPress(pressScale = if (locked) GlassMotion.DangerScale else GlassMotion.ButtonScale) {
                     if (locked) {
                         onStopService()
                     } else {
@@ -478,10 +479,7 @@ private fun ActionBtn(
     }
     Box(
         modifier = modifier
-            // 按压 spring（0.955，GlassMotion）取代 Material 涟漪；禁用时不注册点击。
-            // pressScale = 1f：只响应点击，不做按压缩放。
-            // 之前这里跟着整块缩小 0.955，点「更多」时整张配置卡看着"抽"一下，很干扰。
-            .glassPress(enabled = enabled, pressScale = 1f, onClick = onClick)
+            .glassPress(enabled = enabled, pressScale = if (danger) GlassMotion.DangerScale else GlassMotion.ButtonScale, onClick = onClick)
             .clip(shape)
             .then(bgMod)
             .padding(horizontal = 8.dp, vertical = 9.dp),

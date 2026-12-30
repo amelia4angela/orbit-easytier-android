@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +94,7 @@ fun ConfigManagerDialog(
                         .fillMaxWidth()
                         .clip(glassShape(GlassRadius.sm))
                         .background(if (selected) glass.accentSoft else Color.Transparent)
-                        .clickable { onSelect(index) }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onSelect(index) }
                         // 选项行触控高度 ≥ 44dp
                         .heightIn(min = 44.dp)
                         .padding(horizontal = 10.dp, vertical = 11.dp),

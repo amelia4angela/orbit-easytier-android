@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.motionSpec
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -54,12 +55,12 @@ fun GlassSwitch(
         targetValue = if (checked) colors.accent
         else if (universal) colors.universalFill
         else colors.fillTop,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "glassSwitchTrack"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) GlassSize.switchWidth - GlassSize.switchThumb - 3.dp else 3.dp,
-        animationSpec = GlassMotion.settleSpring(),
+        animationSpec = motionSpec(GlassMotion.settleSpring()),
         label = "glassSwitchThumb"
     )
 

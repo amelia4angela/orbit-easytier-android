@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.motionSpec
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +57,7 @@ fun GlassTextField(
     var focused by remember { mutableStateOf(false) }
     val rim by animateColorAsState(
         targetValue = if (focused) colors.accent else colors.border,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "glassFieldRim"
     )
 

@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -88,7 +90,7 @@ fun PeerInfoSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(glassShape(GlassRadius.sm))
-                        .clickable { onToggle() }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onToggle() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .heightIn(min = 32.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -179,7 +181,7 @@ private fun PeerRow(item: PeerInfoItem, colors: AppColors, langZh: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(glassShape(GlassRadius.sm))
-            .clickable { detailOpen = !detailOpen }
+            .glassPress(pressScale = GlassMotion.RowScale) { detailOpen = !detailOpen }
     ) {
         Row(
             modifier = Modifier

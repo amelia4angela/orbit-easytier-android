@@ -1,5 +1,6 @@
 package com.easytier.ui.glass.components
 
+import com.easytier.ui.motionSpec
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -81,7 +82,7 @@ fun GlassNavigationBar(
 
     val slot by animateFloatAsState(
         targetValue = safeIndex.toFloat(),
-        animationSpec = GlassMotion.settleSpring(),
+        animationSpec = motionSpec(GlassMotion.settleSpring()),
         label = "glassNavSlot"
     )
 
@@ -114,9 +115,10 @@ fun GlassNavigationBar(
                 items.forEachIndexed { index, item ->
                     val active = index == safeIndex
                     var lit by remember { mutableStateOf(active) }
-                    LaunchedEffect(active) {
+                    val full = com.easytier.ui.LocalOrbitMotion.current == com.easytier.ui.OrbitMotionMode.Full
+                    LaunchedEffect(active, full) {
                         if (active) {
-                            kotlinx.coroutines.delay(180L)
+                            kotlinx.coroutines.delay(if (full) 180L else 0L)
                             lit = true
                         } else {
                             lit = false
@@ -124,12 +126,12 @@ fun GlassNavigationBar(
                     }
                     val tint by animateColorAsState(
                         targetValue = if (lit) activeTint else colors.textTertiary,
-                        animationSpec = GlassMotion.quickEase(),
+                        animationSpec = motionSpec(GlassMotion.quickEase()),
                         label = "glassNavTint"
                     )
                     val iconScale by animateFloatAsState(
                         targetValue = if (active) 1.08f else 1f,
-                        animationSpec = GlassMotion.spatial,
+                        animationSpec = motionSpec(GlassMotion.spatial),
                         label = "glassNavIconScale"
                     )
 

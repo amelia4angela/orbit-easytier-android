@@ -4,6 +4,7 @@ package com.easytier.ui
 // 文件里实际只剩 NodeEditDialog + 两个遗留 Modifier。
 // HarmonyEasing 已提取到 Easing.kt（被 5 个文件引用，不该寄生在页面文件里）。
 
+import com.easytier.ui.glass.components.glassPress
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -90,35 +91,7 @@ fun Modifier.flGlassCard(
  * (no pointerInput needed).
  */
 @Composable
-fun Modifier.elasticPress(onClick: () -> Unit): Modifier {
-    var pressed by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collect { int ->
-            when (int) {
-                is PressInteraction.Press -> pressed = true
-                is PressInteraction.Release -> pressed = false
-                is PressInteraction.Cancel -> pressed = false
-            }
-        }
-    }
-    // 按下缩小，松开回弹一下
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "pressScale"
-    )
-    return this
-        .scale(scale)
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick
-        )
-}
+fun Modifier.elasticPress(onClick: () -> Unit): Modifier = glassPress(onClick = onClick)
 
 /**
  * Node editor dialog (add / edit a single peer node).

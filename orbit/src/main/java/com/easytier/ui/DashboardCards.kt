@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,7 +81,7 @@ internal fun QuickDiagnosticsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { expanded = !expanded }
+                    .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                     .heightIn(min = 32.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -216,7 +218,7 @@ internal fun RecentEventsCard(entries: List<LogEntry>, langZh: Boolean) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(glassShape(GlassRadius.sm))
-                    .clickable { expanded = !expanded }
+                    .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                     .heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

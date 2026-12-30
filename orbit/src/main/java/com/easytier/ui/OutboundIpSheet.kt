@@ -123,7 +123,7 @@ fun OutboundIpSheet(
         }
     }
 
-    val spin = if (loading) {
+    val spin = if (loading && LocalOrbitMotion.current == OrbitMotionMode.Full) {
         val transition = rememberInfiniteTransition(label = "ipRefreshSpin")
         val angle by transition.animateFloat(
             initialValue = 0f,

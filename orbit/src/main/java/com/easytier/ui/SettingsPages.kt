@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -107,7 +109,7 @@ fun HmBackGlyph(
         modifier = modifier
             .size(44.dp)
             .clip(glassShape(GlassRadius.sm))
-            .clickable { onBack() },
+            .glassPress(pressScale = GlassMotion.IconScale) { onBack() },
         contentAlignment = Alignment.Center
     ) {
         Text("<", color = colors.accentLight, fontSize = 22.sp, fontWeight = FontWeight.Medium)
@@ -315,7 +317,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
-                .clickable {
+                .glassPress(pressScale = GlassMotion.RowScale) {
                     val next = !logEnabled
                     logEnabled = next
                     com.easytier.AppLogger.setEnabled(next)
@@ -359,7 +361,7 @@ fun GeneralPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
-                .clickable { onRestartCore() }
+                .glassPress(pressScale = GlassMotion.RowScale) { onRestartCore() }
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -526,7 +528,7 @@ fun ThemePage(
                 .orbitGlassCard(tier = GlassTier.SECONDARY)
                 .then(
                     if (glassCapable) {
-                        Modifier.clickable {
+                        Modifier.glassPress(pressScale = GlassMotion.RowScale) {
                             setMode(
                                 if (glassOn) ThemeMode.UNIVERSAL else ThemeMode.LIQUID_GLASS
                             )
@@ -767,7 +769,7 @@ private fun BgRefreshRow(
         modifier = Modifier
             .fillMaxWidth()
             .orbitGlassCard(tier = GlassTier.SECONDARY)
-            .clickable(enabled = !busy) { onClick() }
+            .glassPress(!busy, GlassMotion.RowScale) { onClick() }
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -830,7 +832,7 @@ private fun ThemeOptionRow(
             .fillMaxWidth()
             .clip(glassShape(GlassRadius.sm))
             .background(if (selected) glass.accentSoft else Color.Transparent)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.RowScale) { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1136,7 +1138,7 @@ private fun PermissionRow(
                         // 行内动作芯片：胶囊 + 品牌柔色（accentSoft），点击区抬到 44dp
                         .clip(GlassShapes.capsule)
                         .background(glass.accentSoft, GlassShapes.capsule)
-                        .clickable { onAction() }
+                        .glassPress(pressScale = GlassMotion.RowScale) { onAction() }
                         .heightIn(min = 44.dp)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center

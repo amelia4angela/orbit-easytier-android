@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.compose.setContent
+import com.easytier.ui.setOrbitContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -124,7 +124,7 @@ class ConfigEditActivity : AppCompatActivity() {
         val initialJson = loadConfigFromDisk(currentConfigName)
         val initialConfig = TomlUtils.jsonToConfigState(initialJson)
 
-        setContent {
+        setOrbitContent {
             // 独立的 Activity 也有自己的组合：同样在顶层读一次用户选择（<33 恒为 UNIVERSAL）。
             ProvideThemeMode {
             EasyTierTheme(darkTheme = isDarkTheme) {

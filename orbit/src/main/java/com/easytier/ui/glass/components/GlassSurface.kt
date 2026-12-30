@@ -19,7 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import com.easytier.ui.HarmonyEasing
+import com.easytier.ui.LocalOrbitMotion
+import com.easytier.ui.OrbitMotionMode
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -42,49 +48,50 @@ import com.easytier.ui.glass.glassShape
 import com.easytier.ui.theme.LocalThemeMode
 import com.easytier.ui.theme.ThemeMode
 
-/**
- * Spring press feedback for glass controls.
- *
- * Same interaction-source pattern as the app's `elasticPress`, but the spring constants come
- * from [GlassMotion] (stiffer press, gentler release) and reduced-motion collapses the transform
- * to a no-op instead of shortening it — a scaling button is exactly the thing users disable.
- */
+/** Share the interaction source with clickable so dragging or cancellation releases feedback. */
 @Composable
 fun Modifier.glassPress(
     enabled: Boolean = true,
-    /** 按下时的缩放比例。传 1f 表示只保留点击、不缩放 —— 用于不希望整块「抽动」的按钮。 */
-    pressScale: Float = 0.955f,
+    pressScale: Float = GlassMotion.ButtonScale,
     onClick: () -> Unit
 ): Modifier {
-    if (!enabled) return this
-    var pressed by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val perf = rememberGlassPerformance()
-
-    LaunchedEffect(interaction) {
-        interaction.interactions.collect { event ->
-            when (event) {
-                is PressInteraction.Press -> pressed = true
-                is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false
-            }
-        }
+    val down by interaction.collectIsPressedAsState()
+    val pressed = down && enabled
+    val mode = LocalOrbitMotion.current
+    val tint = if (pressScale == GlassMotion.DangerScale) glassColors().danger else glassColors().accent
+    val duration = when (pressScale) {
+        GlassMotion.CardScale -> 90
+        GlassMotion.IconScale -> 70
+        else -> GlassMotion.Press
     }
-
-    val target = if (pressed && !perf.reducedMotion) pressScale else 1f
-    val scale by animateFloatAsState(
-        targetValue = target,
-        animationSpec = if (pressed) GlassMotion.pressSpring else GlassMotion.releaseSpring,
+    val release = when (pressScale) {
+        GlassMotion.CardScale -> GlassMotion.cardSpring
+        GlassMotion.IconScale -> GlassMotion.iconSpring
+        GlassMotion.RowScale, GlassMotion.DangerScale -> tween<Float>(GlassMotion.Icon, easing = HarmonyEasing)
+        else -> GlassMotion.releaseSpring
+    }
+    val scale = if (mode == OrbitMotionMode.Full) animateFloatAsState(
+        if (pressed) pressScale else 1f,
+        animationSpec = if (pressed) tween(duration, easing = HarmonyEasing) else release,
         label = "glassPressScale"
-    )
+    ) else null
+    val target = if (pressed) 0.09f else 0f
+    val highlight = if (mode != OrbitMotionMode.Off) animateFloatAsState(
+        target, tween(if (pressed || mode == OrbitMotionMode.Reduced) GlassMotion.Press else GlassMotion.Icon,
+            easing = HarmonyEasing), label = "pressTint"
+    ) else null
 
-    return this
-        .scale(scale)
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
+    return clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+        .graphicsLayer {
+            scaleX = scale?.value ?: 1f
+            scaleY = scaleX
+        }
+        .drawWithContent {
+            drawContent()
+            val alpha = highlight?.value ?: target
+            if (alpha > 0f) drawRect(tint, alpha = alpha)
+        }
 }
 
 /**

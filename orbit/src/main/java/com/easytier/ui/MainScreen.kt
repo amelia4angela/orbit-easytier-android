@@ -254,6 +254,7 @@ fun MainScreen(
     val glassLevel = rememberGlassLevel()
     // 过渡时长：UNIVERSAL 自动压到 60%（≤200ms）。AnimatedContent 的 transitionSpec 不是
     // @Composable 作用域，所以在这里先取值、再在闭包里引用。
+    val motion = LocalOrbitMotion.current
     val motionPageIn = motionMs(260)
     val motionPageFade = motionMs(200)
     val motionPageOut = motionMs(120)
@@ -354,7 +355,13 @@ fun MainScreen(
                     // 返回 = 当前页向右滑出 + 淡出。同一套 HarmonyEasing，pageStack 逻辑不变。
                     AnimatedContent(
                         targetState = subPage,
-                        transitionSpec = {
+                        transitionSpec = spec@{
+                            if (motion == OrbitMotionMode.Off) {
+                                return@spec (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            }
+                            if (motion == OrbitMotionMode.Reduced) {
+                                return@spec (fadeIn(tween(120)) togetherWith fadeOut(tween(100))).using(null)
+                            }
                             // 时长走 motionMs()：UNIVERSAL 下自动缩短到 60%（260 → 156ms）。
                             if (navForward) {
                                 (slideInHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { it / 4 } +
@@ -442,7 +449,13 @@ fun MainScreen(
                         } else {
                             AnimatedContent(
                                 targetState = currentTab,
-                                transitionSpec = {
+                                transitionSpec = spec@{
+                                    if (motion == OrbitMotionMode.Off) {
+                                        return@spec (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                    }
+                                    if (motion == OrbitMotionMode.Reduced) {
+                                        return@spec (fadeIn(tween(120)) togetherWith fadeOut(tween(100))).using(null)
+                                    }
                                     // tab 间切换：轻微淡入 + 位移，240ms / HarmonyEasing（≤260ms）。
                                     // 方向随 tab 序号：往右的 tab 从右侧进、向左退出，反之镜像。
                                     val forward = targetState.ordinal >= initialState.ordinal

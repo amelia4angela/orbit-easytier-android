@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.components.glassPress
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -160,7 +162,7 @@ fun HmDialogPrimaryButton(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .clickable(enabled = enabled) { onClick() }
+            .glassPress(enabled) { onClick() }
             // 无障碍最小触控高度（GlassSize.buttonHeight = 46dp ≥ 44dp）
             .heightIn(min = GlassSize.buttonHeight)
             .padding(vertical = 11.dp),
@@ -190,7 +192,7 @@ fun HmDialogSecondaryButton(
             // 再叠玻璃薄雾/顶部高光/描边（不模糊，弹窗里没有可采样的背景）。
             .background(colors.inputBg, shape)
             .glassSurface(radius = GlassRadius.sm, shape = shape, intensity = 1.15f, paintFill = false)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.ButtonScale) { onClick() }
             .heightIn(min = GlassSize.buttonHeight)
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center
@@ -212,7 +214,7 @@ fun HmDialogTextButton(
     Box(
         modifier = modifier
             .clip(shape)
-            .clickable { onClick() }
+            .glassPress(pressScale = GlassMotion.ButtonScale) { onClick() }
             .heightIn(min = 44.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center

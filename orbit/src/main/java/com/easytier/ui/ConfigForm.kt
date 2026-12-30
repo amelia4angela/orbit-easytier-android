@@ -1,5 +1,6 @@
 package com.easytier.ui
 
+import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.acl.AclManagementScreen
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -147,7 +148,7 @@ fun ConfigForm(
                         modifier = Modifier
                             .size(44.dp)
                             // 输入区右侧的内嵌玻璃按钮（与透明底输入框同一套描边/圆角）
-                            .glassPress(enabled = editable) { secretVisible = !secretVisible }
+                            .glassPress(editable, GlassMotion.IconScale) { secretVisible = !secretVisible }
                             .clip(eyeShape)
                             .glassSurface(radius = GlassRadius.sm, shape = eyeShape, intensity = 0.8f),
                         contentAlignment = Alignment.Center
@@ -226,14 +227,14 @@ fun ConfigForm(
                                 val pressed by interaction.collectIsPressedAsState()
                                 val lift by animateFloatAsState(
                                     targetValue = if (pressed) 1f else 0f,
-                                    animationSpec = tween(durationMillis = 110, easing = LinearEasing),
+                                    animationSpec = motionSpec(tween(durationMillis = 110, easing = LinearEasing)),
                                     label = "nodeRowLift"
                                 )
                                 val rowBg by animateColorAsState(
                                     // 按压高亮走淡蓝 accentSoft（与底栏/下拉选中同一语言），
                                     // 常态是一层极薄的玻璃白（fillBottom），不再用 surface/inputBg 手写色。
                                     targetValue = if (pressed) glass.accentSoft else glass.fillBottom,
-                                    animationSpec = tween(durationMillis = 110, easing = LinearEasing),
+                                    animationSpec = motionSpec(tween(durationMillis = 110, easing = LinearEasing)),
                                     label = "nodeRowBg"
                                 )
                                 val rowShape = glassShape(GlassRadius.sm)
@@ -1422,7 +1423,7 @@ internal fun FormCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (collapsible) Modifier.clickable { expanded = !expanded }
+                        if (collapsible) Modifier.glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                         else Modifier
                     )
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1460,11 +1461,11 @@ internal fun FormCard(
             AnimatedVisibility(
                 visible = showContent,
                 enter = expandVertically(
-                    animationSpec = tween(220, easing = HarmonyEasing),
+                    animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
                     expandFrom = Alignment.Top
                 ) + fadeIn(animationSpec = tween(180, delayMillis = 40)),
                 exit = shrinkVertically(
-                    animationSpec = tween(200, easing = HarmonyEasing),
+                    animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
                     shrinkTowards = Alignment.Top
                 ) + fadeOut(animationSpec = tween(120))
             ) {
@@ -1502,7 +1503,7 @@ internal fun FormSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(rowShape)
-                .clickable { expanded = !expanded }
+                .glassPress(pressScale = GlassMotion.RowScale) { expanded = !expanded }
                 .padding(vertical = 6.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1525,9 +1526,9 @@ internal fun FormSection(
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(
-                animationSpec = tween(200, easing = HarmonyEasing),
+                animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
                 expandFrom = Alignment.Top
-            ) + fadeIn(animationSpec = tween(160, delayMillis = 30)),
+            ) + fadeIn(animationSpec = motionSpec(tween(160, delayMillis = 30))),
             exit = shrinkVertically(
                 animationSpec = tween(180, easing = HarmonyEasing),
                 shrinkTowards = Alignment.Top
@@ -1617,7 +1618,7 @@ internal fun HmTextField(
     // glass.border 是 20% 白，压在白卡上看不见）。宽度 0.5dp → 1dp 也走 GlassSize。
     val borderColor by animateColorAsState(
         targetValue = if (enabled && isFocused) glass.accent else colors.inputBorder,
-        animationSpec = tween(200, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
         label = "borderColor"
     )
     val bgColor = ComposeColor.Transparent
@@ -1720,17 +1721,17 @@ fun HmSwitch(
             checked -> glass.accent
             else -> colors.inputBg
         },
-        animationSpec = tween(220, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
         label = "swTrack"
     )
     val trackBorder by animateColorAsState(
         targetValue = if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
-        animationSpec = tween(220, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
         label = "swBorder"
     )
     val thumbPos by animateDpAsState(
         targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = tween(240, easing = HarmonyEasing),
+        animationSpec = motionSpec(tween(240, easing = HarmonyEasing)),
         label = "swThumb"
     )
     val thumbColor = when {

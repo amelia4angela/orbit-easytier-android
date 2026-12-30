@@ -12,6 +12,7 @@
  */
 package com.easytier.ui.acl
 
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +79,7 @@ private fun GroupIconButton(
         modifier = Modifier
             .size(32.dp)
             .clip(shape)
-            .glassPress(enabled = enabled, pressScale = 1f, onClick = onClick),
+            .glassPress(enabled = enabled, pressScale = GlassMotion.IconScale, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(

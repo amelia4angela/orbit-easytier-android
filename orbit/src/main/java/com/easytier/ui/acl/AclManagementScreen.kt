@@ -12,6 +12,7 @@
  */
 package com.easytier.ui.acl
 
+import com.easytier.ui.glass.GlassMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -554,7 +555,7 @@ private fun AclTabItem(
 ) {
     Column(
         modifier = Modifier
-            .glassPress(pressScale = 1f, onClick = onClick)
+            .glassPress(pressScale = GlassMotion.ButtonScale, onClick = onClick)
             .padding(end = 18.dp)
     ) {
         Text(

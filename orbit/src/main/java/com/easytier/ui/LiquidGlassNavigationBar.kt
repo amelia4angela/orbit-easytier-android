@@ -290,18 +290,28 @@ fun LiquidGlassNavigationBar(
                 // 位置动画的唯一出口：点击（safeIndex 变）/ 松手（dragging 变）/ 换布局都会
                 // 重启本 effect，restart 同时取消上一次动画 —— 天然保证同一时刻只有一个动画。
                 // dragging=true 时直接返回：拖动跟手，不许动画抢位置。
-                LaunchedEffect(safeIndex, itemWidthPx, dragging) {
+                val motion = LocalOrbitMotion.current
+                LaunchedEffect(safeIndex, itemWidthPx, dragging, motion) {
                     if (dragging) return@LaunchedEffect
+                    if (motion == OrbitMotionMode.Off) {
+                        pillLeft = itemWidthPx * safeIndex
+                        return@LaunchedEffect
+                    }
                     animate(
                         initialValue = pillLeft,
                         targetValue = itemWidthPx * safeIndex,
-                        animationSpec = pillSpring
+                        animationSpec = if (motion == OrbitMotionMode.Full) pillSpring else tween(100, easing = HarmonyEasing)
                     ) { value, _ -> pillLeft = value }
                 }
 
                 // 果冻形变：拖动中逐帧把「这一帧的位移」换算成速度 → 目标形变；手指停住时
                 // frameDrag 归零，目标自动回 0。松手后用 spring 回收（轻微过冲＝Q 弹）。
-                LaunchedEffect(dragging) {
+                LaunchedEffect(dragging, motion) {
+                    if (motion != OrbitMotionMode.Full) {
+                        jelly = 0f
+                        frameDrag[0] = 0f
+                        return@LaunchedEffect
+                    }
                     if (!dragging) {
                         if (jelly != 0f) {
                             animate(jelly, 0f, animationSpec = jellySpring) { value, _ ->
@@ -452,12 +462,12 @@ private fun RowScope.NavTabItem(
     // 颜色渐变 + 图标轻微放大 + 文字淡入淡出，三条动画互相独立。
     val tint by animateColorAsState(
         targetValue = if (active) accent else inactive,
-        animationSpec = GlassMotion.quickEase(),
+        animationSpec = motionSpec(GlassMotion.quickEase()),
         label = "liquidNavTint"
     )
     val iconScale by animateFloatAsState(
         targetValue = if (active) LiquidGlassNavDimens.selectedIconScale else 1f,
-        animationSpec = GlassMotion.settleSpring(),
+        animationSpec = motionSpec(GlassMotion.settleSpring()),
         label = "liquidNavIconScale"
     )
     // 未选中文字**不再压透明度**。
@@ -492,7 +502,7 @@ private fun RowScope.NavTabItem(
             ) {
                 Crossfade(
                     targetState = active,
-                    animationSpec = tween(160, easing = HarmonyEasing),
+                    animationSpec = motionSpec(tween(160, easing = HarmonyEasing)),
                     label = "liquidNavGlyph"
                 ) { selected ->
                     Icon(

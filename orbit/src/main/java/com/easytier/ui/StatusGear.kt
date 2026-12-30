@@ -16,22 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GppBad
 
-/**
- * 状态齿轮 + 它的路径工具。
- *
- * 从 `FlClashDashboard.kt` 抽出来的（EasyTier Next 阶段 A 架构地基）。
- *
- * 原因：那个文件名有误导性 —— 它其实还导出了 `HarmonyEasing`（33 处引用）、
- * `elasticPress`、`flGlassCard`、`NodeEditDialog` 等仍在使用的公共符号，
- * 不能按文件名判断「整个文件都是 FlClash 遗留」。
- * 本文件只负责齿轮这一组（`gearPath` + `StatusGear`），与它在
- * `ProxyLaunchCard` 里的用法完全一致，绘制与动画参数一字未改。
- */
-
-/**
- * 齿轮轮廓：齿谷 → 齿升起 → 齿冠 → 齿落下 → 齿谷，顺时针一圈。
- * 用 [teeth] 个齿在半径 [size]/2 的圆上均分，供 [StatusGear] 的"裂开"失败态使用。
- */
 fun gearPath(size: Float, teeth: Int = 8): Path {
     val path = Path()
     val c = size / 2f
@@ -78,21 +62,13 @@ fun StatusGear(
 
     val iconColor = when {
         isBroken -> colors.statusBad
-        isStarting || isRunning -> colors.statusGood
+        isStarting -> colors.statusWarn
+        isRunning -> colors.statusGood
         else -> colors.textTertiary
     }
 
-    // 原来这里是一枚自绘**齿轮** —— 齿轮在系统语义里就是「设置」，
-    // 放在启动卡最左侧会让人误以为是设置入口（用户反馈"太像设置了"）。
-    // 改用盾牌：VPN/隧道语义明确，且与项目其他 Material 线性图标同一套。
-    // 状态仍靠颜色表达：灰=未运行、绿=运行中/启动中、红=异常。
-    val icon = when {
-        isBroken -> Icons.Outlined.GppBad      // 盾牌带感叹号：异常
-        isRunning -> Icons.Outlined.Shield     // 盾牌：已连接
-        else -> Icons.Outlined.Shield          // 未连接也用盾牌，只换颜色
-    }
-
-    val tint = motionColor(iconColor, GlassMotion.Connection)
+    val icon = if (isBroken) Icons.Outlined.GppBad else Icons.Outlined.Shield
+    val tint = motionColor(iconColor, if (isRunning || isStarting) GlassMotion.Connection else GlassMotion.Detail)
     Crossfade(icon, modifier.size(size), motionSpec(GlassMotion.quickEase()), label = "shield") {
         Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(size))
     }

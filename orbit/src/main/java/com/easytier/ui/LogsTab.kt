@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalDensity
@@ -95,11 +96,8 @@ import com.easytier.ui.glass.GlassRadius
  * 2. **`LazyColumn` 而非单个 `Text`**：旧实现把全部日志 `joinToString` 塞进一个
  *    `Text`，每次重组都要重新 measure/layout 整块文本（带堆栈时几万字符）。
  *    现在每条日志是独立 item，只渲染可见区域。
- * 3. **稳定 key** = `raw.hashCode() + index`：日志只追加，index 在追加时稳定；
- *    叠加内容 hash 防止过滤重排时同一 index 指向不同行。
- * 4. **日志列表不用玻璃材质**：玻璃卡片高度随内容增长、每帧重绘整块背景，套在
- *    长列表上等于持续 GPU 压力。这里正文用 `surfaceDim` 实色，玻璃只用于顶部
- *    信息卡 —— 可读性优先，且不影响其他页面观感。
+ * 3. **稳定 key** 沿用 LogEntry.stableKey，展开和已读位置不依赖筛选后的行号。
+ * 4. **日志行不套玻璃**：列表只保留固定容器背景，行内仅切换展开底色和内容高度。
  * 5. **自动滚动用「是否在底部」判断**，不依赖 `filtered.size`：旧写法在日志达到
  *    缓冲上限（100 条）后 size 恒定，`LaunchedEffect` 永不重启 → 自动滚动直接失效。
  *    现在用 `!listState.canScrollForward` 判断真实滚动位置。
@@ -118,7 +116,8 @@ internal fun LogsTab(langZh: Boolean) {
     val colors = currentColors()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
+    // Cancel an in-flight animated scroll if the motion policy changes.
+    val scope = key(motion) { rememberCoroutineScope() }
 
     var collectionOn by remember { mutableStateOf(AppLogger.enabled) }
     var rawText by remember { mutableStateOf(if (AppLogger.enabled) AppLogger.getLogs() else "") }
@@ -180,7 +179,7 @@ internal fun LogsTab(langZh: Boolean) {
     // Reset the anchor when the background filter actually publishes its new result.
     var seenKey by remember(result.first) { mutableStateOf(tail) }
     val pendingNew = remember(filtered, seenKey) {
-        if (seenKey == null) 0 else filtered.lastIndex - filtered.indexOfLast { it.stableKey == seenKey }
+        pendingLogCount(filtered, seenKey)
     }
     LaunchedEffect(tail, filtered.size, autoScroll) {
         if (autoScroll && !listState.canScrollForward && filtered.isNotEmpty()) {
@@ -634,3 +633,9 @@ private fun LevelBadge(label: String, count: Int, color: Color) {
 
 /** 折叠态下单条日志的最大字符数（异常堆栈很容易超）。 */
 private const val COLLAPSED_CHARS = 160
+
+/** A missing anchor has rolled out of the buffer. Only count entries still available to read. */
+internal fun pendingLogCount(filtered: List<LogEntry>, seenKey: String?): Int {
+    if (seenKey == null) return 0
+    return filtered.lastIndex - filtered.indexOfLast { it.stableKey == seenKey }
+}

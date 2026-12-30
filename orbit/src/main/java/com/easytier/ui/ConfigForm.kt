@@ -1606,10 +1606,9 @@ internal fun HmTextField(
 
     // 聚焦描边走 Glass 规范的 accent；静止态仍用主题的 inputBorder（浅色主题下
     // glass.border 是 20% 白，压在白卡上看不见）。宽度 0.5dp → 1dp 也走 GlassSize。
-    val borderColor by animateColorAsState(
-        targetValue = if (enabled && isFocused) glass.accent else colors.inputBorder,
-        animationSpec = motionSpec(tween(GlassMotion.Focus, easing = HarmonyEasing)),
-        label = "borderColor"
+    val borderColor = motionColor(
+        if (enabled && isFocused) glass.accent else colors.inputBorder,
+        GlassMotion.Focus
     )
     val bgColor = ComposeColor.Transparent
     // 不在文字上再叠 alpha：卡片本身就是半透明玻璃，再乘一层等于「透明叠透明」，
@@ -1705,25 +1704,25 @@ fun HmSwitch(
     // 轨道：开启 = Glass accent。关闭态用主题的中性填充 —— glass 调色板里的填充全是
     // 白色系（浅色 56–78% 白），在白卡上做「关闭轨道」会直接看不见；colors.inputBg
     // 在浅色是浅灰、深色是 6% 白，正好就是这里要的中性玻璃。禁用再压一档。
-    val trackColor by animateColorAsState(
-        targetValue = when {
+    val trackColor = motionColor(
+        when {
             !enabled -> colors.inputBg.copy(alpha = 0.6f)
             checked -> glass.accent
             else -> colors.inputBg
         },
-        animationSpec = motionSpec(tween(GlassMotion.Color, easing = HarmonyEasing)),
-        label = "swTrack"
+        GlassMotion.Color
     )
-    val trackBorder by animateColorAsState(
-        targetValue = if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
-        animationSpec = motionSpec(tween(GlassMotion.Color, easing = HarmonyEasing)),
-        label = "swBorder"
+    val trackBorder = motionColor(
+        if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
+        GlassMotion.Color
     )
-    val thumbPos by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = motionSpec(tween(GlassMotion.Switch, easing = HarmonyEasing)),
+    val target = if (checked) 23.dp else 3.dp
+    val thumbPos = if (LocalOrbitMotion.current == OrbitMotionMode.Full) animateDpAsState(
+        targetValue = target,
+        animationSpec = tween(GlassMotion.Switch, easing = HarmonyEasing),
         label = "swThumb"
-    )
+    ) else null
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val thumbColor = when {
         !enabled -> ComposeColor.White.copy(alpha = 0.55f)
         checked -> glass.onAccent
@@ -1741,7 +1740,9 @@ fun HmSwitch(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = thumbPos)
+                .graphicsLayer {
+                    translationX = (thumbPos?.value ?: target).toPx() * if (rtl) -1f else 1f
+                }
                 .size(24.dp)
                 .clip(GlassShapes.capsule)
                 .background(thumbColor)

@@ -1,7 +1,6 @@
 package com.easytier.ui
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -191,20 +190,19 @@ fun ProxyLaunchCard(
         state.status == ConnectionStatus.STOPPED -> T("已停止", "Stopped", langZh)
         else -> T("未运行", "Idle", langZh)
     }
-    val statusColor by animateColorAsState(
-        targetValue = when {
+    val statusColor = motionColor(
+        when {
             stopping || starting -> colors.statusWarn
             running -> colors.statusGood
             failed -> colors.statusBad
             else -> colors.textSecondary
         },
-        animationSpec = motionSpec(tween(colorDuration, easing = HarmonyEasing)),
-        label = "launchStatusColor"
+        colorDuration
     )
     // 状态胶囊底：运行中柔和绿、异常柔和红、其它中性灰。透明底压在玻璃上仍然读得清，
     // Universal 模式换实色，保证关掉玻璃后不掉对比度。
-    val pillColor by animateColorAsState(
-        targetValue = when {
+    val pillColor = motionColor(
+        when {
             stopping || starting -> colors.statusWarn.copy(alpha = 0.14f)
             running -> colors.statusGood.copy(alpha = 0.15f)
             failed -> colors.statusBad.copy(alpha = 0.14f)
@@ -212,8 +210,7 @@ fun ProxyLaunchCard(
             isDark -> Color.White.copy(alpha = 0.10f)
             else -> Color.White.copy(alpha = 0.62f)
         },
-        animationSpec = motionSpec(tween(colorDuration, easing = HarmonyEasing)),
-        label = "launchStatusPill"
+        colorDuration
     )
     val dotColor = when {
         stopping || starting -> colors.statusWarn
@@ -503,7 +500,7 @@ fun ProxyLaunchCard(
 //  Bands
 // ═══════════════════════════════════════════════════
 
-/** 状态胶囊：柔和色底 + 状态点+ 文字 Crossfade。 */
+/** 状态胶囊：柔和色底 + 状态点 + 文字 Crossfade。 */
 @Composable
 private fun StatusPill(
     text: String,
@@ -789,7 +786,10 @@ private fun LaunchButton(
         Box(
             modifier = Modifier
                 .size(LaunchDiscSize)
-                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
@@ -819,7 +819,7 @@ private fun LaunchButton(
                 label = "launchIcon"
             ) { which ->
                 when (which) {
-                    2 -> LaunchSpinner()
+                    2 -> LaunchSpinner(active = busy)
                     1 -> Icon(
                         imageVector = Icons.Rounded.Stop,
                         contentDescription = label,
@@ -840,8 +840,8 @@ private fun LaunchButton(
 
 /** Hand-drawn spinner (no third-party lib): faint full ring + bright 96° arc, 1000 ms / turn. */
 @Composable
-private fun LaunchSpinner(boxSize: Dp = 26.dp) {
-    val angle = if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
+private fun LaunchSpinner(active: Boolean, boxSize: Dp = 26.dp) {
+    val angle = if (active && LocalOrbitMotion.current == OrbitMotionMode.Full) {
         rememberInfiniteTransition(label = "launchSpinner").animateFloat(
             initialValue = 0f,
             targetValue = 360f,

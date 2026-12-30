@@ -1,5 +1,8 @@
 package com.easytier.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.Color
+import com.easytier.ui.glass.GlassMotion
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -82,3 +85,11 @@ internal fun <T> motionSpec(full: FiniteAnimationSpec<T>): FiniteAnimationSpec<T
         OrbitMotionMode.Reduced -> tween(80, easing = HarmonyEasing)
         OrbitMotionMode.Off -> snap()
     }
+
+@Composable
+internal fun motionColor(target: Color, duration: Int = GlassMotion.Icon): Color {
+    if (LocalOrbitMotion.current == OrbitMotionMode.Off) return target
+    return animateColorAsState(
+        target, motionSpec(tween(duration, easing = HarmonyEasing)), label = "orbitColor"
+    ).value
+}

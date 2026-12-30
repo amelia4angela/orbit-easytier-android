@@ -24,6 +24,12 @@ object GlassMotion {
     const val Settings = 260
     const val Sheet = 260
     const val Result = 160
+    const val ShortFade = 120
+    const val Detail = 180
+    const val Connection = 220
+    const val Spin = 1000
+    val selectionSpring = spring<Float>(0.8f, 600f)
+    val jellySpring = spring<Float>(0.76f, 420f)
 
     const val ButtonScale = 0.965f
     const val CardScale = 0.988f

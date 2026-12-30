@@ -4,7 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -133,20 +132,11 @@ private const val DETENT_MIN_SCALE = 0.45f
 /** 满形变对应的水平速度（px/s）。约 900px/s ≈ 中速一划。 */
 private const val JELLY_FULL_SPEED_PX_PER_SEC = 900f
 
-/** 满速时 scaleX = 1.12（上限），scaleY = 1 - 0.06 = 0.94（下限）。 */
-private const val JELLY_SCALE_X = 0.12f
-private const val JELLY_SCALE_Y = 0.06f
+private const val JELLY_SCALE_X = 0.075f
+private const val JELLY_SCALE_Y = 0.035f
 
 /** 每帧朝目标形变追赶的比例（0.45 ≈ 2~3 帧跟上，手指停住后同样速度回收）。 */
 private const val JELLY_CHASE = 0.45f
-
-/** 位置吸附弹簧：轻微过冲但不抖。 */
-private const val PILL_DAMPING = 0.68f
-private const val PILL_STIFFNESS = 380f
-
-/** 形状（果冻）回收弹簧：比位置更弹一点，过冲即「Q 弹」。 */
-private const val JELLY_DAMPING = 0.62f
-private const val JELLY_STIFFNESS = 360f
 
 /** 帧间隔夹取范围，避免掉帧瞬间算出爆炸速度。 */
 private const val MIN_FRAME_SEC = 0.008f
@@ -216,12 +206,8 @@ fun LiquidGlassNavigationBar(
     val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grabTolerancePx = with(density) { GRAB_TOLERANCE.toPx() }
     val detentRadiusPx = with(density) { DETENT_RADIUS.toPx() }
-    val pillSpring = remember {
-        spring<Float>(dampingRatio = PILL_DAMPING, stiffness = PILL_STIFFNESS)
-    }
-    val jellySpring = remember {
-        spring<Float>(dampingRatio = JELLY_DAMPING, stiffness = JELLY_STIFFNESS)
-    }
+    val pillSpring = GlassMotion.pillSpring
+    val jellySpring = GlassMotion.jellySpring
 
     Box(
         modifier = modifier
@@ -410,7 +396,6 @@ fun LiquidGlassNavigationBar(
                             .width(pillWidth)
                             .fillMaxHeight()
                             .graphicsLayer {
-                                // 真实 scale 形变：scaleX ∈ [0.88, 1.12]，scaleY ∈ [0.94, 1.0]。
                                 // 形变不吃 Path / 不改胶囊宽度，绘制缓存（brush）完全不用重建。
                                 scaleX = 1f + JELLY_SCALE_X * jelly
                                 scaleY = 1f - JELLY_SCALE_Y * abs(jelly)
@@ -502,7 +487,7 @@ private fun RowScope.NavTabItem(
             ) {
                 Crossfade(
                     targetState = active,
-                    animationSpec = motionSpec(tween(160, easing = HarmonyEasing)),
+                    animationSpec = motionSpec(tween(GlassMotion.Icon, easing = HarmonyEasing)),
                     label = "liquidNavGlyph"
                 ) { selected ->
                     Icon(

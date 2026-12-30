@@ -254,10 +254,13 @@ fun MainScreen(
     // @Composable 作用域，所以在这里先取值、再在闭包里引用。
     val motion = LocalOrbitMotion.current
     val motionPageIn = motionMs(GlassMotion.Settings)
-    val motionPageFade = motionMs(200)
-    val motionPageOut = motionMs(120)
-    val motionTabIn = motionMs(240)
-    val motionTabOut = motionMs(180)
+    val motionPageFade = motionMs(GlassMotion.Detail)
+    val motionPageOut = motionMs(GlassMotion.Icon)
+    val motionTabIn = motionMs(GlassMotion.Tab)
+    val motionTabOut = motionMs(GlassMotion.Color)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pageLimit = with(density) { 64.dp.roundToPx() }
+    val tabLimit = with(density) { 36.dp.roundToPx() }
     val darkBg = LocalIsDarkTheme.current
 
     // ── 底栏数据：顺序 = 视觉顺序，图标成对（未选中线性 / 选中填充），文案走原有 T() ──
@@ -362,14 +365,14 @@ fun MainScreen(
                             }
                             // 时长走 motionMs()：UNIVERSAL 下自动缩短到 60%（260 → 156ms）。
                             if (navForward) {
-                                (slideInHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { it / 4 } +
+                                (slideInHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { minOf(it / 4, pageLimit) } +
                                     fadeIn(tween(motionPageIn, easing = HarmonyEasing)))
                                     .togetherWith(fadeOut(tween(motionPageOut, easing = HarmonyEasing)))
                             } else {
                                 fadeIn(tween(motionPageFade, easing = HarmonyEasing))
                                     .togetherWith(
-                                        slideOutHorizontally(tween(motionPageIn, easing = HarmonyEasing)) { it / 4 } +
-                                            fadeOut(tween(motionPageFade, easing = HarmonyEasing))
+                                        slideOutHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { minOf(it / 4, pageLimit) } +
+                                            fadeOut(tween(motionTabIn, easing = HarmonyEasing))
                                     )
                             }
                         },
@@ -454,16 +457,16 @@ fun MainScreen(
                                     if (motion == OrbitMotionMode.Reduced) {
                                         return@spec (fadeIn(tween(120)) togetherWith fadeOut(tween(100))).using(null)
                                     }
-                                    // tab 间切换：轻微淡入 + 位移，240ms / HarmonyEasing（≤260ms）。
+                                    // tab 间切换：轻微淡入 + 位移，220ms / HarmonyEasing（≤260ms）。
                                     // 方向随 tab 序号：往右的 tab 从右侧进、向左退出，反之镜像。
                                     val forward = targetState.ordinal >= initialState.ordinal
                                     val dir = if (forward) 1 else -1
                                     (
                                         fadeIn(tween(motionTabIn, easing = HarmonyEasing)) +
-                                            slideInHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { it / 8 * dir }
+                                            slideInHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { minOf(it / 8, tabLimit) * dir }
                                         ).togetherWith(
                                         fadeOut(tween(motionTabOut, easing = HarmonyEasing)) +
-                                            slideOutHorizontally(tween(motionTabIn, easing = HarmonyEasing)) { -it / 12 * dir }
+                                            slideOutHorizontally(tween(motionTabOut, easing = HarmonyEasing)) { -minOf(it / 12, tabLimit / 2) * dir }
                                     )
                                 },
                                 label = "tabTransition"

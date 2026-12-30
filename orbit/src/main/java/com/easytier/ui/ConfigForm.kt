@@ -1,5 +1,8 @@
 package com.easytier.ui
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.acl.AclManagementScreen
 import android.app.Activity
@@ -92,6 +95,7 @@ fun ConfigForm(
     modifier: Modifier = Modifier
 ) {
     val colors = currentColors()
+    val fieldFocus = LocalFocusManager.current
     val glass = glassColors()
     // 由 ConfigTab 在表单根节点下发（运行中 = false）。表单里所有输入组件都读这个值，
     // 不需要在每个调用点重复传 enabled。
@@ -388,7 +392,7 @@ fun ConfigForm(
                         hint = null
                     )
                 }
-                if (config.dhcp) {
+                OrbitExpandableContent(config.dhcp, fadeOnly = true) {
                     Text(
                         text = T(
                             "DHCP 已开启，本地 IP 自动获取；关闭 DHCP 后可编辑",
@@ -451,11 +455,14 @@ fun ConfigForm(
                     Spacer(Modifier.weight(1f))
                     HmSwitch(
                         checked = config.dnsEnabled,
-                        onCheckedChange = { onConfigChange(config.copy(dnsEnabled = it)) },
+                        onCheckedChange = { enabled ->
+                            if (!enabled) fieldFocus.clearFocus()
+                            onConfigChange(config.copy(dnsEnabled = enabled))
+                        },
                         colors = colors
                     )
                 }
-                if (config.dnsEnabled) {
+                OrbitExpandableContent(config.dnsEnabled, spacing = 10.dp) {
                     HmTextField(
                         value = config.dnsServer,
                         onValueChange = { onConfigChange(config.copy(dnsServer = it)) },
@@ -1113,6 +1120,7 @@ fun ConfigForm(
                 HmToggle(
                     checked = config.vpnPortalEnabled,
                     onCheckedChange = { enabled ->
+                        if (!enabled) fieldFocus.clearFocus()
                         onConfigChange(
                             config.copy(
                                 vpnPortalEnabled = enabled,
@@ -1132,7 +1140,7 @@ fun ConfigForm(
                     hint = T("关闭时下方配置项隐藏", "Hidden while disabled", langZh)
                 )
 
-                if (config.vpnPortalEnabled) {
+                OrbitExpandableContent(config.vpnPortalEnabled, spacing = 10.dp, fadeOnly = true) {
                     HmTextField(
                         value = config.vpnPortalListen,
                         onValueChange = { onConfigChange(config.copy(vpnPortalListen = it)) },
@@ -1590,7 +1598,7 @@ internal fun HmTextField(
     // glass.border 是 20% 白，压在白卡上看不见）。宽度 0.5dp → 1dp 也走 GlassSize。
     val borderColor by animateColorAsState(
         targetValue = if (enabled && isFocused) glass.accent else colors.inputBorder,
-        animationSpec = motionSpec(tween(200, easing = HarmonyEasing)),
+        animationSpec = motionSpec(tween(GlassMotion.Focus, easing = HarmonyEasing)),
         label = "borderColor"
     )
     val bgColor = ComposeColor.Transparent
@@ -1693,17 +1701,17 @@ fun HmSwitch(
             checked -> glass.accent
             else -> colors.inputBg
         },
-        animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
+        animationSpec = motionSpec(tween(GlassMotion.Color, easing = HarmonyEasing)),
         label = "swTrack"
     )
     val trackBorder by animateColorAsState(
         targetValue = if (checked) glass.accent.copy(alpha = 0.6f) else colors.inputBorder,
-        animationSpec = motionSpec(tween(220, easing = HarmonyEasing)),
+        animationSpec = motionSpec(tween(GlassMotion.Color, easing = HarmonyEasing)),
         label = "swBorder"
     )
     val thumbPos by animateDpAsState(
         targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = motionSpec(tween(240, easing = HarmonyEasing)),
+        animationSpec = motionSpec(tween(GlassMotion.Switch, easing = HarmonyEasing)),
         label = "swThumb"
     )
     val thumbColor = when {
@@ -1815,40 +1823,50 @@ fun <T> HmSegmented(
             fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 6.dp)
         )
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(rowShape)
                 .glassSurface(radius = GlassRadius.sm, shape = rowShape, intensity = 0.4f)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(3.dp)
         ) {
             val glass = glassColors()
-            options.forEach { (value, text) ->
-                val isSelected = value == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(chipShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier.background(glass.accent.copy(alpha = 0.16f))
-                            } else Modifier
+            val index = options.indexOfFirst { it.first == selected }
+            if (index >= 0) {
+                val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+                val position = if (LocalOrbitMotion.current == OrbitMotionMode.Full)
+                    animateFloatAsState(index.toFloat(), GlassMotion.segmentSpring, label = "segment")
+                else null
+                Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                        translationX = direction * (position?.value ?: index.toFloat()) *
+                            (size.width + 3.dp.roundToPx())
+                    }.background(glass.accent.copy(alpha = 0.16f), chipShape))
+                    repeat(options.size - 1) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEach { (value, text) ->
+                    val isSelected = value == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(chipShape)
+                            .glassPress(enabled = enabled) { onSelect(value) }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = text,
+                            color = motionColor(when {
+                                !enabled -> colors.textTertiary
+                                isSelected -> glass.accent
+                                else -> colors.textSecondary
+                            }),
+                            fontSize = 12.sp,
+                            maxLines = 1
                         )
-                        .glassPress(enabled = enabled) { onSelect(value) }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = text,
-                        color = when {
-                            !enabled -> colors.textTertiary
-                            isSelected -> glass.accent
-                            else -> colors.textSecondary
-                        },
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
+                    }
                 }
             }
         }

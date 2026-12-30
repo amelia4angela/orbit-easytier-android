@@ -1,5 +1,7 @@
 package com.easytier.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.GlassMotion
 import android.Manifest
@@ -830,7 +832,7 @@ private fun ThemeOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(glassShape(GlassRadius.sm))
-            .background(if (selected) glass.accentSoft else Color.Transparent)
+            .background(motionColor(if (selected) glass.accentSoft else Color.Transparent, GlassMotion.Color))
             .glassPress(pressScale = GlassMotion.RowScale) { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -838,7 +840,7 @@ private fun ThemeOptionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
-                color = if (selected) colors.accentLight else colors.textPrimary,
+                color = motionColor(if (selected) colors.accentLight else colors.textPrimary),
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
@@ -862,14 +864,23 @@ private fun ThemeOptionRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(GlassShapes.capsule)
-                        .background(colors.accent)
-                )
-            }
+            val mode = LocalOrbitMotion.current
+            val target = if (selected) 1f else 0f
+            val progress = if (mode == OrbitMotionMode.Off) null else animateFloatAsState(
+                target, motionSpec(if (selected) GlassMotion.selectionSpring else
+                    androidx.compose.animation.core.tween(100, easing = HarmonyEasing)),
+                label = "themeSelection"
+            )
+            Box(
+                Modifier.size(9.dp).graphicsLayer {
+                    val fraction = progress?.value ?: target
+                    alpha = fraction.coerceIn(0f, 1f)
+                    if (mode == OrbitMotionMode.Full) {
+                        scaleX = 0.75f + 0.25f * fraction
+                        scaleY = scaleX
+                    }
+                }.background(colors.accent, GlassShapes.capsule)
+            )
         }
     }
 }

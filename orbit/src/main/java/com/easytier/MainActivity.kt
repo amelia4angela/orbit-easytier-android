@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.easytier.ui.theme.DialogNavigationBars
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -119,13 +121,25 @@ class MainActivity : ComponentActivity() {
     private val netLifecycle: NetworkLifecycleManager
         get() = NetworkLifecycleManager.getInstance(this)
     private var startedAt by mutableLongStateOf(0L)
-    private var peerStatsTime: Long = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var notificationHelper: NotificationHelper? = null
-    private val prevPeerStats = HashMap<Int, Pair<Long, Long>>()
-    private val smoothedSpeeds = HashMap<Int, Pair<Float, Float>>()
-    private var smoothedTotalRx = 0f
-    private var smoothedTotalTx = 0f
+    internal class TrafficViewModel : ViewModel() {
+        val history = TrafficHistory()
+        val bars = mutableStateOf(TrafficHistory.EMPTY)
+    }
+
+    private val trafficModel by viewModels<TrafficViewModel>()
+    private val traffic get() = trafficModel.bars
+
+    // A cancelled poll can still be parsing when its replacement starts.
+    private class PeerPoll {
+        var counters: Map<Int, Pair<Long, Long>> = emptyMap()
+        var peerStatsTime = 0L
+        val prevPeerStats = HashMap<Int, Pair<Long, Long>>()
+        val smoothedSpeeds = HashMap<Int, Pair<Float, Float>>()
+        var smoothedTotalRx = 0f
+        var smoothedTotalTx = 0f
+    }
 
     // ── Compose-Observed State ──
     private var langZh by mutableStateOf(true)
@@ -342,6 +356,7 @@ class MainActivity : ComponentActivity() {
                     onDeleteConfig = { showDeleteConfigDialog() },
                     myNodeItem = myNodeItem,
                     peerItems = peerItems,
+                    traffic = traffic,
                     onConfigServer = { promptConfigServer() },
                     onToggleLanguage = { toggleLanguage() },
                     onLaunchConfigEditor = { launchConfigEditor() },
@@ -845,6 +860,12 @@ class MainActivity : ComponentActivity() {
         subLabel: String? = null,
         protectionLevel: Int? = null
     ) {
+        if (status != ConnectionStatus.RUNNING && status != ConnectionStatus.NO_TUN) {
+            if (status == ConnectionStatus.STOPPED || status == ConnectionStatus.ERROR) {
+                trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), emptyMap())
+            }
+            traffic.value = TrafficHistory.EMPTY
+        }
         connectionState = connectionState.copy(
             status = status,
             label = label ?: tr(
@@ -1296,11 +1317,11 @@ class MainActivity : ComponentActivity() {
             }
             is NetState.Connected -> {
                 isRunning = true
+                startPolling()
                 if (activeNoTun) {
                     updateConnectionState(ConnectionStatus.NO_TUN,
                         subLabel = tr("运行中（无 TUN）", "Running (no TUN)"))
                 } else {
-                    startPolling()
                     updateConnectionState(ConnectionStatus.RUNNING,
                         subLabel = tr("运行中", "Running"))
                     // 第三批：这条通知的触发点从「VIP 就绪」移到「TUN 真建好」——
@@ -1450,6 +1471,7 @@ class MainActivity : ComponentActivity() {
     private fun startPolling() {
         pollingJob?.cancel()
         pollingJob = lifecycleScope.launch(Dispatchers.Main) {
+            val poll = PeerPoll()
             while (isActive && this@MainActivity.isRunning) {
                 // Tunnel stopped from outside (QS tile / system) — fold the UI to STOPPED.
                 if (!EasyTierManager.isRunning) {
@@ -1459,9 +1481,12 @@ class MainActivity : ComponentActivity() {
                     updateConnectionState(ConnectionStatus.STOPPED)
                     break
                 }
-                refreshPeerInfo()
+                val start = android.os.SystemClock.elapsedRealtime()
+                poll.refreshPeerInfo()
                 // 1s（严格档 2s）；省电模式 + 后台/熄屏时 60s，回到前台立刻恢复
-                delay(RuntimeTuning.pollIntervalMs(appForeground))
+                val interval = RuntimeTuning.pollIntervalMs(appForeground)
+                val work = android.os.SystemClock.elapsedRealtime() - start
+                delay(if (interval == 1000L) (interval - work).coerceAtLeast(100L) else interval)
             }
         }
     }
@@ -1493,6 +1518,7 @@ class MainActivity : ComponentActivity() {
 
     /** Ping a virtual IP and return RTT in microseconds, or -1 on failure. */
     private fun pingPeer(ipCidr: String): Long {
+        if (!EasyTierVpnService.isTunUp()) return -1L
         val cleanIp = ipCidr.split("/")[0]
         return try {
             val process = Runtime.getRuntime().exec("ping -c 1 -W 2 $cleanIp")
@@ -1516,17 +1542,63 @@ class MainActivity : ComponentActivity() {
     //  Peer Info → Compose State
     // ═══════════════════════════════════════════════
 
-    private suspend fun refreshPeerInfo() {
+    private suspend fun PeerPoll.refreshPeerInfo() {
         try {
             val infosJson = withContext(Dispatchers.IO) { EasyTierJNI.collectNetworkInfos(30) }
-            if (infosJson.isNullOrEmpty()) { myNodeItem = null; peerItems = emptyList(); return }
-
-            val map = JSONObject(infosJson as String).optJSONObject("map") ?: run {
-                myNodeItem = null; peerItems = emptyList(); return
+            val (local, newPeers) = withContext(Dispatchers.Default) {
+                parsePeers(infosJson)
             }
-            if (map.length() == 0) { myNodeItem = null; peerItems = emptyList(); return }
+            if (connectionState.status == ConnectionStatus.RUNNING || connectionState.status == ConnectionStatus.NO_TUN) {
+                traffic.value = trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), counters)
+            }
+            myNodeItem = local
+            // ── Ping all peers in parallel for real-time RTT ──
+            // Replaces daemon's slow path_latency (5-10s update) with 1s-precision ping
+            if (connectionState.status != ConnectionStatus.RUNNING || activeNoTun ||
+                !EasyTierVpnService.isTunUp()
+            ) {
+                for (i in newPeers.indices) newPeers[i] = newPeers[i].copy(latencyUs = -1L)
+            } else if (newPeers.isNotEmpty()) {
+                try {
+                    val pingResults = withContext(Dispatchers.IO) {
+                        newPeers.map { peer -> async { peer.ip to pingPeer(peer.ip) } }
+                            .awaitAll()
+                            .toMap()
+                    }
+                    // Use indexed loop, not replaceAll { } — Java 8 List.replaceAll is a
+                    // member method, which D8 desugars into ExternalSyntheticLambda.
+                    // During incremental builds that class may not be in dex → crash.
+                    // Indexed loop: no lambda, no desugaring, no crash.
+                    for (i in newPeers.indices) {
+                        val peer = newPeers[i]
+                        val pingUs = pingResults[peer.ip] ?: -1L
+                        if (pingUs > 0) newPeers[i] = peer.copy(latencyUs = pingUs)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    AppLogger.e("PingLatency", "ping failed, falling back to daemon latency", e)
+                }
+            }
 
-            val now = System.currentTimeMillis()
+            peerItems = newPeers
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            traffic.value = trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), emptyMap())
+            AppLogger.e("MainActivity", "refreshPeerInfo error", t)
+        }
+    }
+
+    private fun PeerPoll.parsePeers(json: String?): Pair<PeerInfoItem?, MutableList<PeerInfoItem>> {
+        val map = json?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).optJSONObject("map") }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (map == null || map.length() == 0) {
+            counters = emptyMap()
+            return null to mutableListOf()
+        }
+        val counters = HashMap<Int, Pair<Long, Long>>()
+        return run {
             val dt = if (peerStatsTime > 0) (now - peerStatsTime).toDouble() / 1000.0 else 0.0
             val natNames = arrayOf("Unknown", "OpenInternet", "NoPAT", "FullCone", "Restricted",
                 "PortRestricted", "Symmetric", "SymUdpFirewall", "SymEasyInc", "SymEasyDec")
@@ -1560,7 +1632,6 @@ class MainActivity : ComponentActivity() {
                     // ── My Node Info ──
                     if (nodeInfo != null) {
                         newMyNode = buildMyNodePeerInfo(nodeInfo, node, natNames, dt)
-                        myNodeItem = newMyNode
                     }
 
                     // ── Peers ──
@@ -1587,6 +1658,7 @@ class MainActivity : ComponentActivity() {
                     if (routes != null) {
                         for (ri in 0 until routes.length()) {
                             val route = routes.getJSONObject(ri)
+                            var hasCounters = false
                             val peerId = route.peerId()
                             val ipv4Obj = route.optJSONObject("ipv4_addr") ?: route.optJSONObject("ipv4Addr")
 
@@ -1657,6 +1729,8 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 if (slat > 0L) latencyUs = slat
                                             }
+                                            hasCounters = hasCounters || stats.has("rx_bytes") || stats.has("rxBytes") ||
+                                                stats.has("tx_bytes") || stats.has("txBytes")
                                             rx += stats.statLong("rx_bytes", "rxBytes")
                                             tx += stats.statLong("tx_bytes", "txBytes")
                                         }
@@ -1694,7 +1768,9 @@ class MainActivity : ComponentActivity() {
                                     upSpeed = formatSpeed(rawTx.toLong())
                                 }
                             }
-                            prevPeerStats[peerId] = Pair(rx, tx)
+                            val totals = Pair(rx, tx)
+                            prevPeerStats[peerId] = totals
+                            if (hasCounters) counters[peerId] = totals
 
                             val cost = route.optInt("cost", 0)
 
@@ -1745,34 +1821,9 @@ class MainActivity : ComponentActivity() {
             prevPeerStats.keys.removeAll { it !in currentPeerIds }
             smoothedSpeeds.keys.removeAll { it !in currentPeerIds }
 
-            // ── Ping all peers in parallel for real-time RTT ──
-            // Replaces daemon's slow path_latency (5-10s update) with 1s-precision ping
-            if (newPeers.isNotEmpty()) {
-                try {
-                    val pingResults = withContext(Dispatchers.IO) {
-                        newPeers.map { peer -> async { peer.ip to pingPeer(peer.ip) } }
-                            .awaitAll()
-                            .toMap()
-                    }
-                    // Use indexed loop, not replaceAll { } — Java 8 List.replaceAll is a
-                    // member method, which D8 desugars into ExternalSyntheticLambda.
-                    // During incremental builds that class may not be in dex → crash.
-                    // Indexed loop: no lambda, no desugaring, no crash.
-                    for (i in newPeers.indices) {
-                        val peer = newPeers[i]
-                        val pingUs = pingResults[peer.ip] ?: -1L
-                        if (pingUs > 0) newPeers[i] = peer.copy(latencyUs = pingUs)
-                    }
-                } catch (e: Exception) {
-                    AppLogger.e("PingLatency", "ping failed, falling back to daemon latency", e)
-                }
-            }
-
+            this.counters = counters
             peerStatsTime = now
-            peerItems = newPeers
-
-        } catch (t: Throwable) {
-            AppLogger.e("MainActivity", "refreshPeerInfo error", t)
+            newMyNode to newPeers
         }
     }
 
@@ -1800,7 +1851,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Build PeerInfoItem for "my node" from JSON */
-    private fun buildMyNodePeerInfo(
+    private fun PeerPoll.buildMyNodePeerInfo(
         nodeInfo: JSONObject, node: JSONObject, natNames: Array<String>, dt: Double
     ): PeerInfoItem {
         val vip = nodeInfo.virtualIpv4()

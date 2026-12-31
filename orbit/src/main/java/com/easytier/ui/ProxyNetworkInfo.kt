@@ -632,10 +632,11 @@ internal fun rememberProxyNetworkInfo(active: Boolean, detailed: Boolean): ExitI
 
     // Invalidate both addresses synchronously, including a switch between two Wi-Fi networks.
     val state = remember(context, active, foreground, networkChangedAt) {
-        ExitIpState().apply { info = networkSnapshot(context) }
+        ExitIpState()
     }
     LaunchedEffect(state, detailed, state.refreshTick) {
         if (!foreground) return@LaunchedEffect
+        if (state.revision == 0) state.info = withContext(Dispatchers.IO) { networkSnapshot(context) }
         while (true) {
             val generation = ++state.probeGeneration
             state.loading = true

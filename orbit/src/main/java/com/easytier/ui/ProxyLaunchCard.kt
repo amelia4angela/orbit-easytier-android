@@ -3,9 +3,6 @@ package com.easytier.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +63,7 @@ import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassTier
 import com.easytier.ui.glass.components.glassPress
 import com.easytier.ui.glass.glassColors
+import com.easytier.ui.glass.glassShape
 import com.easytier.ui.glass.orbitGlassCard
 import com.easytier.ui.theme.AppColors
 import com.easytier.ui.theme.LocalIsDarkTheme
@@ -80,8 +78,9 @@ private val LaunchHaloSize = 96.dp
 @Composable
 fun ProxyLaunchCard(
     state: ConnectionButtonState,
+    traffic: State<FloatArray>,
     networkInfo: ProxyNetworkInfo,
-    uptimeText: String,
+    uptimeText: State<String>,
     orgName: String,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -90,14 +89,13 @@ fun ProxyLaunchCard(
     onIpClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier.fillMaxWidth()
-            .orbitGlassCard(tier = GlassTier.PRIMARY)
-            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)
-    ) {
-        LaunchBody(state.status, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
-        Spacer(Modifier.height(6.dp))
-        LaunchFooter(uptimeText, orgName, langZh)
+    Box(modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY)) {
+        TrafficBackdrop(traffic, Modifier.matchParentSize().clip(glassShape(GlassTier.PRIMARY.radius)))
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
+            LaunchBody(state.status, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
+            Spacer(Modifier.height(6.dp))
+            LaunchFooter(uptimeText, orgName, langZh)
+        }
     }
 }
 
@@ -147,7 +145,6 @@ private fun LaunchBody(
             pop.animateTo(1f, GlassMotion.successSpring)
         } else pop.snapTo(1f)
     }
-    val colorDuration = if (running || busy) GlassMotion.Connection else GlassMotion.Detail
 
     val statusText = when {
         stopping -> T("正在停止", "Stopping", langZh)
@@ -165,11 +162,7 @@ private fun LaunchBody(
         failed -> colors.statusBad
         else -> null
     }
-    val ink = when {
-        tone == null -> colors.textSecondary
-        isDark -> tone
-        else -> lerp(tone, colors.textPrimary, 0.58f)
-    }
+    val ink = colors.textPrimary
     val fill = tone?.copy(alpha = 0.14f) ?: when {
         universal -> glass.universalFillLift
         isDark -> Color.White.copy(alpha = 0.07f)
@@ -179,9 +172,9 @@ private fun LaunchBody(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StatusPill(
             text = statusText,
-            textColor = motionColor(ink, colorDuration),
-            background = motionColor(fill, colorDuration),
-            borderColor = motionColor(border, colorDuration),
+            textColor = ink,
+            background = fill,
+            borderColor = border,
             mark = when {
                 busy -> StatusMark.Hollow
                 running -> StatusMark.RingedDot
@@ -192,6 +185,12 @@ private fun LaunchBody(
         Spacer(Modifier.weight(1f))
         if (noTun) {
             TunBadge(T("无 TUN", "No TUN", langZh), colors.statusWarn, universal, isDark)
+        } else {
+            Spacer(Modifier.size(7.dp).background(downloadColor(isDark), CircleShape))
+            Text(T(" 下行", " Down", langZh), color = ink, fontSize = 11.sp, maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.size(7.dp).background(uploadColor(isDark), CircleShape))
+            Text(T(" 上行", " Up", langZh), color = ink, fontSize = 11.sp, maxLines = 1)
         }
     }
     Spacer(Modifier.height(4.dp))
@@ -242,12 +241,12 @@ private fun LaunchBody(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     T("出口 IP", "Exit IP", langZh),
-                    color = colors.textTertiary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
-                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(14.dp), colors.textTertiary)
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(14.dp), colors.textSecondary)
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -271,11 +270,11 @@ private fun LaunchBody(
             )
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(networkIcon, null, Modifier.size(15.dp), colors.textTertiary)
+                Icon(networkIcon, null, Modifier.size(15.dp), colors.textSecondary)
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = networkLabel,
-                    color = colors.textTertiary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1
                 )
@@ -308,7 +307,7 @@ private fun LaunchBody(
             langZh = langZh,
             universal = universal,
             scale = pop.asState(),
-            tint = tone ?: colors.accent,
+            tint = if (running) Color(0xFF7335CA) else Color(0xFF007565),
             onClick = {
                 if (!busy) {
                     if (running) {
@@ -324,7 +323,7 @@ private fun LaunchBody(
 }
 
 @Composable
-private fun LaunchFooter(uptimeText: String, orgName: String, langZh: Boolean) {
+private fun LaunchFooter(uptimeText: State<String>, orgName: String, langZh: Boolean) {
     val colors = currentColors()
     val edge = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.14f)
         else Color.Black.copy(alpha = 0.09f)
@@ -335,10 +334,10 @@ private fun LaunchFooter(uptimeText: String, orgName: String, langZh: Boolean) {
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(T("时长", "Uptime", langZh), color = colors.textTertiary, fontSize = 12.sp, maxLines = 1)
+            Text(T("时长", "Uptime", langZh), color = colors.textSecondary, fontSize = 12.sp, maxLines = 1)
             Spacer(Modifier.width(6.dp))
             Text(
-                uptimeText.ifEmpty { "--" },
+                uptimeText.value.ifEmpty { "--" },
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
@@ -352,7 +351,7 @@ private fun LaunchFooter(uptimeText: String, orgName: String, langZh: Boolean) {
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.Apartment, null, Modifier.size(15.dp), colors.textTertiary)
+            Icon(Icons.Rounded.Apartment, null, Modifier.size(15.dp), colors.textSecondary)
             Spacer(Modifier.width(5.dp))
             Text(
                 orgName.ifBlank { "--" },
@@ -433,7 +432,7 @@ private fun TunBadge(
     ) {
         Text(
             text = text,
-            color = color,
+            color = currentColors().textPrimary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
@@ -471,7 +470,7 @@ private fun MetaChip(
     ) {
         Text(
             text = text,
-            color = colors.textTertiary,
+            color = colors.textSecondary,
             fontSize = 9.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
@@ -539,10 +538,10 @@ private fun LaunchButton(
     val halo = tint.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
     val discBrush = remember(tint) {
         Brush.verticalGradient(
-            0f to lerp(tint, Color.White, 0.52f),
+            0f to lerp(tint, Color.White, 0.24f),
             0.32f to lerp(tint, Color.Black, 0.12f),
             0.58f to lerp(tint, Color.Black, 0.28f),
-            1f to lerp(tint, Color.Black, 0.42f)
+            1f to lerp(tint, Color.Black, 0.22f)
         )
     }
     val discRim = remember {
@@ -561,8 +560,8 @@ private fun LaunchButton(
             .border(1.dp, tint.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (running && !busy && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-            RunningHalo(currentColors().statusGood)
+        if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
+            RunningHalo(currentColors().statusGood, running && !busy)
         }
         Box(
             modifier = Modifier
@@ -627,20 +626,20 @@ private fun LaunchButton(
 }
 
 @Composable
-private fun RunningHalo(color: Color) {
-    val transition = rememberInfiniteTransition(label = "runningHalo")
-    val angle = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
-        label = "haloAngle"
-    )
+private fun RunningHalo(color: Color, visible: Boolean) {
+    // Keep the layer mounted. A clock-based phase resumes without an idle frame loop.
+    val angle = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) {
+        if (visible) while (true) {
+            androidx.compose.runtime.withFrameMillis { angle.floatValue = (it % 2800L) * (360f / 2800f) }
+        }
+    }
     Spacer(
         Modifier.size(LaunchHaloSize)
             .graphicsLayer {
-                rotationZ = angle.value
+                rotationZ = angle.floatValue
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                alpha = 0.84f + 0.16f * kotlin.math.sin(angle.value * (Math.PI / 180)).toFloat()
+                alpha = if (visible) 1f else 0f
             }
             .drawWithCache {
                 val clear = color.copy(alpha = 0f)

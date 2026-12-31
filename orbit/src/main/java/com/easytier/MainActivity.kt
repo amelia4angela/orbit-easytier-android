@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.easytier.ui.theme.DialogNavigationBars
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -121,12 +123,17 @@ class MainActivity : ComponentActivity() {
     private var startedAt by mutableLongStateOf(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var notificationHelper: NotificationHelper? = null
-    private val traffic = mutableStateOf(TrafficHistory.EMPTY)
+    internal class TrafficViewModel : ViewModel() {
+        val history = TrafficHistory()
+        val bars = mutableStateOf(TrafficHistory.EMPTY)
+    }
+
+    private val trafficModel by viewModels<TrafficViewModel>()
+    private val traffic get() = trafficModel.bars
 
     // A cancelled poll can still be parsing when its replacement starts.
     private class PeerPoll {
-        val history = TrafficHistory()
-        var bars = TrafficHistory.EMPTY
+        var counters: Map<Int, Pair<Long, Long>> = emptyMap()
         var peerStatsTime = 0L
         val prevPeerStats = HashMap<Int, Pair<Long, Long>>()
         val smoothedSpeeds = HashMap<Int, Pair<Float, Float>>()
@@ -854,6 +861,9 @@ class MainActivity : ComponentActivity() {
         protectionLevel: Int? = null
     ) {
         if (status != ConnectionStatus.RUNNING && status != ConnectionStatus.NO_TUN) {
+            if (status == ConnectionStatus.STOPPED || status == ConnectionStatus.ERROR) {
+                trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), emptyMap())
+            }
             traffic.value = TrafficHistory.EMPTY
         }
         connectionState = connectionState.copy(
@@ -1508,6 +1518,7 @@ class MainActivity : ComponentActivity() {
 
     /** Ping a virtual IP and return RTT in microseconds, or -1 on failure. */
     private fun pingPeer(ipCidr: String): Long {
+        if (!EasyTierVpnService.isTunUp()) return -1L
         val cleanIp = ipCidr.split("/")[0]
         return try {
             val process = Runtime.getRuntime().exec("ping -c 1 -W 2 $cleanIp")
@@ -1538,12 +1549,16 @@ class MainActivity : ComponentActivity() {
                 parsePeers(infosJson)
             }
             if (connectionState.status == ConnectionStatus.RUNNING || connectionState.status == ConnectionStatus.NO_TUN) {
-                traffic.value = bars
+                traffic.value = trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), counters)
             }
             myNodeItem = local
             // ── Ping all peers in parallel for real-time RTT ──
             // Replaces daemon's slow path_latency (5-10s update) with 1s-precision ping
-            if (newPeers.isNotEmpty()) {
+            if (connectionState.status != ConnectionStatus.RUNNING || activeNoTun ||
+                !EasyTierVpnService.isTunUp()
+            ) {
+                for (i in newPeers.indices) newPeers[i] = newPeers[i].copy(latencyUs = -1L)
+            } else if (newPeers.isNotEmpty()) {
                 try {
                     val pingResults = withContext(Dispatchers.IO) {
                         newPeers.map { peer -> async { peer.ip to pingPeer(peer.ip) } }
@@ -1570,7 +1585,7 @@ class MainActivity : ComponentActivity() {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-            traffic.value = history.sample(android.os.SystemClock.elapsedRealtime(), emptyMap())
+            traffic.value = trafficModel.history.sample(android.os.SystemClock.elapsedRealtime(), emptyMap())
             AppLogger.e("MainActivity", "refreshPeerInfo error", t)
         }
     }
@@ -1579,7 +1594,7 @@ class MainActivity : ComponentActivity() {
         val map = json?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).optJSONObject("map") }
         val now = android.os.SystemClock.elapsedRealtime()
         if (map == null || map.length() == 0) {
-            bars = history.sample(now, emptyMap())
+            counters = emptyMap()
             return null to mutableListOf()
         }
         val counters = HashMap<Int, Pair<Long, Long>>()
@@ -1806,7 +1821,7 @@ class MainActivity : ComponentActivity() {
             prevPeerStats.keys.removeAll { it !in currentPeerIds }
             smoothedSpeeds.keys.removeAll { it !in currentPeerIds }
 
-            bars = history.sample(now, counters)
+            this.counters = counters
             peerStatsTime = now
             newMyNode to newPeers
         }

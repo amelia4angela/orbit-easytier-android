@@ -2,7 +2,7 @@ package com.easytier.ui
 
 import kotlin.math.sqrt
 
-/** Owned by one poll job. Interleaved download/upload B/s, plus one outgoing pair. */
+/** Sampled on the main thread across poll jobs. Interleaved download/upload B/s, plus one outgoing pair. */
 internal class TrafficHistory {
     private val rates = FloatArray((WINDOW + 1) * 2)
     private var previous = emptyMap<Int, Pair<Long, Long>>()

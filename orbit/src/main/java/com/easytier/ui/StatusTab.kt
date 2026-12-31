@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ internal fun StatusTab(
     onToggleConnection: () -> Unit,
     myNodeItem: PeerInfoItem?,
     peerItems: List<PeerInfoItem>,
+    traffic: State<FloatArray>,
     langZh: Boolean,
     connectionStartTime: Long = 0L,
     networkName: String = ""
@@ -105,6 +107,7 @@ internal fun StatusTab(
                 ) {
                     ProxyLaunchCard(
                         state = connectionState,
+                        traffic = traffic,
                         networkInfo = networkInfo,
                         uptimeText = uptimeText,
                         orgName = networkName,
@@ -154,6 +157,7 @@ internal fun StatusTab(
             // 点 IP 区域（网络行）打开「出站 IP」详情面板，与启动按钮的事件互不影响。
             ProxyLaunchCard(
                 state = connectionState,
+                traffic = traffic,
                 networkInfo = networkInfo,
                 uptimeText = uptimeText,
                 orgName = networkName,

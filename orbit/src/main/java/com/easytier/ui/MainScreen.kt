@@ -115,6 +115,7 @@ fun MainScreen(
     onDeleteConfig: () -> Unit,
     myNodeItem: PeerInfoItem?,
     peerItems: List<PeerInfoItem>,
+    traffic: State<FloatArray>,
     onConfigServer: () -> Unit,
     onToggleLanguage: () -> Unit,
     onLaunchConfigEditor: () -> Unit,
@@ -467,6 +468,7 @@ fun MainScreen(
                             ) { tab ->
                             when (tab) {
                                 Tab.STATUS -> StatusTab(
+                                traffic = traffic,
                                 connectionState = connectionState,
                                 onToggleConnection = onToggleConnection,
                                 myNodeItem = myNodeItem,

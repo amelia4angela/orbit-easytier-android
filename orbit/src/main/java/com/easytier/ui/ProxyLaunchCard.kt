@@ -3,9 +3,6 @@ package com.easytier.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,7 +78,7 @@ private val LaunchHaloSize = 96.dp
 fun ProxyLaunchCard(
     state: ConnectionButtonState,
     networkInfo: ProxyNetworkInfo,
-    uptimeText: String,
+    uptimeText: State<String>,
     orgName: String,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -147,7 +144,6 @@ private fun LaunchBody(
             pop.animateTo(1f, GlassMotion.successSpring)
         } else pop.snapTo(1f)
     }
-    val colorDuration = if (running || busy) GlassMotion.Connection else GlassMotion.Detail
 
     val statusText = when {
         stopping -> T("正在停止", "Stopping", langZh)
@@ -179,9 +175,9 @@ private fun LaunchBody(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StatusPill(
             text = statusText,
-            textColor = motionColor(ink, colorDuration),
-            background = motionColor(fill, colorDuration),
-            borderColor = motionColor(border, colorDuration),
+            textColor = ink,
+            background = fill,
+            borderColor = border,
             mark = when {
                 busy -> StatusMark.Hollow
                 running -> StatusMark.RingedDot
@@ -324,7 +320,7 @@ private fun LaunchBody(
 }
 
 @Composable
-private fun LaunchFooter(uptimeText: String, orgName: String, langZh: Boolean) {
+private fun LaunchFooter(uptimeText: State<String>, orgName: String, langZh: Boolean) {
     val colors = currentColors()
     val edge = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.14f)
         else Color.Black.copy(alpha = 0.09f)
@@ -338,7 +334,7 @@ private fun LaunchFooter(uptimeText: String, orgName: String, langZh: Boolean) {
             Text(T("时长", "Uptime", langZh), color = colors.textTertiary, fontSize = 12.sp, maxLines = 1)
             Spacer(Modifier.width(6.dp))
             Text(
-                uptimeText.ifEmpty { "--" },
+                uptimeText.value.ifEmpty { "--" },
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
@@ -561,8 +557,8 @@ private fun LaunchButton(
             .border(1.dp, tint.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (running && !busy && LocalOrbitMotion.current == OrbitMotionMode.Full) {
-            RunningHalo(currentColors().statusGood)
+        if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
+            RunningHalo(currentColors().statusGood, running && !busy)
         }
         Box(
             modifier = Modifier
@@ -627,20 +623,20 @@ private fun LaunchButton(
 }
 
 @Composable
-private fun RunningHalo(color: Color) {
-    val transition = rememberInfiniteTransition(label = "runningHalo")
-    val angle = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
-        label = "haloAngle"
-    )
+private fun RunningHalo(color: Color, visible: Boolean) {
+    // Keep the layer mounted. A clock-based phase resumes without an idle frame loop.
+    val angle = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) {
+        if (visible) while (true) {
+            androidx.compose.runtime.withFrameMillis { angle.floatValue = (it % 2800L) * (360f / 2800f) }
+        }
+    }
     Spacer(
         Modifier.size(LaunchHaloSize)
             .graphicsLayer {
-                rotationZ = angle.value
+                rotationZ = angle.floatValue
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                alpha = 0.84f + 0.16f * kotlin.math.sin(angle.value * (Math.PI / 180)).toFloat()
+                alpha = if (visible) 1f else 0f
             }
             .drawWithCache {
                 val clear = color.copy(alpha = 0f)

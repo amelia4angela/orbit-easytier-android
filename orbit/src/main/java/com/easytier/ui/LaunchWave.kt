@@ -32,20 +32,25 @@ internal val LocalLaunchWave = compositionLocalOf<MutableState<LaunchWave?>?> { 
 
 @Composable
 internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
-    val wave = events.value ?: return
+    val wave = events.value
     val progress = remember(wave) { Animatable(0f) }
     LaunchedEffect(wave) {
+        if (wave == null) return@LaunchedEffect
         progress.animateTo(1f, tween(1040, easing = LinearEasing))
         if (events.value === wave) events.value = null
     }
 
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
-    val origin = wave.originInRoot - rootOffset
+    val origin = wave?.originInRoot?.minus(rootOffset) ?: Offset.Zero
     // One recorded gradient. Transform the layer without rasterizing an alpha buffer.
     Spacer(
         Modifier.matchParentSize().zIndex(1f)
             .onGloballyPositioned { rootOffset = it.positionInRoot() }
             .graphicsLayer {
+                if (wave == null) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
                 val t = progress.value
                 // Mirror the entire trajectory on stop. Keep the leading edge moving
                 // through the long ease-out instead of racing past the card.
@@ -61,6 +66,7 @@ internal fun BoxScope.LaunchWaveOverlay(events: MutableState<LaunchWave?>) {
                 alpha = (phase * 10f).coerceAtMost(1f) * ((1f - phase) * 4f).coerceAtMost(1f)
             }
             .drawWithCache {
+                if (wave == null) return@drawWithCache onDrawBehind { }
                 val radius = hypot(
                     maxOf(origin.x, size.width - origin.x),
                     maxOf(origin.y, size.height - origin.y)

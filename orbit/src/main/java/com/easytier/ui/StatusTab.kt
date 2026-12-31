@@ -47,15 +47,15 @@ internal fun StatusTab(
                       connectionState.status == ConnectionStatus.NO_TUN
 
     // Live uptime ticker for the status card
-    var uptimeText by remember { mutableStateOf("") }
+    val uptimeText = remember { mutableStateOf("") }
     LaunchedEffect(isConnected, connectionStartTime) {
-        if (!isConnected || connectionStartTime <= 0L) { uptimeText = ""; return@LaunchedEffect }
+        if (!isConnected || connectionStartTime <= 0L) { uptimeText.value = ""; return@LaunchedEffect }
         while (true) {
             val elapsed = System.currentTimeMillis() - connectionStartTime
             val secs = (elapsed / 1000) % 60
             val mins = (elapsed / 60000) % 60
             val hours = (elapsed / 3600000)
-            uptimeText = if (hours > 0) "${hours}h ${mins}m ${secs}s" else "${mins}m ${secs}s"
+            uptimeText.value = if (hours > 0) "${hours}h ${mins}m ${secs}s" else "${mins}m ${secs}s"
             kotlinx.coroutines.delay(1000)
         }
     }
@@ -69,7 +69,9 @@ internal fun StatusTab(
     var diagEntries by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
     LaunchedEffect(isConnected) {
         while (true) {
-            diagEntries = LogEntry.parse(AppLogger.getLogs())
+            diagEntries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                LogEntry.parse(AppLogger.getLogs())
+            }
             kotlinx.coroutines.delay(if (isConnected) 5000L else 15000L)
         }
     }

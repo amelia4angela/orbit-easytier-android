@@ -119,13 +119,16 @@ class MainActivity : ComponentActivity() {
     private val netLifecycle: NetworkLifecycleManager
         get() = NetworkLifecycleManager.getInstance(this)
     private var startedAt by mutableLongStateOf(0L)
-    private var peerStatsTime: Long = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var notificationHelper: NotificationHelper? = null
-    private val prevPeerStats = HashMap<Int, Pair<Long, Long>>()
-    private val smoothedSpeeds = HashMap<Int, Pair<Float, Float>>()
-    private var smoothedTotalRx = 0f
-    private var smoothedTotalTx = 0f
+    // A cancelled poll can still be parsing when its replacement starts.
+    private class PeerPoll {
+        var peerStatsTime = 0L
+        val prevPeerStats = HashMap<Int, Pair<Long, Long>>()
+        val smoothedSpeeds = HashMap<Int, Pair<Float, Float>>()
+        var smoothedTotalRx = 0f
+        var smoothedTotalTx = 0f
+    }
 
     // ── Compose-Observed State ──
     private var langZh by mutableStateOf(true)
@@ -1450,6 +1453,7 @@ class MainActivity : ComponentActivity() {
     private fun startPolling() {
         pollingJob?.cancel()
         pollingJob = lifecycleScope.launch(Dispatchers.Main) {
+            val poll = PeerPoll()
             while (isActive && this@MainActivity.isRunning) {
                 // Tunnel stopped from outside (QS tile / system) — fold the UI to STOPPED.
                 if (!EasyTierManager.isRunning) {
@@ -1459,7 +1463,7 @@ class MainActivity : ComponentActivity() {
                     updateConnectionState(ConnectionStatus.STOPPED)
                     break
                 }
-                refreshPeerInfo()
+                poll.refreshPeerInfo()
                 // 1s（严格档 2s）；省电模式 + 后台/熄屏时 60s，回到前台立刻恢复
                 delay(RuntimeTuning.pollIntervalMs(appForeground))
             }
@@ -1516,17 +1520,51 @@ class MainActivity : ComponentActivity() {
     //  Peer Info → Compose State
     // ═══════════════════════════════════════════════
 
-    private suspend fun refreshPeerInfo() {
+    private suspend fun PeerPoll.refreshPeerInfo() {
         try {
             val infosJson = withContext(Dispatchers.IO) { EasyTierJNI.collectNetworkInfos(30) }
-            if (infosJson.isNullOrEmpty()) { myNodeItem = null; peerItems = emptyList(); return }
-
-            val map = JSONObject(infosJson as String).optJSONObject("map") ?: run {
-                myNodeItem = null; peerItems = emptyList(); return
+            val (local, newPeers) = withContext(Dispatchers.Default) {
+                parsePeers(infosJson as? String)
             }
-            if (map.length() == 0) { myNodeItem = null; peerItems = emptyList(); return }
+            myNodeItem = local
+            // ── Ping all peers in parallel for real-time RTT ──
+            // Replaces daemon's slow path_latency (5-10s update) with 1s-precision ping
+            if (newPeers.isNotEmpty()) {
+                try {
+                    val pingResults = withContext(Dispatchers.IO) {
+                        newPeers.map { peer -> async { peer.ip to pingPeer(peer.ip) } }
+                            .awaitAll()
+                            .toMap()
+                    }
+                    // Use indexed loop, not replaceAll { } — Java 8 List.replaceAll is a
+                    // member method, which D8 desugars into ExternalSyntheticLambda.
+                    // During incremental builds that class may not be in dex → crash.
+                    // Indexed loop: no lambda, no desugaring, no crash.
+                    for (i in newPeers.indices) {
+                        val peer = newPeers[i]
+                        val pingUs = pingResults[peer.ip] ?: -1L
+                        if (pingUs > 0) newPeers[i] = peer.copy(latencyUs = pingUs)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    AppLogger.e("PingLatency", "ping failed, falling back to daemon latency", e)
+                }
+            }
 
-            val now = System.currentTimeMillis()
+            peerItems = newPeers
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            AppLogger.e("MainActivity", "refreshPeerInfo error", t)
+        }
+    }
+
+    private fun PeerPoll.parsePeers(json: String?): Pair<PeerInfoItem?, MutableList<PeerInfoItem>> {
+        val map = json?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).optJSONObject("map") }
+        if (map == null || map.length() == 0) return null to mutableListOf()
+        return run {
+            val now = android.os.SystemClock.elapsedRealtime()
             val dt = if (peerStatsTime > 0) (now - peerStatsTime).toDouble() / 1000.0 else 0.0
             val natNames = arrayOf("Unknown", "OpenInternet", "NoPAT", "FullCone", "Restricted",
                 "PortRestricted", "Symmetric", "SymUdpFirewall", "SymEasyInc", "SymEasyDec")
@@ -1560,7 +1598,6 @@ class MainActivity : ComponentActivity() {
                     // ── My Node Info ──
                     if (nodeInfo != null) {
                         newMyNode = buildMyNodePeerInfo(nodeInfo, node, natNames, dt)
-                        myNodeItem = newMyNode
                     }
 
                     // ── Peers ──
@@ -1745,34 +1782,8 @@ class MainActivity : ComponentActivity() {
             prevPeerStats.keys.removeAll { it !in currentPeerIds }
             smoothedSpeeds.keys.removeAll { it !in currentPeerIds }
 
-            // ── Ping all peers in parallel for real-time RTT ──
-            // Replaces daemon's slow path_latency (5-10s update) with 1s-precision ping
-            if (newPeers.isNotEmpty()) {
-                try {
-                    val pingResults = withContext(Dispatchers.IO) {
-                        newPeers.map { peer -> async { peer.ip to pingPeer(peer.ip) } }
-                            .awaitAll()
-                            .toMap()
-                    }
-                    // Use indexed loop, not replaceAll { } — Java 8 List.replaceAll is a
-                    // member method, which D8 desugars into ExternalSyntheticLambda.
-                    // During incremental builds that class may not be in dex → crash.
-                    // Indexed loop: no lambda, no desugaring, no crash.
-                    for (i in newPeers.indices) {
-                        val peer = newPeers[i]
-                        val pingUs = pingResults[peer.ip] ?: -1L
-                        if (pingUs > 0) newPeers[i] = peer.copy(latencyUs = pingUs)
-                    }
-                } catch (e: Exception) {
-                    AppLogger.e("PingLatency", "ping failed, falling back to daemon latency", e)
-                }
-            }
-
             peerStatsTime = now
-            peerItems = newPeers
-
-        } catch (t: Throwable) {
-            AppLogger.e("MainActivity", "refreshPeerInfo error", t)
+            newMyNode to newPeers
         }
     }
 
@@ -1800,7 +1811,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Build PeerInfoItem for "my node" from JSON */
-    private fun buildMyNodePeerInfo(
+    private fun PeerPoll.buildMyNodePeerInfo(
         nodeInfo: JSONObject, node: JSONObject, natNames: Array<String>, dt: Double
     ): PeerInfoItem {
         val vip = nodeInfo.virtualIpv4()

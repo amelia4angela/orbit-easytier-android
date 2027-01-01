@@ -30,6 +30,7 @@ enum class TunEstablishError {
     PERMISSION_MISSING,
     /** 核心拒绝接住 TUN fd（`setTunFd` 返回非 0）—— TUN 建起来了但没人在读包。 */
     SET_FD_FAILED,
+    FOREGROUND_FAILED,
     /** onStartCommand 抛异常（参数非法等）。 */
     UNKNOWN
 }
@@ -46,7 +47,7 @@ enum class TunEstablishError {
  *   EasyTierManager 当普通方法直接调用。
  * - establish/setTunFd 都成功才置 `lastEstablished = true`（状态机判定 Connected 的唯一依据），
  *   失败路径会回滚并拆掉刚建的 TUN。
- * - Returns START_STICKY on success (error paths return START_NOT_STICKY).
+ * - No automatic restart without a fresh tunnel request.
  *
  * Notification (our addition):
  * - A persistent foreground notification is shown while the VPN tunnel is active
@@ -116,6 +117,7 @@ class EasyTierVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        lastEstablished = false
         self = this
         // 追加（原有顺序不变）：service 自己保证 EasyTierManager 单例存在 ——
         // 进程被系统重建、Activity 从未创建过时，仍能安全地调 getInstance()。
@@ -131,6 +133,10 @@ class EasyTierVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val ipv4Address = intent?.getStringExtra("ipv4_address") ?: run {
             AppLogger.e(TAG, "Missing ipv4_address")
+            if (vpnInterface == null) {
+                stopSelf(startId)
+                NetworkLifecycleManager.getInstance(this) // 冷启动时初始化 Idle 和运行标记
+            }
             return START_NOT_STICKY
         }
         val proxyCidrs = intent?.getStringArrayListExtra("proxy_cidrs") ?: arrayListOf()
@@ -151,7 +157,20 @@ class EasyTierVpnService : VpnService() {
         // 并让核心收到第二次 setTunFd。
         if (lastEstablished && self != null && vpnInterface != null && establishedSig == sig) {
             AppLogger.i(TAG, "onStartCommand: TUN already established for $sig — skip")
-            return START_STICKY
+            return START_NOT_STICKY
+        }
+
+        // 先前台化，再进行路由构建、establish 和 JNI 调用。
+        try {
+            val helper = checkNotNull(notificationHelper)
+            startForeground(NotificationHelper.NOTIFY_ID_VPN,
+                helper.buildVpnNotification(null, "0s", isRunning = true, langZh = langZh))
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "startForeground failed", t)
+            lastEstablishError = TunEstablishError.FOREGROUND_FAILED
+            lastEstablishErrorAt = SystemClock.elapsedRealtime()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
 
         try {
@@ -236,6 +255,7 @@ class EasyTierVpnService : VpnService() {
                     TunEstablishError.ESTABLISH_NULL
                 }
                 lastEstablishErrorAt = SystemClock.elapsedRealtime()
+                stopSelf(startId)
                 AppLogger.e(TAG, "VPN establish returned null (error=$lastEstablishError)")
                 return START_NOT_STICKY
             }
@@ -244,6 +264,7 @@ class EasyTierVpnService : VpnService() {
             val iface = vpnInterface ?: run {
                 AppLogger.e(TAG, "vpnInterface became null after establish() — abort")
                 runCatching { previousIface?.close() }
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             val fd = iface.fd
@@ -285,36 +306,17 @@ class EasyTierVpnService : VpnService() {
             // ── Foreground notification ──
             currentIp = parts[0]
             serviceStartedAt = System.currentTimeMillis()
-            // Drop any leftover row (old event / stale status) before re-posting, then
-            // startForeground with the single shared id so the shade always holds one entry.
-            // 上一行用 ?. 就说明它可能为 null，这里却用 !! —— null 时会 NPE，
-            // 而且会被外层 catch(Throwable) 吞掉，表现为「服务起不来但用户只看到连不上」。
-            val helper = notificationHelper
-            if (helper != null) {
-                helper.cancel()
-                startForeground(
-                    NotificationHelper.NOTIFY_ID_VPN,
-                    helper.buildVpnNotification(
-                        currentIp, "0s", isRunning = true, langZh = langZh
-                    )
-                )
-            } else {
-                AppLogger.w(TAG, "notificationHelper is null — foreground notification skipped")
-            }
+            mainHandler.removeCallbacks(notificationUpdateRunnable)
             // Start periodic notification update
             mainHandler.post(notificationUpdateRunnable)
 
         } catch (t: Throwable) {
             AppLogger.e(TAG, "onStartCommand exception", t)
-            // 只有「TUN 还没建立」时异常才等价于 establish 失败。
-            // establish + setTunFd 都已成功（lastEstablished == true）之后，
-            // 通知/前台服务之类的异常不能让状态机误判成 TUN_BLOCKED（假失败）。
-            if (!lastEstablished) {
-                lastEstablishError = TunEstablishError.UNKNOWN
-                lastEstablishErrorAt = SystemClock.elapsedRealtime()
-            }
+            lastEstablishError = TunEstablishError.UNKNOWN
+            lastEstablishErrorAt = SystemClock.elapsedRealtime()
+            stopSelf(startId)
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     /**
@@ -335,15 +337,16 @@ class EasyTierVpnService : VpnService() {
         // 只有「当前 self 还是我」时才复位静态状态：stop→start 快速交错时，
         // 旧实例的 onDestroy 可能在新实例创建之后才跑，无条件清会把新实例的状态抹掉。
         if (self === this) {
+            val unexpected = !tornDown.get()
             lastEstablished = false
             establishedIpv4 = null
             establishedSig = ""
             self = null
+            notificationHelper?.cancel()
+            if (unexpected) NetworkLifecycleManager.getInstance(this).onTunDestroyed()
         }
         // Stop notification updates
         mainHandler.removeCallbacks(notificationUpdateRunnable)
-        // Cancel the notification so nothing lingers in the shade after disconnect
-        notificationHelper?.cancel()
         // 显式关闭：android.net.VpnService 的方法表里没有重写 onDestroy，
         // super.onDestroy() 走的只是 Service.onDestroy()，不会关这个 ParcelFileDescriptor。
         // 不关就只能等 GC，重建 TUN 时会持续漏 fd。
@@ -357,6 +360,12 @@ class EasyTierVpnService : VpnService() {
         // 而 onRevoke 自己又会回调它们，可能走两遍清理（两次 super.onRevoke、重复诊断事件）。
         if (!tornDown.compareAndSet(false, true)) {
             AppLogger.d(TAG, "onRevoke: already torn down — skip")
+            return
+        }
+        if (self !== this) {
+            mainHandler.removeCallbacks(notificationUpdateRunnable)
+            runCatching { vpnInterface?.close() }
+            vpnInterface = null
             return
         }
         AppLogger.d(TAG, "onRevoke: closing fd")

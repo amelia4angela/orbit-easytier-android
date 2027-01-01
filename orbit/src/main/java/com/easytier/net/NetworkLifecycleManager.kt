@@ -209,6 +209,9 @@ class NetworkLifecycleManager private constructor(app: Context) {
     /** 对外状态流：UI 只订阅它。 */
     val state: StateFlow<NetState> = _state.asStateFlow()
 
+    private val _backgroundRestricted = MutableStateFlow(false)
+    internal val backgroundRestricted = _backgroundRestricted.asStateFlow()
+
     // ── 第二批新增的组件 ──
 
     /** 网络监听：API 21+ 的 registerNetworkCallback，500ms 去抖。 */
@@ -265,7 +268,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
     /** 现有核心适配器：直接调 [EasyTierManager]，不改它内部。 */
     private val core: EasyTierManager get() = EasyTierManager.getInstance()
 
+    private val statePrefs = appContext.getSharedPreferences("easytier_state", Context.MODE_PRIVATE)
+
     init {
+        statePrefs.edit().putBoolean("is_running", false).apply()
         networkMonitor.start()
         // 网络事件 → 决策链路（只消费去抖后的 Settled，避免一次切网打好几轮决策）
         scope.launch {
@@ -582,6 +588,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
      * 用 NonCancellable 等自己的停止流程跑完 —— 调用方（Activity）被销毁不会把停一半的服务留下。
      */
     suspend fun stop() {
+        stopWithResult()
+    }
+
+    internal enum class StopResult { STOPPED, FAILED, TIMEOUT, SUPERSEDED }
+
+    internal suspend fun stopWithResult(): StopResult {
         val myGen = generation.incrementAndGet()
         monitorJob?.cancel()
         monitorJob = null
@@ -592,25 +604,40 @@ class NetworkLifecycleManager private constructor(app: Context) {
         drainUrgent()
         val t0 = SystemClock.elapsedRealtime()
         val job = scope.async(Dispatchers.IO) { runStop(myGen, t0) }
-        withContext(NonCancellable) { runCatching { job.await() } }
+        return withContext(NonCancellable) {
+            runCatching { job.await() }.getOrElse {
+                AppLogger.e(TAG, "Stop failed", it)
+                emit(myGen, NetState.CoreFailed("停止失败：${it.message}"))
+                StopResult.FAILED
+            }
+        }
     }
 
-    private suspend fun stopCoreWithTimeout(op: EasyTierManager.StopOperation): Boolean {
+    private suspend fun stopCoreWithTimeout(op: EasyTierManager.StopOperation): StopResult {
         scope.launch(Dispatchers.IO) { core.finishStop(op) }
-        withTimeoutOrNull(STOP_TIMEOUT_MS) { op.completed.await() }?.let { return it }
+        withTimeoutOrNull(STOP_TIMEOUT_MS) { op.completed.await() }?.let {
+            return if (it) StopResult.STOPPED else StopResult.FAILED
+        }
         core.forceResetAfterStopTimeout(op)
-        return false
+        return StopResult.TIMEOUT
     }
 
     private suspend fun runStop(gen: Long, t0: Long) = gate.withLock {
         if (!isCurrent(gen)) {
             // 排队期间又有更新的 start/stop 进来了 —— 以最新的为准
             NetworkDiagnostics.trace("stop:superseded", mapOf("generation" to gen))
-            return@withLock
+            return@withLock StopResult.SUPERSEDED
         }
         emit(gen, NetState.Stopping)
         val op = core.beginStop()
-        if (op != null && !stopCoreWithTimeout(op)) {
+        val result = op?.let { stopCoreWithTimeout(it) } ?: StopResult.STOPPED
+        if (!isCurrent(gen)) return@withLock StopResult.SUPERSEDED
+        if (result == StopResult.FAILED) {
+            releaseProbeExecutor()
+            emit(gen, NetState.CoreFailed("停止失败：核心未确认停止"))
+            return@withLock result
+        }
+        if (result == StopResult.TIMEOUT) {
             NetworkDiagnostics.log(
                 "stop:timeout", DiagCategory.NATIVE_HANG,
                 mapOf("generation" to gen, "afterMs" to STOP_TIMEOUT_MS)
@@ -629,10 +656,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     "timedOut" to true
                 )
             )
-            return@withLock
+            return@withLock result
         }
         // 只有确认停止流程真的跑完，才允许报 Stopped
-        if (isCurrent(gen)) emitState(NetState.Stopped)
+        emit(gen, NetState.Stopped)
         // 隧道已停：回收探针线程，别让一条闲置线程常驻
         releaseProbeExecutor()
         NetworkDiagnostics.trace(
@@ -643,6 +670,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 "timedOut" to false
             )
         )
+        if (isCurrent(gen)) StopResult.STOPPED else StopResult.SUPERSEDED
     }
 
     // ── 外部事件 ──
@@ -1232,6 +1260,23 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 return TunReadiness.WAITING_PERMISSION
             }
             // 第四批：establish 已被明确拒绝 —— 立刻给终态，不做任何等待
+            TunEnsureResult.SERVICE_FAILED -> {
+                stopMonitor()
+                emit(gen, NetState.CoreFailed("VPN service start failed"))
+                return TunReadiness.BLOCKED
+            }
+            TunEnsureResult.BACKGROUND_RESTRICTED -> {
+                if (!isCurrent(gen)) return TunReadiness.RETRY
+                if (!_backgroundRestricted.value) {
+                    _backgroundRestricted.value = true
+                    val zh = appContext.getSharedPreferences("easytier_lang", Context.MODE_PRIVATE)
+                        .getBoolean("lang_zh", true)
+                    toastOnMain(com.easytier.ui.T("后台启动受限，请打开 Orbit",
+                        "Background start restricted. Open Orbit to continue.", zh))
+                }
+                lastTunFailAt = SystemClock.elapsedRealtime()
+                return TunReadiness.RETRY
+            }
             TunEnsureResult.TUN_BLOCKED -> return onTunBlocked(gen, ipv4, "ensureTunEstablished")
             TunEnsureResult.FAILED -> {
                 lastTunFailAt = SystemClock.elapsedRealtime()
@@ -1295,7 +1340,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
         val vpnNetworkHeld = vpnHoldsDefaultNetwork()
         val ownTunUp = EasyTierVpnService.isTunUp()
         val establishError: TunEstablishError = EasyTierVpnService.lastEstablishError
-        val takenByOtherVpn = vpnNetworkHeld && !ownTunUp
+        if (establishError == TunEstablishError.PERMISSION_MISSING) {
+            emit(gen, NetState.WaitingVpnPermission)
+            return TunReadiness.WAITING_PERMISSION
+        }
+        val takenByOtherVpn = vpnNetworkHeld && !ownTunUp &&
+            establishError != TunEstablishError.FOREGROUND_FAILED
         NetworkDiagnostics.log(
             "tun:blocked", DiagCategory.VPN_TAKEOVER,
             mapOf(
@@ -1636,13 +1686,31 @@ class NetworkLifecycleManager private constructor(app: Context) {
     private fun isCurrent(gen: Long): Boolean = gen == generation.get()
 
     /** 只有当代任务可以写状态，旧任务一律作废（代数防覆盖的唯一入口）。 */
+    @Synchronized
     private fun emit(gen: Long, s: NetState) {
         if (gen != generation.get()) return
         emitState(s)
     }
 
+    // 只校正当前已连接的 VPN。正常停止、旧实例迟到的回调和 noTun 均不受影响。
+    @Synchronized
+    internal fun onTunDestroyed() {
+        if (_state.value is NetState.Connected && lastRequest?.noTunMode == false &&
+            EasyTierVpnService.self == null
+        ) emitState(NetState.EstablishingTun)
+    }
+
+    @Synchronized
     private fun emitState(s: NetState) {
+        if (s is NetState.Connected && lastRequest?.noTunMode == false &&
+            !EasyTierVpnService.isTunUp()
+        ) return
+        // 只记录确认连接。停止中及停止失败保留上一次确认值。
+        if (s !is NetState.Stopping && !(s is NetState.CoreFailed && s.reason.startsWith("停止失败"))) {
+            statePrefs.edit().putBoolean("is_running", s is NetState.Connected).apply()
+        }
         _state.value = s
+        if (s !is NetState.EstablishingTun) _backgroundRestricted.value = false
     }
 
     private fun superseded(): Result<Unit> {

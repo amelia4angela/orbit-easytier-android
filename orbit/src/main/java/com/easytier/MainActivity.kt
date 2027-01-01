@@ -261,8 +261,6 @@ class MainActivity : ComponentActivity() {
                 updateConnectionState(ConnectionStatus.ERROR,
                     subLabel = tr("VPN 权限被拒绝", "VPN permission denied"))
                 isRunning = false
-                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                    .putBoolean("is_running", false).apply()
                 lifecycleScope.launch { netLifecycle.stop() }   // 停止同样走 IO 协程
                 notificationHelper?.showEventNotification(
                     tr("Orbit 启动失败", "Orbit Failed"),
@@ -698,8 +696,6 @@ class MainActivity : ComponentActivity() {
 
     /** Restore running state — check singleton first (后台保活) */
     private fun restoreState() {
-        val statePrefs = getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
-
         // If singleton manager is still running (survived Activity destroy), reconnect UI
         if (EasyTierManager.isRunning) {
             AppLogger.i("MainActivity", "Manager singleton is running — reconnecting UI")
@@ -720,15 +716,9 @@ class MainActivity : ComponentActivity() {
                 updateConnectionState(ConnectionStatus.STARTING,
                     subLabel = tr("正在启动…", "Starting…"))
             }
-            statePrefs.edit().putBoolean("is_running", true).apply()
             return
         }
 
-        val wasRunning = statePrefs.getBoolean("is_running", false)
-        if (wasRunning) {
-            AppLogger.i("MainActivity", "State says was running but manager gone → clean up")
-            statePrefs.edit().putBoolean("is_running", false).apply()
-        }
         // Restore configs from external if internal got wiped
         restoreFromExternalIfMissing()
         loadConfig(currentConfigName)
@@ -1165,8 +1155,6 @@ class MainActivity : ComponentActivity() {
 
             startedAt = System.currentTimeMillis()
             isRunning = true
-            getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                .putBoolean("is_running", true).apply()
 
             updateConnectionState(ConnectionStatus.STARTING,
                 label = tr("停止 VPN", "Stop VPN"),
@@ -1184,8 +1172,6 @@ class MainActivity : ComponentActivity() {
                     val reason = err.message ?: err.javaClass.simpleName
                     AppLogger.e("MainActivity", "Start failed: $reason", err)
                     isRunning = false
-                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                        .putBoolean("is_running", false).apply()
                     // 超时/异常必须有明确 UI 反馈，不能静默
                     updateConnectionState(ConnectionStatus.ERROR,
                         subLabel = tr("启动失败: $reason", "Start failed: $reason"))
@@ -1213,8 +1199,6 @@ class MainActivity : ComponentActivity() {
         // B1 同源修复：停止流程（关 fd + 停 VpnService + stopAllInstances）也搬到 IO 协程，
         // 主线程不再同步等 native 释放
         lifecycleScope.launch { netLifecycle.stop() }
-        getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-            .putBoolean("is_running", false).apply()
         myNodeItem = null
         peerItems = emptyList()
         updateConnectionState(ConnectionStatus.STOPPED)
@@ -1281,8 +1265,6 @@ class MainActivity : ComponentActivity() {
                     myNodeItem = null
                     peerItems = emptyList()
                     stopPolling()
-                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                        .putBoolean("is_running", false).apply()
                 }
                 // 终态一律落到「已停止」，避免「正在停止…」卡在界面上
                 updateConnectionState(ConnectionStatus.STOPPED)
@@ -1348,8 +1330,6 @@ class MainActivity : ComponentActivity() {
                 stopPolling()
                 myNodeItem = null
                 peerItems = emptyList()
-                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                    .putBoolean("is_running", false).apply()
                 val reason = s.toUiLabel(langZh)
                 updateConnectionState(
                     ConnectionStatus.ERROR,

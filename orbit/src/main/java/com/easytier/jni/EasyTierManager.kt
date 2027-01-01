@@ -103,6 +103,8 @@ enum class TunEnsureResult {
      * 而 [TUN_BLOCKED] 必须被立刻当成失败处理（否则 UI 永久停在「正在启动」）。
      */
     TUN_BLOCKED,
+    SERVICE_FAILED,
+    BACKGROUND_RESTRICTED,
     /** 参数不合法 / 内部异常，本次没发起。 */
     FAILED
 }
@@ -453,7 +455,7 @@ class EasyTierManager private constructor(
             currentDnsServer?.let { intent.putExtra("dns_server", it) }
             tunMtuFrom(currentNetworkConfig)?.let { intent.putExtra("mtu", it) }
             lastStartServiceError = null
-            appContext.startService(intent)
+            requireNotNull(androidx.core.content.ContextCompat.startForegroundService(appContext, intent))
             AppLogger.i(TAG, "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, DNS: $currentDnsServer")
             true
         } catch (e: Exception) {
@@ -548,10 +550,10 @@ class EasyTierManager private constructor(
                 // 判成终态 TUN_BLOCKED 会让自动恢复彻底放弃。
                 if (err is IllegalStateException) {
                     AppLogger.w(TAG, "ensureTun: startService blocked by background limits — retryable")
-                    return TunEnsureResult.FAILED
+                    return TunEnsureResult.BACKGROUND_RESTRICTED
                 }
                 AppLogger.e(TAG, "ensureTun: startService failed for $ipv4 — blocked", err)
-                return TunEnsureResult.TUN_BLOCKED
+                return TunEnsureResult.SERVICE_FAILED
             }
             tunStartedFor = key
             // 第四批：startService 之后**立即**看一眼 establish 是否已经失败（同进程里

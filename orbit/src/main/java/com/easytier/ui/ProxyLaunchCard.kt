@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +80,17 @@ import kotlinx.coroutines.delay
 private val LaunchDiscSize = 84.dp
 private val LaunchHaloSize = 96.dp
 
+internal class LaunchPalette(val tint: Color, val ink: Color, val upload: Color)
+
+private val idleLight = LaunchPalette(Color(0xFF10A7E8), Color(0xFF005984), Color(0xFF00656B))
+private val idleDark = LaunchPalette(Color(0xFF53CEFF), Color(0xFF98DEFF), Color(0xFF76EEE3))
+private val runningLight = LaunchPalette(Color(0xFF12B76A), Color(0xFF006136), Color(0xFF00635D))
+private val runningDark = LaunchPalette(Color(0xFF47DF90), Color(0xFF91F5AF), Color(0xFF68EDDB))
+private val failedLight = LaunchPalette(Color(0xFFE33748), Color(0xFFA5192E), Color(0xFF92204A))
+private val failedDark = LaunchPalette(Color(0xFFFF626B), Color(0xFFFFB3B6), Color(0xFFFF9FC3))
+private val warningLight = LaunchPalette(Color(0xFFFFC62B), Color(0xFF704B00), Color(0xFF804000))
+private val warningDark = LaunchPalette(Color(0xFFFFD75A), Color(0xFFFFE389), Color(0xFFFFC378))
+
 @Composable
 fun ProxyLaunchCard(
     state: ConnectionButtonState,
@@ -94,6 +106,25 @@ fun ProxyLaunchCard(
     modifier: Modifier = Modifier
 ) {
     val running = state.status == ConnectionStatus.RUNNING || state.status == ConnectionStatus.NO_TUN
+    // ── Stop progress (UI only) ──────────────────────────────────────────────
+    // Tapping Stop does not flip ConnectionButtonState synchronously — the manager callback owns
+    // that. Keep a short-lived local flag so the button shows a spinner instead of a dead press.
+    var stopping by remember(running) { mutableStateOf(false) }
+    LaunchedEffect(stopping) {
+        if (stopping) {
+            delay(8_000)
+            stopping = false
+        }
+    }
+    val dark = LocalIsDarkTheme.current
+    val warning = if (dark) warningDark else warningLight
+    val palette = when {
+        stopping || state.status == ConnectionStatus.STARTING -> warning
+        state.status == ConnectionStatus.ERROR || state.status == ConnectionStatus.REVOKED ->
+            if (dark) failedDark else failedLight
+        running -> if (dark) runningDark else runningLight
+        else -> if (dark) idleDark else idleLight
+    }
     val radius = GlassTier.PRIMARY.radius
     val shape = glassShape(radius)
     val card = if (rememberOrbitGlassActive()) {
@@ -105,11 +136,18 @@ fun ProxyLaunchCard(
             .border(1.dp, glass.border, shape)
     }
     Box(modifier.fillMaxWidth().then(card)) {
-        TrafficBackdrop(traffic, running, Modifier.matchParentSize().clip(shape))
+        TrafficBackdrop(traffic, running, palette, Modifier.matchParentSize().clip(shape))
         Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
-            LaunchBody(state.status, running, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
+            LaunchBody(
+                state.status, running, stopping, palette, networkInfo, onStart,
+                onStop = {
+                    stopping = true
+                    onStop()
+                },
+                langZh = langZh, hideIp = hideIp, onIpClick = onIpClick
+            )
             Spacer(Modifier.height(6.dp))
-            TrafficSpeeds(traffic, running, langZh)
+            TrafficSpeeds(traffic, running, palette, langZh)
             Spacer(Modifier.height(4.dp))
             LaunchFooter(uptimeText, orgName, langZh)
         }
@@ -120,6 +158,8 @@ fun ProxyLaunchCard(
 private fun LaunchBody(
     status: ConnectionStatus,
     running: Boolean,
+    stopping: Boolean,
+    palette: LaunchPalette,
     networkInfo: ProxyNetworkInfo,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -137,19 +177,6 @@ private fun LaunchBody(
     val failed = status == ConnectionStatus.ERROR ||
         status == ConnectionStatus.REVOKED
     val noTun = status == ConnectionStatus.NO_TUN
-
-    // ── Stop progress (UI only) ──────────────────────────────────────────────
-    // Tapping Stop does not flip ConnectionButtonState synchronously — the manager callback owns
-    // that. Keep a short-lived local flag so the button shows a spinner instead of a dead press.
-    var stopping by remember { mutableStateOf(false) }
-    LaunchedEffect(running) { if (!running) stopping = false }
-    LaunchedEffect(stopping) {
-        if (stopping) {
-            delay(8_000)
-            stopping = false
-        }
-    }
-    val busy = starting || stopping
 
     val pop = remember { Animatable(1f) }
     var wasRunning by remember { mutableStateOf(running) }
@@ -172,20 +199,12 @@ private fun LaunchBody(
         status == ConnectionStatus.STOPPED -> T("已停止", "Stopped", langZh)
         else -> T("未运行", "Idle", langZh)
     }
-    val tint = when {
-        busy -> if (isDark) Color(0xFFFFD75A) else Color(0xFFFFC62B)
-        running -> if (isDark) Color(0xFFFF626B) else Color(0xFFE33748)
-        else -> if (isDark) Color(0xFF579AFF) else Color(0xFF246DF0)
-    }
-    val ink = when {
-        busy -> if (isDark) Color(0xFFFFDF77) else Color(0xFF765000)
-        running -> uploadColor(isDark)
-        else -> downloadColor(isDark)
-    }
+    val busy = starting || stopping
+    val tint = palette.tint
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StatusPill(
             text = statusText,
-            textColor = ink,
+            textColor = palette.ink,
             background = colors.surface.copy(alpha = 0.78f),
             borderColor = tint.copy(alpha = 0.48f),
             mark = when {
@@ -197,7 +216,7 @@ private fun LaunchBody(
         )
         Spacer(Modifier.weight(1f))
         if (noTun) {
-            TunBadge(T("无 TUN", "No TUN", langZh), Color(0xFFFFC62B), universal, isDark)
+            TunBadge(T("无 TUN", "No TUN", langZh), universal, isDark)
         }
     }
     Spacer(Modifier.height(4.dp))
@@ -315,16 +334,7 @@ private fun LaunchBody(
             universal = universal,
             scale = pop.asState(),
             tint = tint,
-            onClick = {
-                if (!busy) {
-                    if (running) {
-                        stopping = true
-                        onStop()
-                    } else {
-                        onStart()
-                    }
-                }
-            }
+            onClick = if (running) onStop else onStart
         )
     }
 }
@@ -417,16 +427,16 @@ private fun StatusPill(
 @Composable
 private fun TunBadge(
     text: String,
-    color: Color,
     universal: Boolean,
     isDark: Boolean
 ) {
+    val warning = if (isDark) warningDark else warningLight
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .clip(shape)
             .background(
-                color.copy(
+                warning.tint.copy(
                     alpha = when {
                         universal -> 0.12f
                         isDark -> 0.16f
@@ -439,7 +449,7 @@ private fun TunBadge(
     ) {
         Text(
             text = text,
-            color = currentColors().textPrimary,
+            color = warning.ink,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
@@ -542,6 +552,7 @@ private fun LaunchButton(
     val waves = LocalLaunchWave.current
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val halo = tint.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
+    val iconColor = if (lerp(tint, Color.Black, 0.22f).luminance() > 0.18f) Color.Black else Color.White
     val discBrush = remember(tint, busy) {
         if (busy) Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.24f), tint))
         else Brush.verticalGradient(
@@ -590,7 +601,7 @@ private fun LaunchButton(
                     spotColor = if (universal) Color(0x33000000)
                     else tint.copy(alpha = 0.26f)
                 )
-                .glassPress(!busy, if (running) GlassMotion.DangerScale else GlassMotion.ButtonScale) {
+                .glassPress(!busy, if (running) GlassMotion.DangerScale else GlassMotion.ButtonScale, tint) {
                     val anchor = coordinates
                     if (waves != null && anchor != null && anchor.isAttached) {
                         val center = Offset(anchor.size.width / 2f, anchor.size.height / 2f)
@@ -620,13 +631,13 @@ private fun LaunchButton(
                     1 -> Icon(
                         imageVector = Icons.Rounded.Stop,
                         contentDescription = label,
-                        tint = Color.White,
+                        tint = iconColor,
                         modifier = Modifier.size(26.dp)
                     )
                     else -> Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = label,
-                        tint = Color.White,
+                        tint = iconColor,
                         modifier = Modifier.size(32.dp)
                     )
                 }

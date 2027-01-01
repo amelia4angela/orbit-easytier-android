@@ -1,10 +1,8 @@
 package com.easytier.ui
 
-import kotlin.math.sqrt
-
-/** Sampled on the main thread across poll jobs. Interleaved download/upload B/s, plus one outgoing pair. */
+/** Sampled on the main thread across poll jobs. Interleaved download/upload B/s. */
 internal class TrafficHistory {
-    private val rates = FloatArray((WINDOW + 1) * 2)
+    private val rates = FloatArray(WINDOW * 2)
     private var previous = emptyMap<Int, Pair<Long, Long>>()
     private var lastMs = 0L
 
@@ -30,13 +28,19 @@ internal class TrafficHistory {
         rates.copyInto(rates, endIndex = rates.size, startIndex = 2)
         rates[rates.size - 2] = rx * 1000f / elapsed
         rates[rates.size - 1] = tx * 1000f / elapsed
-        val peak = rates.maxOrNull()!!
-        if (peak == 0f) return EMPTY
-        return FloatArray(rates.size) { sqrt(rates[it] / peak) }
+        return rates.copyOf()
     }
 
     companion object {
         const val WINDOW = 48
         val EMPTY = FloatArray(0)
     }
+}
+
+internal fun formatSpeed(bytesPerSec: Long): String = when {
+    bytesPerSec >= 1_000_000_000 -> "%.2f GB".format(bytesPerSec / 1_000_000_000.0)
+    bytesPerSec >= 1_000_000 -> "%.1f MB".format(bytesPerSec / 1_000_000.0)
+    bytesPerSec >= 1_000 -> "%.1f KB".format(bytesPerSec / 1_000.0)
+    bytesPerSec >= 0 -> "${bytesPerSec} B"
+    else -> "?"
 }

@@ -242,8 +242,8 @@ fun PrivacyDocPage(
             if (forced) {
                 Text(
                     T(
-                        "使用 Orbit 前请阅读并同意以下说明。",
-                        "Please read and accept the following before using Orbit.",
+                        "请先阅读以下说明。未连接 VPN 时也可能自动探测出口 IP，部分请求使用明文 HTTP。",
+                        "Please read before continuing. Automatic IP checks may run even when the VPN is disconnected. Some requests use unencrypted HTTP.",
                         langZh
                     ),
                     color = colors.textSecondary,

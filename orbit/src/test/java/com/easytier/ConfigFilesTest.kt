@@ -1,5 +1,7 @@
 package com.easytier
 
+import com.easytier.ui.ConfigState
+import org.json.JSONObject
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -22,12 +24,38 @@ class ConfigFilesTest {
         val backup = temp.newFolder()
         val files = ConfigFiles(local, backup)
         File(local, "Office_VPN.json").writeText("alias")
-        assertEquals("alias", files.read("Office VPN"))
+        assertNull(files.read("Office VPN"))
         File(backup, "Office VPN.json").writeText("backup")
         assertEquals("backup", files.read("Office VPN"))
         File(local, "Office VPN.json").writeText("local")
         assertEquals("local", files.read("Office VPN"))
         assertEquals("alias", files.read("Office_VPN"))
+    }
+
+    @Test fun collapsedNamesCannotIdentifyAProfile() {
+        val files = ConfigFiles(temp.newFolder(), temp.newFolder())
+        files.write("__", "other")
+        assertNull(files.resolve("中文"))
+        assertNull(files.resolve("办公"))
+        assertEquals("other", files.read("__"))
+    }
+
+    @Test fun staleDraftKeepsTileKeyButExplicitRotationWins() {
+        val local = temp.newFolder()
+        val backup = temp.newFolder()
+        val files = ConfigFiles(local, backup)
+        val draft = ConfigState(networkName = "edited")
+        files.write("office", JSONObject().put("vpnPortalPrivateKey", "tile").toString())
+        for (key in listOf("", "invalid", "new")) {
+            ConfigRepository.save(files, "office", draft.copy(vpnPortalPrivateKey = key)) {
+                it == "tile" || it == "new"
+            }
+            for (dir in listOf(local, backup)) {
+                val saved = JSONObject(File(dir, "office.json").readText())
+                assertEquals("edited", saved.getString("networkName"))
+                assertEquals(if (key == "new") "new" else "tile", saved.getString("vpnPortalPrivateKey"))
+            }
+        }
     }
 
     @Test fun longLegacyFileIsNeverRenamed() {

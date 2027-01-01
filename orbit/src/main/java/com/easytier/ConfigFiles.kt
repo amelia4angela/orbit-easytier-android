@@ -8,12 +8,8 @@ internal fun sanitizeName(name: String): String = name.replace(reserved, "_").ta
 
 internal class ConfigFiles(private val internal: File, private val external: File) {
     fun resolve(name: String): File? {
-        // 先比较文件名，再比较目录，避免旧磁贴别名抢在外部原件之前。
-        val candidates = linkedSetOf(
-            sanitizeName(name),
-            name.replace(reserved, "_"),
-            name.replace(Regex("[^\\w.-]"), "_")
-        )
+        // 只兼容未截断的原名。空格、中文等替换成下划线后，即使只有一个文件也无法确认来源。
+        val candidates = linkedSetOf(sanitizeName(name), name.replace(reserved, "_"))
         for (base in candidates) {
             val local = File(internal, "$base.json")
             if (local.isFile) return local

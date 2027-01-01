@@ -16,7 +16,20 @@ internal object ConfigRepository {
 
     @Synchronized
     fun save(context: Context, name: String, state: ConfigState) {
-        write(files(context), sanitizeName(name), TomlUtils.configStateToJson(state))
+        save(files(context), name, state, WireGuardKey::isValid)
+    }
+
+    internal fun save(files: ConfigFiles, name: String, state: ConfigState, valid: (String) -> Boolean) {
+        // 用户刚换的有效密钥优先，否则保留磁贴在草稿打开后补写的密钥。
+        val savedKey = if (valid(state.vpnPortalPrivateKey)) null else {
+            files.resolve(name)?.let { file ->
+                val json = file.readText()
+                runCatching { JSONObject(json).optString("vpnPortalPrivateKey") }.getOrNull()
+                    ?.takeIf(valid)
+            }
+        }
+        val merged = savedKey?.let { state.copy(vpnPortalPrivateKey = it) } ?: state
+        write(files, sanitizeName(name), TomlUtils.configStateToJson(merged))
     }
 
     private fun write(files: ConfigFiles, base: String, json: JSONObject) {

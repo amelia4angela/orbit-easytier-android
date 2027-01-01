@@ -9,6 +9,7 @@ import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
 import com.easytier.jni.NetworkProbe
 import com.easytier.jni.TunEnsureResult
+import com.easytier.ui.T
 import com.easytier.vpn.EasyTierVpnService
 import com.easytier.vpn.TunEstablishError
 import kotlinx.coroutines.CancellationException
@@ -295,6 +296,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     // 连上（含首次与恢复重连）
                     s is NetState.Connected && prev !is NetState.Connected ->
                         toastOnMain("喵ฅ •ﻌ•♡")
+                    s is NetState.CoreFailed && (s.reason.startsWith("VPN service") ||
+                        s.reason.startsWith("TUN establish") || s.reason.startsWith("停止失败")) -> {
+                        val zh = appContext.getSharedPreferences("easytier_lang", Context.MODE_PRIVATE)
+                            .getBoolean("lang_zh", true)
+                        toastOnMain(T("操作失败，请打开 Orbit 重试", "Action failed. Open Orbit to retry.", zh))
+                    }
                     // 停止：冷启动时的初始 Stopped 不弹（prev 还是 Idle）
                     s is NetState.Stopped && prev !is NetState.Stopped && prev !is NetState.Idle ->
                         toastOnMain("哼(σ｀д′)σ")
@@ -1279,7 +1286,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                     _backgroundRestricted.value = true
                     val zh = appContext.getSharedPreferences("easytier_lang", Context.MODE_PRIVATE)
                         .getBoolean("lang_zh", true)
-                    toastOnMain(com.easytier.ui.T("后台启动受限，请打开 Orbit",
+                    toastOnMain(T("后台启动受限，请打开 Orbit",
                         "Background start restricted. Open Orbit to continue.", zh))
                 }
                 lastTunFailAt = SystemClock.elapsedRealtime()

@@ -21,7 +21,7 @@ internal fun NetState.tilePresentation(zh: Boolean, restricted: Boolean = false)
         NetState.StartingCore -> T("正在启动", "Starting", zh) to TileAction.STOP
         NetState.Connecting -> T("正在连接", "Connecting", zh) to TileAction.STOP
         NetState.EstablishingTun -> if (restricted) {
-            T("后台受限，请打开 Orbit", "Restricted. Open Orbit", zh) to TileAction.STOP
+            T("后台启动受限", "Background start restricted", zh) to TileAction.START
         } else T("正在建立 VPN", "Establishing VPN", zh) to TileAction.STOP
         is NetState.WaitingNetwork -> T("等待网络", "Waiting for network", zh) to TileAction.STOP
         is NetState.Reconnecting -> T("正在重连", "Reconnecting", zh) to TileAction.STOP
@@ -43,6 +43,7 @@ internal fun NetState.tilePresentation(zh: Boolean, restricted: Boolean = false)
             else T("点按取消", "Tap to cancel", zh)
         TileAction.AUTHORIZE -> T("点按继续 VPN 授权", "Tap to grant VPN permission", zh)
         TileAction.START -> when (this) {
+            NetState.EstablishingTun -> T("点按打开 Orbit", "Tap to open Orbit", zh)
             is NetState.CoreFailed -> T("点按进入应用重试", "Tap to retry in Orbit", zh)
             NetState.VpnConflict, is NetState.StartTimeout -> T("点按重试", "Tap to retry", zh)
             else -> T("点按连接", "Tap to connect", zh)
@@ -52,9 +53,9 @@ internal fun NetState.tilePresentation(zh: Boolean, restricted: Boolean = false)
         T("Orbit，$status，$hint", "Orbit, $status, $hint", zh))
 }
 
-internal fun nextTileAction(state: NetState, pending: TileAction?): TileAction = when {
+internal fun nextTileAction(state: NetState, pending: TileAction?, restricted: Boolean = false): TileAction = when {
     state is NetState.WaitingVpnPermission -> TileAction.AUTHORIZE
     pending == TileAction.START -> TileAction.STOP
     pending == TileAction.STOP -> TileAction.START
-    else -> state.tilePresentation(false).action
+    else -> state.tilePresentation(false, restricted).action
 }

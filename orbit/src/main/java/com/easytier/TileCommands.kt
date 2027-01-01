@@ -42,7 +42,8 @@ internal object TileCommands {
         val state = manager.state.value
         val zh = context.getSharedPreferences("easytier_lang", Context.MODE_PRIVATE)
             .getBoolean("lang_zh", true)
-        val action = nextTileAction(state, target ?: handoff?.action)
+        val restricted = manager.backgroundRestricted.value
+        val action = nextTileAction(state, target ?: handoff?.action, restricted)
         val stopping = pending?.takeIf { target == TileAction.STOP }
         val id = ++revision
         val needsStop = submitted || manager.isTunnelActive
@@ -59,6 +60,11 @@ internal object TileCommands {
                     }
                     TileAction.STOP -> if (needsStop) manager.stopWithResult()
                     TileAction.START -> {
+                        if (state is NetState.EstablishingTun && restricted) {
+                            // 前台后仍由原监控任务重试，不提交第二次启动。
+                            open(null)
+                            return@launch
+                        }
                         stopping?.join()
                         if (manager.state.value is NetState.Stopping) manager.state.first { it !is NetState.Stopping }
                         if (manager.state.value is NetState.CoreFailed &&

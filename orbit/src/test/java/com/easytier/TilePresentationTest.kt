@@ -54,12 +54,20 @@ class TileCommandTest {
         assertEquals(TileAction.AUTHORIZE, nextTileAction(NetState.WaitingVpnPermission, TileAction.START))
     }
 
+    @Test fun backgroundRestrictionOffersForegroundRetry() {
+        val state = NetState.EstablishingTun
+        assertEquals(TileAction.STOP, nextTileAction(state, null))
+        assertEquals(TileAction.START, nextTileAction(state, null, true))
+        assertTrue(state.tilePresentation(false, true).description.contains("Tap to open Orbit"))
+        assertFalse(state.tilePresentation(true, true).connected)
+    }
+
     @Test fun distinctVpnFailures() {
         val failures = listOf("VPN service start failed", "TUN establish failed (FOREGROUND_FAILED)",
             "TUN establish failed (SET_FD_FAILED)", "停止失败", "unknown")
         for (zh in listOf(true, false)) {
             assertEquals(5, failures.map { NetState.CoreFailed(it).tilePresentation(zh).status }.distinct().size)
-            assertTrue(NetState.EstablishingTun.tilePresentation(zh, true).status.contains("Orbit"))
+            assertTrue(NetState.EstablishingTun.tilePresentation(zh, true).description.contains("Orbit"))
         }
     }
 }

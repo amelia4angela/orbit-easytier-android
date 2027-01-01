@@ -41,4 +41,27 @@ class ConfigFilesTest {
         assertEquals("legacy", legacy.readText())
         assertNull(files.resolve("missing"))
     }
+
+    @Test fun saveUpdatesBothCopiesWithoutChangingOtherProfiles() {
+        val local = temp.newFolder()
+        val backup = temp.newFolder()
+        val files = ConfigFiles(local, backup)
+        for (dir in listOf(local, backup)) {
+            File(dir, "中文 (VPN).json").writeText("old")
+            File(dir, "中文__VPN_.json").writeText("other")
+        }
+        assertNull(files.write("中文 (VPN)", "new"))
+        for (dir in listOf(local, backup)) {
+            assertEquals("new", File(dir, "中文 (VPN).json").readText())
+            assertEquals("other", File(dir, "中文__VPN_.json").readText())
+            assertEquals(2, dir.listFiles()!!.size)
+        }
+    }
+
+    @Test fun unavailableBackupDoesNotLoseLocalSave() {
+        val local = temp.newFolder()
+        val files = ConfigFiles(local, temp.newFile())
+        assertNotNull(files.write("Office VPN", "local"))
+        assertEquals("local", files.read("Office VPN"))
+    }
 }

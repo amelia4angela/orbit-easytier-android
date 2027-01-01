@@ -126,7 +126,6 @@ class EasyTierVpnService : VpnService() {
         // （通知 5s 一刷、日志按 standard）。这里补一次加载，保证任何入口都生效。
         runCatching { com.easytier.RuntimeTuning.load(this) }
         notificationHelper = NotificationHelper(this)
-        notificationHelper?.createChannels()
         AppLogger.d(TAG, "Service created")
     }
 
@@ -139,8 +138,8 @@ class EasyTierVpnService : VpnService() {
             }
             return START_NOT_STICKY
         }
-        val proxyCidrs = intent?.getStringArrayListExtra("proxy_cidrs") ?: arrayListOf()
-        val name = intent?.getStringExtra("instance_name") ?: "default"
+        val proxyCidrs = intent.getStringArrayListExtra("proxy_cidrs") ?: arrayListOf()
+        val name = intent.getStringExtra("instance_name") ?: "default"
 
         // 默认 1400（与官方一致）；用户若在配置里设了 MTU 且值合法，则用它，
         // 避免「UI 上的 MTU 设置空转」。DNS 同理（空 = 保留系统 DNS）。
@@ -163,6 +162,7 @@ class EasyTierVpnService : VpnService() {
         // 先前台化，再进行路由构建、establish 和 JNI 调用。
         try {
             val helper = checkNotNull(notificationHelper)
+            helper.createChannels()
             startForeground(NotificationHelper.NOTIFY_ID_VPN,
                 helper.buildVpnNotification(null, "0s", isRunning = true, langZh = langZh))
         } catch (t: Throwable) {
@@ -173,6 +173,7 @@ class EasyTierVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
+        val previousIface = vpnInterface
         try {
             val builder = Builder()
             builder.setMtu(mtu)
@@ -237,7 +238,6 @@ class EasyTierVpnService : VpnService() {
             // 重建前先作废「已建立」状态：此刻旧 fd 即将关闭，isTunUp() 必须立刻变 false，
             // 否则后面的 catch 分支会因 lastEstablished 仍为 true 而吞掉真失败，
             // 让状态机误判 Connected（假连接）。
-            val previousIface = vpnInterface
             lastEstablished = false
             establishedIpv4 = null
             establishedSig = ""
@@ -312,6 +312,7 @@ class EasyTierVpnService : VpnService() {
 
         } catch (t: Throwable) {
             AppLogger.e(TAG, "onStartCommand exception", t)
+            if (vpnInterface !== previousIface) runCatching { previousIface?.close() }
             lastEstablishError = TunEstablishError.UNKNOWN
             lastEstablishErrorAt = SystemClock.elapsedRealtime()
             stopSelf(startId)

@@ -16,11 +16,11 @@ internal object ConfigRepository {
 
     @Synchronized
     fun save(context: Context, name: String, state: ConfigState) {
-        write(files(context), sanitizeName(name), state)
+        write(files(context), sanitizeName(name), TomlUtils.configStateToJson(state))
     }
 
-    private fun write(files: ConfigFiles, base: String, state: ConfigState) {
-        files.write(base, TomlUtils.configStateToJson(state).toString())?.let {
+    private fun write(files: ConfigFiles, base: String, json: JSONObject) {
+        files.write(base, json.toString())?.let {
             AppLogger.w("ConfigRepository", "External config save failed: ${it.message}")
         }
     }
@@ -30,13 +30,20 @@ internal object ConfigRepository {
     fun prepare(context: Context, name: String, draft: ConfigState? = null): ConfigState? {
         val files = files(context)
         val file = files.resolve(name)
-        val saved = file?.let { TomlUtils.jsonToConfigState(JSONObject(it.readText())) }
+        val json = file?.let { JSONObject(it.readText()) }
+        val saved = json?.let { TomlUtils.jsonToConfigState(it) }
         val cfg = draft ?: saved ?: return null
         if (!cfg.vpnPortalEnabled || WireGuardKey.isValid(cfg.vpnPortalPrivateKey)) return cfg
         val key = saved?.vpnPortalPrivateKey?.takeIf { WireGuardKey.isValid(it) }
             ?: WireGuardKey.generatePrivateKey()
         val fixed = cfg.copy(vpnPortalPrivateKey = key)
-        write(files, if (draft == null) checkNotNull(file).nameWithoutExtension else sanitizeName(name), fixed)
+        if (draft == null) {
+            // 磁贴仅补缺失字段，保留历史配置中当前版本不认识的字段。
+            write(files, checkNotNull(file).nameWithoutExtension,
+                checkNotNull(json).put("vpnPortalPrivateKey", key))
+        } else {
+            write(files, sanitizeName(name), TomlUtils.configStateToJson(fixed))
+        }
         return fixed
     }
 }

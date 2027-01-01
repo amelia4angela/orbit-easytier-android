@@ -103,6 +103,8 @@ enum class TunEnsureResult {
      * 而 [TUN_BLOCKED] 必须被立刻当成失败处理（否则 UI 永久停在「正在启动」）。
      */
     TUN_BLOCKED,
+    SERVICE_FAILED,
+    BACKGROUND_RESTRICTED,
     /** 参数不合法 / 内部异常，本次没发起。 */
     FAILED
 }
@@ -214,7 +216,9 @@ class EasyTierManager private constructor(
 
     @Volatile
     private var _isRunning = false
-    val isRunningInternal: Boolean get() = _isRunning
+    // 停止失败时即使上一代仍在启动，也必须先重试清理，不能直接启动新会话。
+    @Volatile private var nativeStopFailed = false
+    val isRunningInternal: Boolean get() = _isRunning || nativeStopFailed
 
     @Volatile
     private var currentIpv4: String? = null
@@ -346,7 +350,7 @@ class EasyTierManager private constructor(
      * - 已有启动在进行中：也返回 false（避免并发启动出两个 native 实例）。
      */
     private fun beginStart(instanceName: String, networkConfig: String): StartGate {
-        if (stopping || startInFlightEpoch != 0L) {
+        if (stopping || nativeStopFailed || startInFlightEpoch != 0L) {
             AppLogger.w(TAG, "EasyTier start or stop already in progress")
             return StartGate.IN_FLIGHT
         }
@@ -389,7 +393,7 @@ class EasyTierManager private constructor(
     internal fun beginStop(external: Boolean = false): StopOperation? {
         // 并发停止共用同一次 JNI 调用。主动关闭 VPN 触发的回调无需再次停止。
         activeStop?.let { return if (external) null else it }
-        if (!_isRunning && startInFlightEpoch == 0L) {
+        if (!isRunningInternal && startInFlightEpoch == 0L) {
             tunStartedFor = ""
             return null
         }
@@ -402,13 +406,17 @@ class EasyTierManager private constructor(
             op.claimed = true
         }
         // 先让 Rust 交出 fd。同步 JNI 可能永不返回，不能持有实例锁。
-        runCatching { EasyTierJNI.stopAllInstances() }
-            .onFailure { AppLogger.e(TAG, "stopAllInstances failed", it) }
+        val stopped = runCatching {
+            val code = EasyTierJNI.stopAllInstances()
+            check(code == 0) { "stopAllInstances returned $code" }
+        }
+            .onFailure { AppLogger.e(TAG, "stopAllInstances failed", it) }.isSuccess
         synchronized(this) {
             if (activeStop !== op || stopEpoch != op.epoch) return
             closeVpn()
-            resetStoppedState(true)
+            resetStoppedState(stopped, nativeFailed = !stopped)
         }
+        if (!stopped) return
         if (op.external) onVpnRevoked?.invoke() else onStopped?.invoke()
     }
 
@@ -453,7 +461,7 @@ class EasyTierManager private constructor(
             currentDnsServer?.let { intent.putExtra("dns_server", it) }
             tunMtuFrom(currentNetworkConfig)?.let { intent.putExtra("mtu", it) }
             lastStartServiceError = null
-            appContext.startService(intent)
+            requireNotNull(androidx.core.content.ContextCompat.startForegroundService(appContext, intent))
             AppLogger.i(TAG, "VpnService started - IPv4: $ipv4, CIDRs: $proxyCidrs, DNS: $currentDnsServer")
             true
         } catch (e: Exception) {
@@ -548,10 +556,10 @@ class EasyTierManager private constructor(
                 // 判成终态 TUN_BLOCKED 会让自动恢复彻底放弃。
                 if (err is IllegalStateException) {
                     AppLogger.w(TAG, "ensureTun: startService blocked by background limits — retryable")
-                    return TunEnsureResult.FAILED
+                    return TunEnsureResult.BACKGROUND_RESTRICTED
                 }
                 AppLogger.e(TAG, "ensureTun: startService failed for $ipv4 — blocked", err)
-                return TunEnsureResult.TUN_BLOCKED
+                return TunEnsureResult.SERVICE_FAILED
             }
             tunStartedFor = key
             // 第四批：startService 之后**立即**看一眼 establish 是否已经失败（同进程里
@@ -1086,7 +1094,8 @@ class EasyTierManager private constructor(
     @Synchronized
     fun markStoppedAfterHardCleanup() = resetStoppedState(true)
 
-    private fun resetStoppedState(completed: Boolean) {
+    private fun resetStoppedState(completed: Boolean, nativeFailed: Boolean = false) {
+        nativeStopFailed = nativeFailed
         _isRunning = false
         currentIpv4 = null
         currentProxyCidrs = emptyList()

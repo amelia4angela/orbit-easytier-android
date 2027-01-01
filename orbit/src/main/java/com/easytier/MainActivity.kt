@@ -107,10 +107,7 @@ class MainActivity : ComponentActivity() {
         /** Shared prefs key — user accepted the privacy policy (first-launch gate). */
         private const val PREFS_PRIVACY_ACCEPTED = "privacy_accepted"
 
-        /** Intent extra sent by [QuickStartTile]: toggle the tunnel after launch. */
-        const val EXTRA_QUICK_TOGGLE = "quick_toggle"
-
-        /** Sentinel value meaning "user hasn't filled this field yet" */
+        const val EXTRA_TILE_ACTION = "tile_action"
     }
 
     // ── Core State ──
@@ -261,8 +258,6 @@ class MainActivity : ComponentActivity() {
                 updateConnectionState(ConnectionStatus.ERROR,
                     subLabel = tr("VPN 权限被拒绝", "VPN permission denied"))
                 isRunning = false
-                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                    .putBoolean("is_running", false).apply()
                 lifecycleScope.launch { netLifecycle.stop() }   // 停止同样走 IO 协程
                 notificationHelper?.showEventNotification(
                     tr("Orbit 启动失败", "Orbit Failed"),
@@ -296,7 +291,7 @@ class MainActivity : ComponentActivity() {
         notificationHelper?.createChannels()
 
         // QS tile tap while the process was dead → run the pending toggle
-        handleQuickToggle()
+        handleTileAction()
 
         setOrbitContent {
             // ── 主题模式（玻璃 / Universal）──
@@ -698,8 +693,6 @@ class MainActivity : ComponentActivity() {
 
     /** Restore running state — check singleton first (后台保活) */
     private fun restoreState() {
-        val statePrefs = getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
-
         // If singleton manager is still running (survived Activity destroy), reconnect UI
         if (EasyTierManager.isRunning) {
             AppLogger.i("MainActivity", "Manager singleton is running — reconnecting UI")
@@ -720,15 +713,9 @@ class MainActivity : ComponentActivity() {
                 updateConnectionState(ConnectionStatus.STARTING,
                     subLabel = tr("正在启动…", "Starting…"))
             }
-            statePrefs.edit().putBoolean("is_running", true).apply()
             return
         }
 
-        val wasRunning = statePrefs.getBoolean("is_running", false)
-        if (wasRunning) {
-            AppLogger.i("MainActivity", "State says was running but manager gone → clean up")
-            statePrefs.edit().putBoolean("is_running", false).apply()
-        }
         // Restore configs from external if internal got wiped
         restoreFromExternalIfMissing()
         loadConfig(currentConfigName)
@@ -948,9 +935,6 @@ class MainActivity : ComponentActivity() {
             ?.map { it.nameWithoutExtension }
             ?.sorted() ?: emptyList()
 
-    private fun sanitizeName(name: String): String =
-        name.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(64)
-
     /** Migrate old SharedPreferences configs to file storage */
     private fun migrateOldConfigs() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -971,16 +955,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveConfig(name: String) {
-        val file = File(getConfigsDir(), "${sanitizeName(name)}.json")
-        val json = TomlUtils.configStateToJson(configState).toString()
-        file.writeText(json)
-        // Also save to external storage (survives uninstall)
-        try {
-            val extFile = File(getExternalConfigsDir(), "${sanitizeName(name)}.json")
-            extFile.writeText(json)
-        } catch (t: Throwable) {
-            AppLogger.w("MainActivity", "External config save failed: ${t.message}")
-        }
+        ConfigRepository.save(this, name, configState)
         currentConfigName = name
         configChanged = false
         // Persist last config name so it auto-loads on next startup
@@ -991,20 +966,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadConfig(name: String) {
-        var file = File(getConfigsDir(), "${sanitizeName(name)}.json")
-        // If internal is missing, try external and copy back
-        if (!file.exists()) {
-            val extFile = File(getExternalConfigsDir(), "${sanitizeName(name)}.json")
-            if (extFile.exists()) {
-                try {
-                    extFile.copyTo(file, overwrite = true)
-                    AppLogger.i("MainActivity", "Config restored from external: $name")
-                } catch (_: Throwable) {}
-            }
-        }
-        if (file.exists()) {
-            try {
-                configState = TomlUtils.jsonToConfigState(JSONObject(file.readText()))
+        try {
+            val json = ConfigRepository.read(this, name)
+            if (json != null) {
+                configState = TomlUtils.jsonToConfigState(JSONObject(json))
                 currentConfigName = name
                 // 配置里带着省电 / 内存档位 → 同步到运行时调节
                 appliedPowerSaving = configState.powerSaving
@@ -1015,16 +980,15 @@ class MainActivity : ComponentActivity() {
                 getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
                     .putString("last_config_name", name).apply()
                 AppLogger.i("MainActivity", "Config loaded: $name")
-            } catch (t: Throwable) {
-                Toast.makeText(this,
-                    tr("加载失败: ${t.message}", "Load error: ${t.message}"),
-                    Toast.LENGTH_LONG).show()
                 return
             }
-        } else {
-            resetToDefaults()
-            currentConfigName = "default"
+        } catch (t: Throwable) {
+            Toast.makeText(this, tr("加载失败: ${t.message}", "Load error: ${t.message}"),
+                Toast.LENGTH_LONG).show()
+            return
         }
+        resetToDefaults()
+        currentConfigName = "default"
     }
 
     private fun deleteConfig(name: String) {
@@ -1138,12 +1102,12 @@ class MainActivity : ComponentActivity() {
     //  Start / Stop — EasyTierManager
     // ═══════════════════════════════════════════════
 
-    private fun startEasyTier() {
+    private fun startEasyTier(tileConfig: ConfigState? = null) {
         try {
             AppLogger.i("MainActivity", "--- startEasyTier ---")
 
             // Validate required fields — don't leak private defaults
-            val c = configState
+            val c = tileConfig ?: configState
             if (c.networkName.isBlank() || c.secret.isBlank() || c.server.isBlank() || c.port.isBlank()) {
                 runOnUiThread {
                     Toast.makeText(this,
@@ -1162,21 +1126,14 @@ class MainActivity : ComponentActivity() {
             //   error_msg = "WireGuard portal requires a dedicated private key"
             // 然后 UI 一直卡在「正在启动…」。这里生成一次并立刻落盘，
             // 因为客户端密钥都是用它派生的，每次启动换 key 会让已发出去的 .conf 全失效。
-            if (configState.vpnPortalEnabled && !WireGuardKey.isValid(configState.vpnPortalPrivateKey)) {
-                configState = configState.copy(
-                    vpnPortalPrivateKey = WireGuardKey.generatePrivateKey()
-                )
-                saveConfig(currentConfigName)
-                AppLogger.i(
-                    "MainActivity",
-                    "Portal was enabled without a private key → generated and saved one"
-                )
-            }
+            val prepared = if (c.vpnPortalEnabled && !WireGuardKey.isValid(c.vpnPortalPrivateKey)) {
+                checkNotNull(ConfigRepository.prepare(this, currentConfigName, c)).also { configState = it }
+            } else c
 
-            val config = TomlUtils.buildToml(configState)
-            val noTun = configState.noTun
-            val startInstanceName = configState.instanceName.ifEmpty { "default" }
-            val dnsServer = configState.dnsServer.takeIf { configState.dnsEnabled }
+            val config = TomlUtils.buildToml(prepared)
+            val noTun = prepared.noTun
+            val startInstanceName = prepared.instanceName.ifEmpty { "default" }
+            val dnsServer = prepared.dnsServer.takeIf { prepared.dnsEnabled }
             activeNoTun = noTun
 
             val lcm = netLifecycle
@@ -1193,8 +1150,6 @@ class MainActivity : ComponentActivity() {
 
             startedAt = System.currentTimeMillis()
             isRunning = true
-            getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                .putBoolean("is_running", true).apply()
 
             updateConnectionState(ConnectionStatus.STARTING,
                 label = tr("停止 VPN", "Stop VPN"),
@@ -1212,8 +1167,6 @@ class MainActivity : ComponentActivity() {
                     val reason = err.message ?: err.javaClass.simpleName
                     AppLogger.e("MainActivity", "Start failed: $reason", err)
                     isRunning = false
-                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                        .putBoolean("is_running", false).apply()
                     // 超时/异常必须有明确 UI 反馈，不能静默
                     updateConnectionState(ConnectionStatus.ERROR,
                         subLabel = tr("启动失败: $reason", "Start failed: $reason"))
@@ -1241,8 +1194,6 @@ class MainActivity : ComponentActivity() {
         // B1 同源修复：停止流程（关 fd + 停 VpnService + stopAllInstances）也搬到 IO 协程，
         // 主线程不再同步等 native 释放
         lifecycleScope.launch { netLifecycle.stop() }
-        getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-            .putBoolean("is_running", false).apply()
         myNodeItem = null
         peerItems = emptyList()
         updateConnectionState(ConnectionStatus.STOPPED)
@@ -1309,8 +1260,6 @@ class MainActivity : ComponentActivity() {
                     myNodeItem = null
                     peerItems = emptyList()
                     stopPolling()
-                    getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                        .putBoolean("is_running", false).apply()
                 }
                 // 终态一律落到「已停止」，避免「正在停止…」卡在界面上
                 updateConnectionState(ConnectionStatus.STOPPED)
@@ -1376,8 +1325,6 @@ class MainActivity : ComponentActivity() {
                 stopPolling()
                 myNodeItem = null
                 peerItems = emptyList()
-                getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
-                    .putBoolean("is_running", false).apply()
                 val reason = s.toUiLabel(langZh)
                 updateConnectionState(
                     ConnectionStatus.ERROR,
@@ -1410,28 +1357,31 @@ class MainActivity : ComponentActivity() {
         // The one-time permission explainer only makes sense after consent.
         showPermissionIntroDialogIfNeeded()
         // A tile tap that arrived before consent is still pending on the intent.
-        handleQuickToggle()
+        handleTileAction()
     }
 
-    /**
-     * Quick Settings tile bridge — [QuickStartTile] cannot validate the config nor
-     * show the system VPN consent dialog, so it launches this activity with
-     * [EXTRA_QUICK_TOGGLE] and we reuse the normal start/stop chains here.
-     * The extra is consumed (removed) so a config-change relaunch won't re-toggle.
-     */
-    private fun handleQuickToggle() {
-        val pending = intent?.getBooleanExtra(EXTRA_QUICK_TOGGLE, false) ?: false
-        if (!pending) return
-        if (!privacyAccepted) return          // stay pending until the user consents
-        intent?.removeExtra(EXTRA_QUICK_TOGGLE)
-        AppLogger.i("MainActivity", "Quick tile toggle: running=${EasyTierManager.isRunning}")
-        if (EasyTierManager.isRunning || isRunning) stopEasyTier() else startEasyTier()
+    private fun handleTileAction() {
+        val id = intent?.getLongExtra(EXTRA_TILE_ACTION, -1L) ?: return
+        if (id < 0) return
+        if (!privacyAccepted) return
+        intent?.removeExtra(EXTRA_TILE_ACTION)
+        val request = TileCommands.consume(id) ?: return
+        when (request.action) {
+            TileAction.AUTHORIZE -> if (netLifecycle.state.value is NetState.WaitingVpnPermission) {
+                activeNoTun = false
+                requestVpnPermissionIfNeeded()
+            }
+            TileAction.START -> if (!netLifecycle.isTunnelActive && netLifecycle.state.value !is NetState.Stopping) {
+                startEasyTier(request.config ?: return)
+            }
+            TileAction.STOP -> stopEasyTier()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleQuickToggle()
+        handleTileAction()
     }
 
     override fun onResume() {

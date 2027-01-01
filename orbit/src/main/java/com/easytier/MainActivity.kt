@@ -948,9 +948,6 @@ class MainActivity : ComponentActivity() {
             ?.map { it.nameWithoutExtension }
             ?.sorted() ?: emptyList()
 
-    private fun sanitizeName(name: String): String =
-        name.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(64)
-
     /** Migrate old SharedPreferences configs to file storage */
     private fun migrateOldConfigs() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -971,16 +968,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveConfig(name: String) {
-        val file = File(getConfigsDir(), "${sanitizeName(name)}.json")
-        val json = TomlUtils.configStateToJson(configState).toString()
-        file.writeText(json)
-        // Also save to external storage (survives uninstall)
-        try {
-            val extFile = File(getExternalConfigsDir(), "${sanitizeName(name)}.json")
-            extFile.writeText(json)
-        } catch (t: Throwable) {
-            AppLogger.w("MainActivity", "External config save failed: ${t.message}")
-        }
+        ConfigRepository.save(this, name, configState)
         currentConfigName = name
         configChanged = false
         // Persist last config name so it auto-loads on next startup
@@ -991,20 +979,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadConfig(name: String) {
-        var file = File(getConfigsDir(), "${sanitizeName(name)}.json")
-        // If internal is missing, try external and copy back
-        if (!file.exists()) {
-            val extFile = File(getExternalConfigsDir(), "${sanitizeName(name)}.json")
-            if (extFile.exists()) {
-                try {
-                    extFile.copyTo(file, overwrite = true)
-                    AppLogger.i("MainActivity", "Config restored from external: $name")
-                } catch (_: Throwable) {}
-            }
-        }
-        if (file.exists()) {
-            try {
-                configState = TomlUtils.jsonToConfigState(JSONObject(file.readText()))
+        try {
+            val json = ConfigRepository.read(this, name)
+            if (json != null) {
+                configState = TomlUtils.jsonToConfigState(JSONObject(json))
                 currentConfigName = name
                 // 配置里带着省电 / 内存档位 → 同步到运行时调节
                 appliedPowerSaving = configState.powerSaving
@@ -1015,13 +993,14 @@ class MainActivity : ComponentActivity() {
                 getSharedPreferences(PREFS_STATE, MODE_PRIVATE).edit()
                     .putString("last_config_name", name).apply()
                 AppLogger.i("MainActivity", "Config loaded: $name")
-            } catch (t: Throwable) {
-                Toast.makeText(this,
-                    tr("加载失败: ${t.message}", "Load error: ${t.message}"),
-                    Toast.LENGTH_LONG).show()
                 return
             }
-        } else {
+        } catch (t: Throwable) {
+            Toast.makeText(this, tr("加载失败: ${t.message}", "Load error: ${t.message}"),
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        run {
             resetToDefaults()
             currentConfigName = "default"
         }
@@ -1163,14 +1142,7 @@ class MainActivity : ComponentActivity() {
             // 然后 UI 一直卡在「正在启动…」。这里生成一次并立刻落盘，
             // 因为客户端密钥都是用它派生的，每次启动换 key 会让已发出去的 .conf 全失效。
             if (configState.vpnPortalEnabled && !WireGuardKey.isValid(configState.vpnPortalPrivateKey)) {
-                configState = configState.copy(
-                    vpnPortalPrivateKey = WireGuardKey.generatePrivateKey()
-                )
-                saveConfig(currentConfigName)
-                AppLogger.i(
-                    "MainActivity",
-                    "Portal was enabled without a private key → generated and saved one"
-                )
+                configState = checkNotNull(ConfigRepository.prepare(this, currentConfigName, configState))
             }
 
             val config = TomlUtils.buildToml(configState)

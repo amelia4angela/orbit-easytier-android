@@ -148,32 +148,10 @@ class QuickStartTile : TileService() {
         return try {
             val prefs = getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
             val name = prefs.getString("last_config_name", "default") ?: "default"
-            val safe = name.replace(Regex("[^\\w.-]"), "_")
-            var json = java.io.File(filesDir, "configs/$safe.json")
-            if (!json.exists()) {
-                val ext = java.io.File(getExternalFilesDir(null) ?: filesDir, "configs/$safe.json")
-                if (ext.exists()) json = ext else return null
-            }
-            val cfg = com.easytier.TomlUtils.jsonToConfigState(
-                org.json.JSONObject(json.readText())
-            )
-            if (cfg.networkName.isBlank() || cfg.secret.isBlank() ||
-                cfg.server.isBlank() || cfg.port.isBlank()
+            val fixed = ConfigRepository.prepare(this, name) ?: return null
+            if (fixed.networkName.isBlank() || fixed.secret.isBlank() ||
+                fixed.server.isBlank() || fixed.port.isBlank()
             ) return null
-            // 门户启用但没有私钥：必须在这里补一个并落盘。否则 buildToml 会整段跳过
-            // [vpn_portal_config]，磁贴启动的实例没有 WireGuard 门户，而 UI 完全看不出来
-            // （MainActivity 的启动链路有同样的兜底，磁贴这条路以前漏了）。
-            var fixed = cfg
-            if (cfg.vpnPortalEnabled &&
-                !com.easytier.WireGuardKey.isValid(cfg.vpnPortalPrivateKey)
-            ) {
-                fixed = cfg.copy(
-                    vpnPortalPrivateKey = com.easytier.WireGuardKey.generatePrivateKey()
-                )
-                runCatching {
-                    json.writeText(com.easytier.TomlUtils.configStateToJson(fixed).toString())
-                }.onFailure { AppLogger.w(TAG, "portal key 落盘失败: ${it.message}") }
-            }
             SilentConfig(
                 name = fixed.instanceName.ifEmpty { "default" },
                 toml = com.easytier.TomlUtils.buildToml(fixed),

@@ -706,10 +706,6 @@ class ConfigEditActivity : AppCompatActivity() {
     }
 
 
-    private fun sanitizeName(name: String): String {
-        return name.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(64)
-    }
-
     private fun listConfigFiles(): List<String> {
         return getConfigsDir().listFiles()
             ?.filter { it.extension == "json" }
@@ -718,24 +714,10 @@ class ConfigEditActivity : AppCompatActivity() {
     }
 
     private fun loadConfigFromDisk(name: String): JSONObject {
-        var file = File(getConfigsDir(), "${sanitizeName(name)}.json")
-        if (!file.exists()) {
-            val extFile = File(getExternalConfigsDir(), "${sanitizeName(name)}.json")
-            if (extFile.exists()) {
-                try {
-                    extFile.copyTo(file, overwrite = true)
-                    AppLogger.i("ConfigEdit", "Config restored from external: $name")
-                } catch (_: Throwable) {}
-            }
-        }
-        return if (file.exists()) {
-            try {
-                JSONObject(file.readText())
-            } catch (t: Throwable) {
-                AppLogger.e("ConfigEdit", "Config parse error: $name", t)
-                JSONObject()
-            }
-        } else {
+        return try {
+            ConfigRepository.read(this, name)?.let { JSONObject(it) } ?: JSONObject()
+        } catch (t: Throwable) {
+            AppLogger.e("ConfigEdit", "Config parse error: $name", t)
             JSONObject()
         }
     }
@@ -744,15 +726,7 @@ class ConfigEditActivity : AppCompatActivity() {
      * Save config state to disk (internal + external).
      */
     private fun saveConfigToDisk(name: String, state: ConfigState) {
-        val json = TomlUtils.configStateToJson(state).toString()
-        val sanitized = sanitizeName(name)
-        File(getConfigsDir(), "$sanitized.json").writeText(json)
-        try {
-            File(getExternalConfigsDir(), "$sanitized.json").writeText(json)
-        } catch (t: Throwable) {
-            AppLogger.w("ConfigEdit", "External config save failed: ${t.message}")
-        }
-
+        ConfigRepository.save(this, name, state)
         AppLogger.i("ConfigEdit", "Config saved: $name")
     }
 

@@ -204,6 +204,10 @@ class NetworkLifecycleManager private constructor(app: Context) {
 
     /** 代数：每次 start/stop/恢复自增；旧任务的续体凭它判断自己是否已被取代。 */
     private val generation = AtomicLong(0L)
+    // 与 hardCleanup 的 JNI 锁隔离，服务销毁时主线程只等待状态提交。
+    private val stateLock = Any()
+    private fun advanceGeneration() = synchronized(stateLock) { generation.incrementAndGet() }
+    internal val requestGeneration: Long get() = generation.get()
 
     private val _state = MutableStateFlow<NetState>(NetState.Idle)
     /** 对外状态流：UI 只订阅它。 */
@@ -373,7 +377,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         dnsServer: String?
     ): Result<Unit> {
         // 用户手动启动优先于任何自动恢复：推进代数 → 旧恢复任务的续体全部作废
-        val myGen = generation.incrementAndGet()
+        val myGen = advanceGeneration()
         recoveryJob?.cancel()
         recoveryJob = null
         drainUrgent()
@@ -471,7 +475,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         if (started == null) {
             // 超时：先推进代数让迟到的 native 返回失效，再置状态 + 主动清理
             val expiredGen = gen + 1
-            val expired = generation.compareAndSet(gen, expiredGen)
+            val expired = synchronized(stateLock) { generation.compareAndSet(gen, expiredGen) }
             NetworkDiagnostics.log(
                 "start:timeout", DiagCategory.NATIVE_HANG,
                 mapOf(
@@ -487,7 +491,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 // 期间已有新的 start/stop 接手 —— 不覆盖它的状态，也不报「超时」给 UI
                 return@withLock superseded()
             }
-            emitState(NetState.StartTimeout(START_TIMEOUT_MS))
+            emit(expiredGen, NetState.StartTimeout(START_TIMEOUT_MS))
             return@withLock Result.failure(StartTimeoutException(START_TIMEOUT_MS))
         }
 
@@ -594,7 +598,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
     internal enum class StopResult { STOPPED, FAILED, TIMEOUT, SUPERSEDED }
 
     internal suspend fun stopWithResult(): StopResult {
-        val myGen = generation.incrementAndGet()
+        val myGen = advanceGeneration()
         monitorJob?.cancel()
         monitorJob = null
         // 停止优先级最高：任何恢复任务立即作废
@@ -724,8 +728,12 @@ class NetworkLifecycleManager private constructor(app: Context) {
             AppLogger.d(TAG, "onVpnRevoked ignored in state ${current.toUiLabel(true)}")
             return
         }
+        val myGen = synchronized(stateLock) {
+            if (_state.value !== current || EasyTierVpnService.self != null) return
+            advanceGeneration()
+        }
         scope.launch {
-            val myGen = generation.incrementAndGet()
+            if (!isCurrent(myGen)) return@launch
             stopMonitor()
             recoveryJob?.cancel()
             recoveryJob = null
@@ -742,13 +750,13 @@ class NetworkLifecycleManager private constructor(app: Context) {
                 // 隧道没了核心不该继续跑：否则 native 实例带着 socket 空转、还挡着下次启动
                 runCatching { EasyTierManager.getInstance().stop() }
                     .onFailure { AppLogger.w(TAG, "stop after revoke failed: ${it.message}") }
-                if (isCurrent(myGen)) emitState(NetState.Stopped)
+                emit(myGen, NetState.Stopped)
             } else {
                 NetworkDiagnostics.log(
                     "vpn:takeover", DiagCategory.VPN_TAKEOVER,
                     mapOf("generation" to myGen, "prev" to current.toUiLabel(false))
                 )
-                if (isCurrent(myGen)) emitState(NetState.VpnConflict)
+                emit(myGen, NetState.VpnConflict)
             }
         }
     }
@@ -1422,7 +1430,7 @@ class NetworkLifecycleManager private constructor(app: Context) {
         }
 
         // 取消过期任务：新恢复任务推进代数，旧监控/旧尝试的续体全部作废
-        val myGen = generation.incrementAndGet()
+        val myGen = advanceGeneration()
         monitorJob?.cancel()
         monitorJob = null
         val enterDetail = detail + mapOf("reason" to reason, "generation" to myGen, "network" to hasNet)
@@ -1686,28 +1694,26 @@ class NetworkLifecycleManager private constructor(app: Context) {
     private fun isCurrent(gen: Long): Boolean = gen == generation.get()
 
     /** 只有当代任务可以写状态，旧任务一律作废（代数防覆盖的唯一入口）。 */
-    @Synchronized
-    private fun emit(gen: Long, s: NetState) {
-        if (gen != generation.get()) return
-        emitState(s)
+    private fun emit(gen: Long, s: NetState) = synchronized(stateLock) {
+        if (isCurrent(gen)) emitState(s)
     }
 
     // 只校正当前已连接的 VPN。正常停止、旧实例迟到的回调和 noTun 均不受影响。
-    @Synchronized
-    internal fun onTunDestroyed() {
-        if (_state.value is NetState.Connected && lastRequest?.noTunMode == false &&
-            EasyTierVpnService.self == null
-        ) emitState(NetState.EstablishingTun)
+    internal fun onTunDestroyed() = synchronized(stateLock) {
+        if (_state.value.shouldRecheckTun(lastRequest?.noTunMode, EasyTierVpnService.self != null)) {
+            emitState(NetState.EstablishingTun)
+        }
     }
 
-    @Synchronized
-    private fun emitState(s: NetState) {
+    private fun emitState(s: NetState) = synchronized(stateLock) {
         if (s is NetState.Connected && lastRequest?.noTunMode == false &&
             !EasyTierVpnService.isTunUp()
-        ) return
+        ) return@synchronized
         // 只记录确认连接。停止中及停止失败保留上一次确认值。
-        if (s !is NetState.Stopping && !(s is NetState.CoreFailed && s.reason.startsWith("停止失败"))) {
-            statePrefs.edit().putBoolean("is_running", s is NetState.Connected).apply()
+        s.runningMarker()?.let { running ->
+            if (statePrefs.getBoolean("is_running", false) != running) {
+                statePrefs.edit().putBoolean("is_running", running).apply()
+            }
         }
         _state.value = s
         if (s !is NetState.EstablishingTun) _backgroundRestricted.value = false

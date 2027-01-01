@@ -93,3 +93,13 @@ fun NetState.toUiLabel(langZh: Boolean): String = when (this) {
     NetState.Stopping -> if (langZh) "正在停止…" else "Stopping…"
     NetState.Stopped -> if (langZh) "已停止" else "Stopped"
 }
+
+/** null 表示尚未确认停止，保留上一次确认值。 */
+internal fun NetState.runningMarker(): Boolean? = when {
+    this is NetState.Stopping -> null
+    this is NetState.CoreFailed && reason.startsWith("停止失败") -> null
+    else -> this is NetState.Connected
+}
+
+internal fun NetState.shouldRecheckTun(noTun: Boolean?, servicePresent: Boolean): Boolean =
+    this is NetState.Connected && noTun == false && !servicePresent

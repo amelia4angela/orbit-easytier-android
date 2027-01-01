@@ -12,7 +12,7 @@ internal data class TilePresentation(
     val description: String
 )
 
-internal fun NetState.tilePresentation(zh: Boolean): TilePresentation {
+internal fun NetState.tilePresentation(zh: Boolean, restricted: Boolean = false): TilePresentation {
     val (status, action) = when (this) {
         NetState.Idle, NetState.Stopped -> T("已断开", "Disconnected", zh) to TileAction.START
         NetState.NetworkUnavailable -> T("网络不可用", "Network unavailable", zh) to TileAction.START
@@ -20,7 +20,9 @@ internal fun NetState.tilePresentation(zh: Boolean): TilePresentation {
         is NetState.CheckingVpn -> T("正在检查授权", "Checking permission", zh) to TileAction.STOP
         NetState.StartingCore -> T("正在启动", "Starting", zh) to TileAction.STOP
         NetState.Connecting -> T("正在连接", "Connecting", zh) to TileAction.STOP
-        NetState.EstablishingTun -> T("正在建立 VPN", "Establishing VPN", zh) to TileAction.STOP
+        NetState.EstablishingTun -> if (restricted) {
+            T("后台受限，请打开 Orbit", "Restricted. Open Orbit", zh) to TileAction.STOP
+        } else T("正在建立 VPN", "Establishing VPN", zh) to TileAction.STOP
         is NetState.WaitingNetwork -> T("等待网络", "Waiting for network", zh) to TileAction.STOP
         is NetState.Reconnecting -> T("正在重连", "Reconnecting", zh) to TileAction.STOP
         NetState.WaitingVpnPermission -> T("需要授权", "VPN permission required", zh) to TileAction.AUTHORIZE
@@ -48,4 +50,11 @@ internal fun NetState.tilePresentation(zh: Boolean): TilePresentation {
     }
     return TilePresentation(status, action, this is NetState.Connected,
         T("Orbit，$status，$hint", "Orbit, $status, $hint", zh))
+}
+
+internal fun nextTileAction(state: NetState, pending: TileAction?): TileAction = when {
+    state is NetState.WaitingVpnPermission -> TileAction.AUTHORIZE
+    pending == TileAction.START -> TileAction.STOP
+    pending == TileAction.STOP -> TileAction.START
+    else -> state.tilePresentation(false).action
 }

@@ -107,10 +107,7 @@ class MainActivity : ComponentActivity() {
         /** Shared prefs key — user accepted the privacy policy (first-launch gate). */
         private const val PREFS_PRIVACY_ACCEPTED = "privacy_accepted"
 
-        /** Intent extra sent by [QuickStartTile]: toggle the tunnel after launch. */
-        const val EXTRA_QUICK_TOGGLE = "quick_toggle"
-
-        /** Sentinel value meaning "user hasn't filled this field yet" */
+        const val EXTRA_TILE_ACTION = "tile_action"
     }
 
     // ── Core State ──
@@ -294,7 +291,7 @@ class MainActivity : ComponentActivity() {
         notificationHelper?.createChannels()
 
         // QS tile tap while the process was dead → run the pending toggle
-        handleQuickToggle()
+        handleTileAction()
 
         setOrbitContent {
             // ── 主题模式（玻璃 / Universal）──
@@ -990,10 +987,8 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_LONG).show()
             return
         }
-        run {
-            resetToDefaults()
-            currentConfigName = "default"
-        }
+        resetToDefaults()
+        currentConfigName = "default"
     }
 
     private fun deleteConfig(name: String) {
@@ -1107,12 +1102,12 @@ class MainActivity : ComponentActivity() {
     //  Start / Stop — EasyTierManager
     // ═══════════════════════════════════════════════
 
-    private fun startEasyTier() {
+    private fun startEasyTier(tileConfig: ConfigState? = null) {
         try {
             AppLogger.i("MainActivity", "--- startEasyTier ---")
 
             // Validate required fields — don't leak private defaults
-            val c = configState
+            val c = tileConfig ?: configState
             if (c.networkName.isBlank() || c.secret.isBlank() || c.server.isBlank() || c.port.isBlank()) {
                 runOnUiThread {
                     Toast.makeText(this,
@@ -1131,14 +1126,14 @@ class MainActivity : ComponentActivity() {
             //   error_msg = "WireGuard portal requires a dedicated private key"
             // 然后 UI 一直卡在「正在启动…」。这里生成一次并立刻落盘，
             // 因为客户端密钥都是用它派生的，每次启动换 key 会让已发出去的 .conf 全失效。
-            if (configState.vpnPortalEnabled && !WireGuardKey.isValid(configState.vpnPortalPrivateKey)) {
-                configState = checkNotNull(ConfigRepository.prepare(this, currentConfigName, configState))
-            }
+            val prepared = if (c.vpnPortalEnabled && !WireGuardKey.isValid(c.vpnPortalPrivateKey)) {
+                checkNotNull(ConfigRepository.prepare(this, currentConfigName, c)).also { configState = it }
+            } else c
 
-            val config = TomlUtils.buildToml(configState)
-            val noTun = configState.noTun
-            val startInstanceName = configState.instanceName.ifEmpty { "default" }
-            val dnsServer = configState.dnsServer.takeIf { configState.dnsEnabled }
+            val config = TomlUtils.buildToml(prepared)
+            val noTun = prepared.noTun
+            val startInstanceName = prepared.instanceName.ifEmpty { "default" }
+            val dnsServer = prepared.dnsServer.takeIf { prepared.dnsEnabled }
             activeNoTun = noTun
 
             val lcm = netLifecycle
@@ -1362,28 +1357,31 @@ class MainActivity : ComponentActivity() {
         // The one-time permission explainer only makes sense after consent.
         showPermissionIntroDialogIfNeeded()
         // A tile tap that arrived before consent is still pending on the intent.
-        handleQuickToggle()
+        handleTileAction()
     }
 
-    /**
-     * Quick Settings tile bridge — [QuickStartTile] cannot validate the config nor
-     * show the system VPN consent dialog, so it launches this activity with
-     * [EXTRA_QUICK_TOGGLE] and we reuse the normal start/stop chains here.
-     * The extra is consumed (removed) so a config-change relaunch won't re-toggle.
-     */
-    private fun handleQuickToggle() {
-        val pending = intent?.getBooleanExtra(EXTRA_QUICK_TOGGLE, false) ?: false
-        if (!pending) return
-        if (!privacyAccepted) return          // stay pending until the user consents
-        intent?.removeExtra(EXTRA_QUICK_TOGGLE)
-        AppLogger.i("MainActivity", "Quick tile toggle: running=${EasyTierManager.isRunning}")
-        if (EasyTierManager.isRunning || isRunning) stopEasyTier() else startEasyTier()
+    private fun handleTileAction() {
+        val id = intent?.getLongExtra(EXTRA_TILE_ACTION, -1L) ?: return
+        if (id < 0) return
+        if (!privacyAccepted) return
+        intent?.removeExtra(EXTRA_TILE_ACTION)
+        val request = TileCommands.consume(id) ?: return
+        when (request.action) {
+            TileAction.AUTHORIZE -> if (netLifecycle.state.value is NetState.WaitingVpnPermission) {
+                activeNoTun = false
+                requestVpnPermissionIfNeeded()
+            }
+            TileAction.START -> if (!netLifecycle.isTunnelActive && netLifecycle.state.value !is NetState.Stopping) {
+                startEasyTier(request.config ?: return)
+            }
+            TileAction.STOP -> stopEasyTier()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleQuickToggle()
+        handleTileAction()
     }
 
     override fun onResume() {

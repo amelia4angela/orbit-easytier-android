@@ -40,3 +40,26 @@ class TilePresentationTest {
         assertEquals("Orbit, Connected, Tap to disconnect", state.tilePresentation(false).description)
     }
 }
+
+class TileCommandTest {
+    @Test fun rapidClicksInvertPendingIntent() {
+        val start = nextTileAction(NetState.Idle, null)
+        val cancel = nextTileAction(NetState.Idle, start)
+        assertEquals(TileAction.START, start)
+        assertEquals(TileAction.STOP, cancel)
+        assertEquals(TileAction.START, nextTileAction(NetState.Stopping, cancel))
+    }
+
+    @Test fun permissionOverridesPendingStart() {
+        assertEquals(TileAction.AUTHORIZE, nextTileAction(NetState.WaitingVpnPermission, TileAction.START))
+    }
+
+    @Test fun distinctVpnFailures() {
+        val failures = listOf("VPN service start failed", "TUN establish failed (FOREGROUND_FAILED)",
+            "TUN establish failed (SET_FD_FAILED)", "停止失败", "unknown")
+        for (zh in listOf(true, false)) {
+            assertEquals(5, failures.map { NetState.CoreFailed(it).tilePresentation(zh).status }.distinct().size)
+            assertTrue(NetState.EstablishingTun.tilePresentation(zh, true).status.contains("Orbit"))
+        }
+    }
+}

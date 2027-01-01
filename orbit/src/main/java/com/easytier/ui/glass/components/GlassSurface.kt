@@ -24,6 +24,7 @@ import com.easytier.ui.HarmonyEasing
 import com.easytier.ui.LocalOrbitMotion
 import com.easytier.ui.OrbitMotionMode
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,12 +51,23 @@ fun Modifier.glassPress(
     enabled: Boolean = true,
     pressScale: Float = GlassMotion.ButtonScale,
     onClick: () -> Unit
+): Modifier = glassPress(
+    enabled, pressScale,
+    if (pressScale == GlassMotion.DangerScale) glassColors().danger else glassColors().accent,
+    onClick
+)
+
+@Composable
+internal fun Modifier.glassPress(
+    enabled: Boolean,
+    pressScale: Float,
+    tint: Color,
+    onClick: () -> Unit
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val down by interaction.collectIsPressedAsState()
     val pressed = down && enabled
     val mode = LocalOrbitMotion.current
-    val tint = if (pressScale == GlassMotion.DangerScale) glassColors().danger else glassColors().accent
     val duration = when (pressScale) {
         GlassMotion.CardScale -> 90
         GlassMotion.IconScale -> 70

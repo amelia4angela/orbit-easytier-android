@@ -28,7 +28,7 @@ internal class TrafficHistory {
         rates.copyInto(rates, endIndex = rates.size, startIndex = 2)
         rates[rates.size - 2] = rx * 1000f / elapsed
         rates[rates.size - 1] = tx * 1000f / elapsed
-        return if (rates.any { it > 0f }) rates.copyOf() else EMPTY
+        return rates.copyOf()
     }
 
     companion object {

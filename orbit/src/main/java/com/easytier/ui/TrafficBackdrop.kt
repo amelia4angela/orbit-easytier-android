@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -87,23 +89,29 @@ internal fun TrafficBackdrop(traffic: State<FloatArray>, running: Boolean, modif
 }
 
 @Composable
-internal fun TrafficSpeeds(traffic: State<FloatArray>, running: Boolean) {
+internal fun TrafficSpeeds(traffic: State<FloatArray>, running: Boolean, langZh: Boolean) {
     val dark = LocalIsDarkTheme.current
     val backing = currentColors().surface.copy(alpha = 0.58f)
     val measurer = rememberTextMeasurer()
     val height = with(LocalDensity.current) { 24.sp.toDp() }
-    Spacer(Modifier.fillMaxWidth().height(height).drawWithCache {
-        val rates = if (running) traffic.value else TrafficHistory.EMPTY
+    val rates = if (running) traffic.value else TrafficHistory.EMPTY
+    fun speed(channel: Int) = if (rates.isEmpty()) "--"
+        else formatSpeed(rates[rates.size - 2 + channel].toLong()) + "/s"
+    val download = speed(0)
+    val upload = speed(1)
+    Spacer(Modifier.fillMaxWidth().height(height).semantics {
+        contentDescription = T("下行 $download，上行 $upload", "Download $download, upload $upload", langZh)
+    }.drawWithCache {
         val pad = 6.dp.toPx()
         val limits = Constraints(maxWidth = (size.width / 2 - 2 * pad).toInt().coerceAtLeast(0))
-        fun label(arrow: String, channel: Int, color: Color) = measurer.measure(
-            text = arrow + if (rates.isEmpty()) "--" else formatSpeed(rates[rates.size - 2 + channel].toLong()) + "/s",
+        fun label(value: String, color: Color) = measurer.measure(
+            text = value,
             style = TextStyle(color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
             constraints = limits,
             maxLines = 1
         )
-        val down = label("↓ ", 0, downloadColor(dark))
-        val up = label("↑ ", 1, uploadColor(dark))
+        val down = label("↓ $download", downloadColor(dark))
+        val up = label("↑ $upload", uploadColor(dark))
         val leftWidth = down.size.width + 2 * pad
         val rightWidth = up.size.width + 2 * pad
         val corners = CornerRadius(6.dp.toPx())

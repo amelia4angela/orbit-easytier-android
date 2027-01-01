@@ -43,7 +43,8 @@ class TrafficHistoryTest {
         sample(0, 0, 0)
         sample(1000, 1, 0)
         repeat(TrafficHistory.WINDOW - 1) { sample(2000L + it * 1000L, 1, 0) }
-        assertTrue(sample(49000, 1, 0).isEmpty())
-        assertTrue(sample(50000, 1, 0).isEmpty())
+        val idle = FloatArray(TrafficHistory.WINDOW * 2)
+        assertTrue(sample(49000, 1, 0).contentEquals(idle))
+        assertTrue(sample(50000, 1, 0).contentEquals(idle))
     }
 }

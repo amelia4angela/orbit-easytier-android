@@ -109,7 +109,7 @@ fun ProxyLaunchCard(
         Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
             LaunchBody(state.status, running, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
             Spacer(Modifier.height(6.dp))
-            TrafficSpeeds(traffic, running)
+            TrafficSpeeds(traffic, running, langZh)
             Spacer(Modifier.height(4.dp))
             LaunchFooter(uptimeText, orgName, langZh)
         }

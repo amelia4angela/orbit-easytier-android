@@ -36,6 +36,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,7 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.easytier.glass.GlassMaterial
 import com.easytier.ui.glass.GlassColors
+import com.easytier.ui.glass.rememberOrbitGlassActive
 import com.easytier.ui.glass.GlassMotion
 import com.easytier.ui.glass.GlassTier
 import com.easytier.ui.glass.components.glassPress
@@ -89,11 +93,24 @@ fun ProxyLaunchCard(
     onIpClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.fillMaxWidth().orbitGlassCard(tier = GlassTier.PRIMARY)) {
-        TrafficBackdrop(traffic, Modifier.matchParentSize().clip(glassShape(GlassTier.PRIMARY.radius)))
+    val running = state.status == ConnectionStatus.RUNNING || state.status == ConnectionStatus.NO_TUN
+    val radius = GlassTier.PRIMARY.radius
+    val shape = glassShape(radius)
+    val card = if (rememberOrbitGlassActive()) {
+        Modifier.orbitGlassCard(radius = radius, material = GlassMaterial.Regular)
+    } else {
+        val glass = glassColors()
+        Modifier.clip(shape)
+            .background(glass.stableFill.copy(alpha = if (LocalIsDarkTheme.current) 0.52f else 0.56f))
+            .border(1.dp, glass.border, shape)
+    }
+    Box(modifier.fillMaxWidth().then(card)) {
+        TrafficBackdrop(traffic, running, Modifier.matchParentSize().clip(shape))
         Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
-            LaunchBody(state.status, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
+            LaunchBody(state.status, running, networkInfo, onStart, onStop, langZh, hideIp, onIpClick)
             Spacer(Modifier.height(6.dp))
+            TrafficSpeeds(traffic, running)
+            Spacer(Modifier.height(4.dp))
             LaunchFooter(uptimeText, orgName, langZh)
         }
     }
@@ -102,6 +119,7 @@ fun ProxyLaunchCard(
 @Composable
 private fun LaunchBody(
     status: ConnectionStatus,
+    running: Boolean,
     networkInfo: ProxyNetworkInfo,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -115,8 +133,6 @@ private fun LaunchBody(
     val universal = LocalThemeMode.current == ThemeMode.UNIVERSAL
     val reducedMotion = LocalOrbitMotion.current != OrbitMotionMode.Full
 
-    val running = status == ConnectionStatus.RUNNING ||
-        status == ConnectionStatus.NO_TUN
     val starting = status == ConnectionStatus.STARTING
     val failed = status == ConnectionStatus.ERROR ||
         status == ConnectionStatus.REVOKED
@@ -156,25 +172,22 @@ private fun LaunchBody(
         status == ConnectionStatus.STOPPED -> T("已停止", "Stopped", langZh)
         else -> T("未运行", "Idle", langZh)
     }
-    val tone = when {
-        busy -> colors.statusWarn
-        running -> colors.statusGood
-        failed -> colors.statusBad
-        else -> null
+    val tint = when {
+        busy -> if (isDark) Color(0xFFFFD75A) else Color(0xFFFFC62B)
+        running -> if (isDark) Color(0xFFFF626B) else Color(0xFFE33748)
+        else -> if (isDark) Color(0xFF579AFF) else Color(0xFF246DF0)
     }
-    val ink = colors.textPrimary
-    val fill = tone?.copy(alpha = 0.14f) ?: when {
-        universal -> glass.universalFillLift
-        isDark -> Color.White.copy(alpha = 0.07f)
-        else -> Color.White.copy(alpha = 0.60f)
+    val ink = when {
+        busy -> if (isDark) Color(0xFFFFDF77) else Color(0xFF765000)
+        running -> uploadColor(isDark)
+        else -> downloadColor(isDark)
     }
-    val border = tone?.copy(alpha = 0.22f) ?: if (universal) glass.universalBorder else glass.border
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StatusPill(
             text = statusText,
             textColor = ink,
-            background = fill,
-            borderColor = border,
+            background = colors.surface.copy(alpha = 0.78f),
+            borderColor = tint.copy(alpha = 0.48f),
             mark = when {
                 busy -> StatusMark.Hollow
                 running -> StatusMark.RingedDot
@@ -184,13 +197,7 @@ private fun LaunchBody(
         )
         Spacer(Modifier.weight(1f))
         if (noTun) {
-            TunBadge(T("无 TUN", "No TUN", langZh), colors.statusWarn, universal, isDark)
-        } else {
-            Spacer(Modifier.size(7.dp).background(downloadColor(isDark), CircleShape))
-            Text(T(" 下行", " Down", langZh), color = ink, fontSize = 11.sp, maxLines = 1)
-            Spacer(Modifier.width(10.dp))
-            Spacer(Modifier.size(7.dp).background(uploadColor(isDark), CircleShape))
-            Text(T(" 上行", " Up", langZh), color = ink, fontSize = 11.sp, maxLines = 1)
+            TunBadge(T("无 TUN", "No TUN", langZh), Color(0xFFFFC62B), universal, isDark)
         }
     }
     Spacer(Modifier.height(4.dp))
@@ -307,7 +314,7 @@ private fun LaunchBody(
             langZh = langZh,
             universal = universal,
             scale = pop.asState(),
-            tint = if (running) Color(0xFF7335CA) else Color(0xFF007565),
+            tint = tint,
             onClick = {
                 if (!busy) {
                     if (running) {
@@ -533,11 +540,11 @@ private fun LaunchButton(
     }
 
     val waves = LocalLaunchWave.current
-    val waveColor = if (running) currentColors().statusBad else currentColors().statusGood
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val halo = tint.copy(alpha = if (LocalIsDarkTheme.current) 0.12f else 0.16f)
-    val discBrush = remember(tint) {
-        Brush.verticalGradient(
+    val discBrush = remember(tint, busy) {
+        if (busy) Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.24f), tint))
+        else Brush.verticalGradient(
             0f to lerp(tint, Color.White, 0.24f),
             0.32f to lerp(tint, Color.Black, 0.12f),
             0.58f to lerp(tint, Color.Black, 0.28f),
@@ -560,14 +567,17 @@ private fun LaunchButton(
             .border(1.dp, tint.copy(alpha = 0.20f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (LocalOrbitMotion.current == OrbitMotionMode.Full) {
-            RunningHalo(currentColors().statusGood, running && !busy)
+        when (LocalOrbitMotion.current) {
+            OrbitMotionMode.Full -> RunningRipples(tint, running && !busy)
+            OrbitMotionMode.Reduced -> if (running && !busy) {
+                Spacer(Modifier.size(LaunchHaloSize).border(2.dp, tint, CircleShape))
+            }
+            OrbitMotionMode.Off -> Unit
         }
         Box(
             modifier = Modifier
                 .size(LaunchDiscSize)
                 .graphicsLayer {
-                    alpha = if (busy) 0.74f else 1f
                     scaleX = scale.value
                     scaleY = scale.value
                 }
@@ -584,7 +594,7 @@ private fun LaunchButton(
                     val anchor = coordinates
                     if (waves != null && anchor != null && anchor.isAttached) {
                         val center = Offset(anchor.size.width / 2f, anchor.size.height / 2f)
-                        waves.value = LaunchWave(anchor.localToRoot(center), waveColor, contracting = running)
+                        waves.value = LaunchWave(anchor.localToRoot(center), tint, contracting = running)
                     }
                     onClick()
                 }
@@ -626,42 +636,45 @@ private fun LaunchButton(
 }
 
 @Composable
-private fun RunningHalo(color: Color, visible: Boolean) {
-    // Keep the layer mounted. A clock-based phase resumes without an idle frame loop.
-    val angle = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    LaunchedEffect(visible) {
-        if (visible) while (true) {
-            androidx.compose.runtime.withFrameMillis { angle.floatValue = (it % 2800L) * (360f / 2800f) }
-        }
-    }
-    Spacer(
-        Modifier.size(LaunchHaloSize)
-            .graphicsLayer {
-                rotationZ = angle.floatValue
-                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                alpha = if (visible) 1f else 0f
-            }
-            .drawWithCache {
-                val clear = color.copy(alpha = 0f)
-                val trail = Brush.sweepGradient(
-                    0f to clear,
-                    0.28f to color.copy(alpha = 0.42f),
-                    0.39f to color.copy(alpha = 0.76f),
-                    0.43f to clear,
-                    0.54f to clear,
-                    0.83f to color.copy(alpha = 0.68f),
-                    0.96f to color,
-                    1f to clear
-                )
-                val stroke = Stroke(3.dp.toPx())
-                val glow = Stroke(6.dp.toPx())
-                val radius = (size.minDimension - glow.width) / 2f
-                onDrawBehind {
-                    drawCircle(trail, radius, alpha = 0.36f, style = glow)
-                    drawCircle(trail, radius, style = stroke)
+private fun RunningRipples(color: Color, active: Boolean) {
+    var phase by remember { mutableFloatStateOf(0f) }
+    var strength by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active) {
+        if (!active && strength == 0f) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (active || strength > 0f) {
+            withFrameNanos { now ->
+                val dt = (now - last) / 1_000_000f
+                last = now
+                if (active) {
+                    phase = (phase + dt / 2400f) % 1f
+                    strength = (strength + dt / 320f).coerceAtMost(1f)
+                } else {
+                    strength = (strength - dt / 420f).coerceAtLeast(0f)
                 }
             }
-    )
+        }
+    }
+    // Keep the same unclipped layer even at rest. Only the card clips the outer edges.
+    Spacer(Modifier.size(LaunchHaloSize).graphicsLayer().drawWithCache {
+        val stroke = Stroke(1.6.dp.toPx())
+        val glow = Stroke(4.dp.toPx())
+        val start = LaunchDiscSize.toPx() / 2
+        val travel = 28.dp.toPx()
+        onDrawBehind {
+            val gain = strength
+            if (gain == 0f) return@onDrawBehind
+            val spread = gain * gain * (3f - 2f * gain)
+            for (i in 0..2) {
+                val t = (phase + i / 3f) % 1f
+                val envelope = 4f * t * (1f - t)
+                val alpha = envelope * envelope * spread
+                val radius = start + travel * t * spread
+                drawCircle(color, radius, alpha = alpha * 0.12f, style = glow)
+                drawCircle(color, radius, alpha = alpha * 0.62f, style = stroke)
+            }
+        }
+    })
 }
 
 @Composable
@@ -680,8 +693,8 @@ private fun LaunchSpinner(active: Boolean) {
                 val inset = stroke.width / 2
                 val bounds = Size(size.width - stroke.width, size.height - stroke.width)
                 onDrawBehind {
-                    drawCircle(Color.White.copy(alpha = 0.28f), bounds.width / 2, style = stroke)
-                    drawArc(Color.White, -90f, 96f, false, Offset(inset, inset), bounds, style = stroke)
+                    drawCircle(Color(0xFF402C00).copy(alpha = 0.28f), bounds.width / 2, style = stroke)
+                    drawArc(Color(0xFF402C00), -90f, 96f, false, Offset(inset, inset), bounds, style = stroke)
                 }
             }
     )

@@ -125,11 +125,11 @@ class MainActivity : ComponentActivity() {
     private var notificationHelper: NotificationHelper? = null
     internal class TrafficViewModel : ViewModel() {
         val history = TrafficHistory()
-        val bars = mutableStateOf(TrafficHistory.EMPTY)
+        val rates = mutableStateOf(TrafficHistory.EMPTY)
     }
 
     private val trafficModel by viewModels<TrafficViewModel>()
-    private val traffic get() = trafficModel.bars
+    private val traffic get() = trafficModel.rates
 
     // A cancelled poll can still be parsing when its replacement starts.
     private class PeerPoll {
@@ -2154,18 +2154,6 @@ class MainActivity : ComponentActivity() {
     //  日志 → setContent 内的乳白玻璃面板
     //  导入结果 / 无法识别 → importNotice + 玻璃提示弹窗
     // ═══════════════════════════════════════════════
-
-    // ═══════════════════════════════════════════════
-    //  Helpers
-    // ═══════════════════════════════════════════════
-
-    private fun formatSpeed(bytesPerSec: Long): String = when {
-        bytesPerSec >= 1_000_000_000 -> "%.2f GB".format(bytesPerSec / 1_000_000_000.0)
-        bytesPerSec >= 1_000_000 -> "%.1f MB".format(bytesPerSec / 1_000_000.0)
-        bytesPerSec >= 1_000 -> "%.1f KB".format(bytesPerSec / 1_000.0)
-        bytesPerSec >= 0 -> "${bytesPerSec} B"
-        else -> "?"
-    }
 }
 
 /**

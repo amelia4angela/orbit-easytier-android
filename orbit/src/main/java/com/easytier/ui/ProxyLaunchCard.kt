@@ -139,7 +139,7 @@ fun ProxyLaunchCard(
         TrafficBackdrop(traffic, running, palette, Modifier.matchParentSize().clip(shape))
         Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
             LaunchBody(
-                state.status, running, stopping, palette, networkInfo, onStart,
+                state.status, running, stopping, palette, traffic, networkInfo, onStart,
                 onStop = {
                     stopping = true
                     onStop()
@@ -147,8 +147,6 @@ fun ProxyLaunchCard(
                 langZh = langZh, hideIp = hideIp, onIpClick = onIpClick
             )
             Spacer(Modifier.height(6.dp))
-            TrafficSpeeds(traffic, running, palette, langZh)
-            Spacer(Modifier.height(4.dp))
             LaunchFooter(uptimeText, orgName, langZh)
         }
     }
@@ -160,6 +158,7 @@ private fun LaunchBody(
     running: Boolean,
     stopping: Boolean,
     palette: LaunchPalette,
+    traffic: State<FloatArray>,
     networkInfo: ProxyNetworkInfo,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -327,15 +326,17 @@ private fun LaunchBody(
             }
         }
 
-        LaunchButton(
-            running = running,
-            busy = busy,
-            langZh = langZh,
-            universal = universal,
-            scale = pop.asState(),
-            tint = tint,
-            onClick = if (running) onStop else onStart
-        )
+        TrafficSpeeds(traffic, running, palette, langZh, Modifier.width(LaunchHaloSize)) {
+            LaunchButton(
+                running = running,
+                busy = busy,
+                langZh = langZh,
+                universal = universal,
+                scale = pop.asState(),
+                tint = tint,
+                onClick = if (running) onStop else onStart
+            )
+        }
     }
 }
 

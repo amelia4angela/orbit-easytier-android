@@ -1,10 +1,13 @@
 package com.easytier.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -22,7 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easytier.ui.theme.LocalIsDarkTheme
@@ -69,11 +72,11 @@ internal fun TrafficBackdrop(traffic: State<FloatArray>, running: Boolean, palet
         onDrawBehind {
             drawRect(surface, alpha = if (dark) 0.36f else 0.30f)
             if (line != null && area != null) {
-                drawPath(area, rxBrush, alpha = 0.17f)
-                drawPath(line, down, alpha = 0.36f, style = stroke)
+                drawPath(area, txBrush, alpha = 0.17f)
+                drawPath(line, up, alpha = 0.36f, style = stroke)
                 scale(1f, -1f, pivot = center) {
-                    drawPath(area, txBrush, alpha = 0.17f)
-                    drawPath(line, up, alpha = 0.36f, style = stroke)
+                    drawPath(area, rxBrush, alpha = 0.17f)
+                    drawPath(line, down, alpha = 0.36f, style = stroke)
                 }
             }
         }
@@ -81,7 +84,14 @@ internal fun TrafficBackdrop(traffic: State<FloatArray>, running: Boolean, palet
 }
 
 @Composable
-internal fun TrafficSpeeds(traffic: State<FloatArray>, running: Boolean, palette: LaunchPalette, langZh: Boolean) {
+internal fun TrafficSpeeds(
+    traffic: State<FloatArray>,
+    running: Boolean,
+    palette: LaunchPalette,
+    langZh: Boolean,
+    modifier: Modifier,
+    button: @Composable () -> Unit
+) {
     val backing = currentColors().surface.copy(alpha = 0.58f)
     val measurer = rememberTextMeasurer()
     val height = with(LocalDensity.current) { 24.sp.toDp() }
@@ -90,36 +100,42 @@ internal fun TrafficSpeeds(traffic: State<FloatArray>, running: Boolean, palette
         else formatSpeed(rates[rates.size - 2 + channel].toLong()) + "/s"
     val download = speed(0)
     val upload = speed(1)
-    Spacer(Modifier.fillMaxWidth().height(height).semantics {
-        contentDescription = T("下行 $download，上行 $upload", "Download $download, upload $upload", langZh)
-    }.drawWithCache {
-        val pad = 6.dp.toPx()
-        val gap = size.width * 0.08f
-        val slot = (size.width - gap) / 2
-        val limits = Constraints(maxWidth = (slot - 2 * pad).toInt().coerceAtLeast(0))
-        fun label(value: String, color: Color) = measurer.measure(
-            text = value,
-            style = TextStyle(color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-            constraints = limits,
-            maxLines = 1
-        )
-        val down = label("↓ $download", palette.ink)
-        val up = label("↑ $upload", palette.upload)
-        val above = maxOf(down.firstBaseline, up.firstBaseline)
-        val below = maxOf(down.size.height - down.firstBaseline, up.size.height - up.firstBaseline)
-        val baseline = (size.height + above - below) / 2f
-        val width = minOf(slot, maxOf(down.size.width, up.size.width) + 2 * pad)
-        val left = (slot - width) / 2f
-        val right = size.width - left - width
-        val bounds = size.copy(width = width)
-        val corners = CornerRadius(6.dp.toPx())
-        val downOrigin = Offset((slot - down.size.width) / 2, baseline - down.firstBaseline)
-        val upOrigin = Offset(size.width - (slot + up.size.width) / 2, baseline - up.firstBaseline)
-        onDrawBehind {
-            drawRoundRect(backing, Offset(left, 0f), bounds, corners)
-            drawRoundRect(backing, Offset(right, 0f), bounds, corners)
-            drawText(down, topLeft = downOrigin)
-            drawText(up, topLeft = upOrigin)
-        }
-    })
+    fun label(value: String, color: Color) = measurer.measure(
+        text = value,
+        style = TextStyle(color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+        maxLines = 1
+    )
+    val up = label("↑ $upload", palette.upload)
+    val down = label("↓ $download", palette.ink)
+    val widest = maxOf(up.size.width, down.size.width).coerceAtLeast(1)
+
+    @Composable
+    fun Readout(text: TextLayoutResult, description: String) {
+        Spacer(Modifier.fillMaxWidth().height(height).semantics {
+            contentDescription = description
+        }.drawWithCache {
+            // Fit both labels at the same scale without widening the button column.
+            val pad = 4.dp.toPx()
+            val fit = ((size.width - 2 * pad) / widest).coerceIn(0f, 1f)
+            val width = minOf(size.width, widest + 2 * pad)
+            val start = Offset((size.width - width) / 2, 0f)
+            val bounds = size.copy(width = width)
+            val corners = CornerRadius(6.dp.toPx())
+            val origin = Offset((size.width - text.size.width) / 2, (size.height - text.size.height) / 2)
+            onDrawBehind {
+                drawRoundRect(backing, start, bounds, corners)
+                scale(fit, pivot = center) { drawText(text, topLeft = origin) }
+            }
+        })
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Readout(up, T("上传 $upload", "Upload $upload", langZh))
+        button()
+        Readout(down, T("下载 $download", "Download $download", langZh))
+    }
 }

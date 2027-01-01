@@ -244,6 +244,8 @@ class MainActivity : ComponentActivity() {
                 // NetworkLifecycleManager 的职责；这里只通知它「授权已给」，
                 // 核心若还活着，下一轮监控（≤2s）会自动把 TUN 建起来。
                 netLifecycle.onVpnPermissionGranted()
+                // 授权框让位给启动流程：保活用的电池优化申请延后到这里再问。
+                requestBatteryOptimizationExemption()
                 startPolling()
                 val ip = EasyTierManager.getInstance().getStatus().currentIpv4
                 if (ip != null) {
@@ -1117,9 +1119,6 @@ class MainActivity : ComponentActivity() {
                 return
             }
 
-            // Request battery optimization exemption for background keep-alive（后台保活）
-            requestBatteryOptimizationExemption()
-
             // 兜底：门户开着但私钥为空 —— 旧配置的典型状态（旧版本把私钥输入框删了，
             // 以为核心会自动生成，实际核心在 portal_master_and_server_key() 里强制要求）。
             // 不补就会启动失败，真机表现是实例反复报
@@ -1135,6 +1134,17 @@ class MainActivity : ComponentActivity() {
             val startInstanceName = prepared.instanceName.ifEmpty { "default" }
             val dnsServer = prepared.dnsServer.takeIf { prepared.dnsEnabled }
             activeNoTun = noTun
+
+            // 首次安装：还没有 VPN 授权时，先把系统授权框弹出来再启动核心。
+            // 以前这里先申请电池优化（同样会拉起系统对话框），两个对话框抢同一个时机，
+            // VPN 授权框被压掉 → 首次启动必然缺授权而失败。电池优化改到授权结果里再问。
+            val vpnNeedsPermission = !noTun &&
+                runCatching { VpnService.prepare(this) != null }.getOrDefault(false)
+            if (vpnNeedsPermission) {
+                requestVpnPermissionIfNeeded()
+            } else {
+                requestBatteryOptimizationExemption()
+            }
 
             val lcm = netLifecycle
             // 第三批：VIP 就绪回调**只用于 UI**（刷新持久通知里的 IP）。

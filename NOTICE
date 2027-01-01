@@ -1,0 +1,18 @@
+Orbit for Android
+Copyright (c) Orbit contributors
+https://github.com/amelia4angela/orbit-easytier-android
+
+Orbit is an independent third-party client, unaffiliated with and not
+endorsed by EasyTier. Orbit's own code is GPL-3.0-only. You may copy,
+modify and redistribute it under that license. No warranty is provided
+to the extent permitted by law. Third-party rights and licenses remain
+with their respective holders.
+
+Orbit uses EasyTier 2.7.2 (libeasytier_android_jni.so), distributed under
+the GNU Lesser General Public License v3. You may modify the library and
+reverse engineer for debugging such modifications. See SOURCE_AVAILABILITY.md
+for upstream source, provenance limits and how to replace the library.
+
+In the APK, extract assets/licenses/ to read GPL-3.0.txt, LGPL-3.0.txt,
+Apache-2.0.txt, THIRD_PARTY_LICENSES.md, glass-NOTICE.txt and
+liquid-glass-NOTICE.txt. In the repository see orbit/src/main/assets/licenses/.

@@ -3,12 +3,12 @@
 [![GitHub release](https://img.shields.io/github/v/release/amelia4angela/orbit-easytier-android)](https://github.com/amelia4angela/orbit-easytier-android/releases)
 [![Platform](https://img.shields.io/badge/Android_6+-6a0dad?logo=android&label=minSdk)](https://developer.android.com/about/versions/marshmallow)
 [![UI](https://img.shields.io/badge/UI-Jetpack_Compose-7C3AED?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/amelia4angela/orbit-easytier-android/total?color=success)](https://github.com/amelia4angela/orbit-easytier-android/releases)
 
 ---
 
-[EasyTier](https://github.com/EasyTier/EasyTier) 的 Android 客户端，**不是简单套壳** —— 界面从头重做，补上官方版本缺的几块实用功能，网络核心仍是官方那套 Rust 引擎。
+Orbit 是 [EasyTier](https://github.com/EasyTier/EasyTier) 的独立第三方 Android 客户端，与 EasyTier 官方无隶属关系，也未获官方背书。
 
 > **关于版本**：本项目**没有 2.0 计划**，不要在等 2.0。所有开发都在 1.0.x（稳定版）和 0.1.x（开发版）上持续进行。
 >
@@ -86,10 +86,10 @@
 
 两个通道，各自独立，互不干扰：
 
-| 通道 | 当前版本 | 说明 |
+| 通道 | 版本系列 | 说明 |
 |:--|:--|:--|
-| **稳定版** | `v1.0.1` | 只推正式版，默认通道 |
-| **开发版** | `v0.1.98` | 推开发中的构建，功能可能不稳定 |
+| **稳定版** | `v1.0.x` | 只推正式版，默认通道 |
+| **开发版** | `v0.1.x` | 推开发中的构建，功能可能不稳定 |
 
 App 内「设置 → 检查更新」可以切换通道，**默认通道跟随你装的包本身** —— 装稳定版包就默认查稳定版，装开发版包就默认查开发版。
 
@@ -107,7 +107,7 @@ cd orbit-easytier-android
 
 产物：`orbit/build/outputs/apk/debug/Orbit-v*.apk`
 
-**环境**：Android SDK 34、JDK 17、NDK（或直接用仓库内预编译的 jniLibs）
+**环境**：Android SDK 37、Build Tools 36.0.0、JDK 21，默认使用预编译 JNI 库。先按[构建说明](SOURCE_AVAILABILITY.md)配置本地签名。
 
 ---
 
@@ -116,9 +116,9 @@ cd orbit-easytier-android
 | 层 | 技术 |
 |:--|:--|
 | UI | Jetpack Compose + Material3 |
-| 材质 | 自建液态玻璃渲染引擎（可关闭降级） |
+| 材质 | Orbit Glass + Haze 2.1.0，来源见 [glass/NOTICE](glass/NOTICE) |
 | VPN | `VpnService.Builder` + tun 接口 |
-| 核心 | EasyTier Rust 引擎，通过 JNI 调用（`libeasytier_jni.so`） |
+| 核心 | EasyTier Rust 引擎，通过 JNI 调用（`libeasytier_android_jni.so`） |
 | 通知 | 前台服务 + `NotificationCompat` |
 | 构建 | Gradle + Kotlin |
 
@@ -140,4 +140,6 @@ cd orbit-easytier-android
 
 ## License
 
-Apache 2.0
+Orbit 自有代码采用 [GNU GPL 第 3 版](LICENSE)（**GPL-3.0-only**），不附带自动适用后续版本的授权。第三方组件及移植部分保留各自的许可证和版权声明。软件按现状提供，在法律允许范围内不提供担保。
+
+参见 [NOTICE](NOTICE)、[第三方清单](THIRD_PARTY_LICENSES.md) 和 [对应源码与构建说明](SOURCE_AVAILABILITY.md)。APK 解压后可在 `assets/licenses/` 离线读取许可证全文及声明。

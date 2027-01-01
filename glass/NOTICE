@@ -19,12 +19,35 @@ This module contains code adapted from the following Apache-2.0 licensed project
 
 All adaptations are modified for Jetpack Compose 1.12 / minSdk 23 compatibility.
 
-Every ported source file carries a header naming its origin project and the modification.
-The full Apache License 2.0 text is in LICENSE-APACHE-2.0 (same directory).
+Orbit adaptations include Compose drawing, shape smoothing, material tiers and
+interaction changes. See the Adapted from headers in glass/src and Orbit commits
+1ea081a and 17059f3. See LICENSE-APACHE-2.0 for the license text.
 
--------------------------------------------------------------------------------
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
+Upstream reference snapshots for attribution review
+---------------------------------------------------
+Pinned at the last available change by the first Orbit glass commit
+(2026-11-29 11:04:20 UTC, graphics-shapes path for AndroidX). The original
+import revisions and exact file mapping were not recorded and remain unverified.
+These are review references, not a claim of exact historical provenance.
 
-See LICENSE-APACHE-2.0 for the complete license text.
+Copyright 2025 Kyant
+https://github.com/Kyant0/AndroidLiquidGlass/tree/eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5
+Copyright 2025 Kyant
+https://github.com/Kyant0/Capsule/tree/917665171fb10183660b50631c24d13df28bd773
+Copyright 2026 Kyant
+https://github.com/Kyant0/Shapes/tree/032af02e0ee88bd050d77997f25dd8adc2c49e1d
+Copyright 2026 ntvien
+https://github.com/ntvien/liquid-glass/tree/0f7bffe5779305fd15072790463c1d6be1db70d5
+Copyright 2026 NEORUAA
+https://github.com/NEORUAA/Glasmio/tree/7a2ef85c3f4db7b82a138d480dbe0525af8a98da
+Copyright 2022 The Android Open Source Project
+https://github.com/androidx/androidx/blob/b02fe45471656462d4975afbbd6ff4b3814f23b1/graphics/graphics-shapes/src/commonMain/kotlin/androidx/graphics/shapes/RoundedPolygon.kt
+
+Basis: Apache 2.0 in each project's LICENSE or RoundedPolygon.kt header.
+No separate NOTICE found in the three Kyant0 trees. The liquid-glass NOTICE
+is reproduced in the accompanying liquid-glass-NOTICE.txt (its descriptions
+of changes refer to that upstream project). Glasmio THIRD_PARTY_NOTICES.md
+credits Kyant and contributors for AndroidLiquidGlass, Capsule and Shapes.
+Its render/NOTICE.md and Glasmio-Capture-NOTICE.txt cover capture code
+adapted from AndroidLiquidGlass 2.0.1, Copyright 2025 Kyant. Orbit references
+Glasmio component composition here, not its capture package or sample assets.

@@ -896,7 +896,7 @@ fun AboutPage(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "EasyTier",
+                        text = "Orbit",
                         color = colors.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -904,7 +904,7 @@ fun AboutPage(
 
                     Text(
                         text = if (coreVersion != null) {
-                            T("版本：$coreVersion", "Version: $coreVersion", langZh)
+                            T("EasyTier 核心：$coreVersion", "EasyTier core: $coreVersion", langZh)
                         } else {
                             T("版本：核心未运行", "Version: core not running", langZh)
                         },
@@ -916,8 +916,8 @@ fun AboutPage(
 
                     Text(
                         text = T(
-                            "一个简单、安全、去中心化的内网穿透 VPN 组网方案，使用 Rust 语言和 Tokio 框架实现。",
-                            "A simple, secure, decentralized intranet penetration VPN mesh solution, built with Rust and Tokio.",
+                            "Orbit 是 EasyTier 的独立第三方 Android 客户端，与 EasyTier 官方无隶属关系，也未获官方背书。",
+                            "Orbit is an independent third-party Android client for EasyTier. It is neither affiliated with nor endorsed by EasyTier.",
                             langZh
                         ),
                         color = colors.textTertiary,
@@ -928,7 +928,11 @@ fun AboutPage(
                     Spacer(Modifier.height(12.dp))
 
                     Text(
-                        text = T("此版本由涵编译。", "This build by Han.", langZh),
+                        text = T(
+                            "联系维护者或咨询隐私问题，请使用下方 Orbit 源码仓库的公开 Issues。未公布隐私邮箱或已确认的私密安全渠道。安全问题请先请求私下联系，切勿公开漏洞细节、配置或日志。",
+                            "Contact maintainers about Orbit or privacy via public Issues in the source repository below. No privacy email or verified private security channel is listed. Ask for private contact before sharing details. Keep vulnerabilities, configurations and logs out of public posts.",
+                            langZh
+                        ),
                         color = colors.textTertiary,
                         fontSize = 13.sp
                     )
@@ -986,7 +990,7 @@ fun AboutPage(
                         ) {
                             Text("◇ ", color = colors.accentLight, fontSize = 12.sp)
                             Text(
-                                "amelia4angela · 编译版",
+                                T("Orbit 源码 · amelia4angela/orbit-easytier-android", "Orbit source · amelia4angela/orbit-easytier-android", langZh),
                                 color = colors.accentLight,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -1131,7 +1135,7 @@ fun AboutPage(
             // 隐私政策入口 —— 关于页最下面的一行蓝字（版本号等内容之后、页尾）
             val privacyLinkShape = remember { glassShape(GlassRadius.sm) }
             Text(
-                text = "《隐私政策》 / 《Privacy Policy》",
+                text = T("《隐私政策》", "Privacy Policy", langZh),
                 color = colors.accentLight,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1146,7 +1150,7 @@ fun AboutPage(
 
             // 开源许可证入口（EasyTier Next 阶段 E）
             Text(
-                text = T("《开源许可证》", "《Open Source Licenses》", langZh),
+                text = T("GPL-3.0-only · 开源许可证", "GPL-3.0-only · Open Source Licenses", langZh),
                 color = colors.accentLight,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,

@@ -1641,25 +1641,8 @@ class NetworkLifecycleManager private constructor(app: Context) {
         emitState(s)
     }
 
-    /**
-     * 状态写入的**唯一底层出口** —— 顺带同步快捷开关磁贴。
-     *
-     * TileService 只在下拉通知栏时自己刷新（`onStartListening`）；App 内的状态变化
-     * 必须主动 `requestListeningState`，否则磁贴会停在旧状态，也就是
-     * 「App 已经连上了，下拉看到的开关还是灰的」。这里挂一次比每个调用点各挂一遍可靠。
-     *
-     * `requestListeningState` 只是向系统发一次请求，不做渲染，开销可忽略。
-     *
-     * 关于 `@SuppressLint("NewApi")`：[com.easytier.QuickStartTile] 标注了
-     * `@RequiresApi(N)`（快捷磁贴是 Android 7.0+ 的组件），所以访问它的 companion
-     * 会被 lint 判成需要 API 24。而 `requestRefresh` 内部第一行就是
-     * `if (SDK_INT < N) return`，minSdk 23 上运行时安全 —— 只是静态分析看不到
-     * 跨方法的版本守卫，只能在这里压掉。
-     */
-    @android.annotation.SuppressLint("NewApi")
     private fun emitState(s: NetState) {
         _state.value = s
-        com.easytier.QuickStartTile.requestRefresh(appContext)
     }
 
     private fun superseded(): Result<Unit> {

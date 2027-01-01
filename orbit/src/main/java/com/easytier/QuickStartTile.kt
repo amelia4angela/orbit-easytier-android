@@ -19,58 +19,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Quick Settings tile — one tap starts or stops the tunnel from the shade.
- *
- * 线程约定（第二批修正）：
- * - **停止不再直接调 `EasyTierManager.stop()`**。那条路径是同步 JNI，会把 TileService
- *   的 binder 线程卡住；现在统一经 [NetworkLifecycleManager]（内部串行 + 超时 + 代数防覆盖）。
- * - **启动同样走管理器**：[NetworkLifecycleManager.silentStart] 会在 VIP 就绪且 VPN 已授权时
- *   自己拉起 VpnService（TileService 没有 Activity，弹不了授权框）。
- * - TileService 的回调生命周期很短，因此所有实际工作都丢进 [scope] 协程并套 [withTimeoutOrNull]，
- *   **绝不在回调里同步等待 native / 文件 IO / 授权探测**。
- *
- * Start fallback: 没有可用配置、或需要一次性 VPN 授权时，仍然交给 [MainActivity]
- * （[MainActivity.EXTRA_QUICK_TOGGLE] → 复用正常启动链路）。
- */
-// Quick Settings tiles only exist on Android 7.0+ (API 24); minSdk 23 devices
-// never instantiate this service (the tile feature is absent), so gate it for lint.
+import android.content.SharedPreferences
+import kotlinx.coroutines.Job
+
 @RequiresApi(Build.VERSION_CODES.N)
 class QuickStartTile : TileService() {
-
     companion object {
         private const val PREFS_STATE = "easytier_state"
         private const val PREFS_LANG = "easytier_lang"
         private const val TAG = "QuickStartTile"
-
-        /**
-         * 主动请求系统重新回调 [onStartListening] → [refreshTile] 立即同步磁贴 UI。
-         *
-         * **这是必须的**：TileService 只在「通知栏被下拉」时自己刷新（`onStartListening`）。
-         * App 内点连接成功后如果不主动请求，磁贴会一直保持上次看到的旧状态 ——
-         * 表现就是「App 已经连上了，快捷开关还是灰的」，必须再下拉一次通知栏才亮。
-         *
-         * 由 [com.easytier.net.NetworkLifecycleManager.emit] 在每次隧道状态变更后调用。
-         * API 24 以下没有快捷磁贴（minSdk 23），直接返回。
-         */
-        fun requestRefresh(context: android.content.Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-            runCatching {
-                TileService.requestListeningState(
-                    context,
-                    android.content.ComponentName(context, QuickStartTile::class.java)
-                )
-            }
-        }
-
-        /** 停止路径的外层保险（内部 stop 自己还有 8s 预算）。 */
         private const val TILE_STOP_TIMEOUT_MS = 12_000L
-        /** 启动路径的外层保险（内部 start 有 20s 启动超时）。 */
         private const val TILE_START_TIMEOUT_MS = 30_000L
     }
 
-    /** TileService 生命周期内有效；所有耗时操作都在这里跑，onDestroy 统一取消。 */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var subscription: Job? = null
+    private var listening = false
+    private val language = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "lang_zh" && listening) refreshTile()
+    }
 
     private val langZh: Boolean
         get() = getSharedPreferences(PREFS_LANG, MODE_PRIVATE).getBoolean("lang_zh", true)
@@ -78,31 +45,42 @@ class QuickStartTile : TileService() {
     private val lcm: NetworkLifecycleManager
         get() = NetworkLifecycleManager.getInstance(this)
 
-    override fun onTileAdded() {
-        super.onTileAdded()
-        refreshTile()
-    }
-
     override fun onStartListening() {
         super.onStartListening()
-        refreshTile()
+        if (listening) return
+        listening = true
+        EasyTierManager.init(applicationContext)
+        getSharedPreferences(PREFS_LANG, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(language)
+        subscription = listeningScope.launch { lcm.state.collect { refreshTile() } }
+    }
+
+    private fun unsubscribe() {
+        listening = false
+        subscription?.cancel()
+        subscription = null
+        getSharedPreferences(PREFS_LANG, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(language)
+    }
+
+    override fun onStopListening() {
+        unsubscribe()
+        super.onStopListening()
     }
 
     override fun onDestroy() {
-        scope.cancel()
+        unsubscribe()
+        listeningScope.cancel()
         super.onDestroy()
     }
 
     override fun onClick() {
         super.onClick()
         EasyTierManager.init(this)
-        scope.launch {
+        listeningScope.launch {
             val active = lcm.isTunnelActive || EasyTierManager.isRunning
             if (active) {
                 AppLogger.i(TAG, "Tile tap → stop (via NetworkLifecycleManager)")
                 withTimeoutOrNull(TILE_STOP_TIMEOUT_MS) { lcm.stop() }
                 setRunningPref(false)
-                refreshTile()
                 return@launch
             }
             val cfg = withContext(Dispatchers.IO) { loadSavedConfig() }
@@ -130,7 +108,6 @@ class QuickStartTile : TileService() {
                 AppLogger.w(TAG, "silent start failed: ${result.exceptionOrNull()?.message}")
                 setRunningPref(false)
             }
-            refreshTile()
         }
     }
 
@@ -197,19 +174,14 @@ class QuickStartTile : TileService() {
 
     /** Sync label / state / icon with the real tunnel state. */
     private fun refreshTile() {
+        if (!listening) return
         val tile = qsTile ?: return
-        EasyTierManager.init(this)
-        val running = lcm.isTunnelActive || EasyTierManager.isRunning
-        val zh = langZh
-        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = if (zh) "快速启动" else "Quick Start"
-        tile.icon = Icon.createWithResource(this, android.R.drawable.ic_menu_manage)
-        if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = when {
-                running -> if (zh) "已连接" else "Connected"
-                else -> if (zh) "已断开" else "Disconnected"
-            }
-        }
+        val ui = lcm.state.value.tilePresentation(langZh)
+        tile.state = if (ui.connected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = "Orbit"
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_orbit)
+        tile.contentDescription = ui.description
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = ui.status
         tile.updateTile()
     }
 }

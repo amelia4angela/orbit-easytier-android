@@ -8,7 +8,7 @@ internal data class LicenseEntry(
     val license: String,
     val modified: Boolean,
     val coordinate: String? = null,
-    val homepage: String? = null,
+    val homepage: String,
     val glass: GlassAttribution? = null
 )
 
@@ -27,6 +27,34 @@ private fun glassEntry(
     )
 }
 
+internal fun licenseUrl(id: String): String? = when (id) {
+    "Apache-2.0" -> "https://www.apache.org/licenses/LICENSE-2.0"
+    "GPL-3.0", "GPL-3.0-only" -> "https://www.gnu.org/licenses/gpl-3.0.html"
+    "LGPL-3.0" -> "https://www.gnu.org/licenses/lgpl-3.0.html"
+    else -> null
+}
+
+private fun projectUrl(group: String, artifact: String, version: String): String = when {
+    group == "androidx.compose" && artifact == "compose-bom" ->
+        "https://developer.android.com/develop/ui/compose/bom"
+    group.startsWith("androidx.") -> {
+        val family = group.removePrefix("androidx.").replace('.', '-')
+        "https://developer.android.com/jetpack/androidx/releases/$family"
+    }
+    group.startsWith("org.jetbrains.androidx.") || group.startsWith("org.jetbrains.compose.") ->
+        "https://github.com/JetBrains/compose-multiplatform"
+    group == "org.jetbrains.kotlin" -> "https://github.com/JetBrains/kotlin"
+    group == "org.jetbrains.kotlinx" && artifact.startsWith("kotlinx-coroutines-") ->
+        "https://github.com/Kotlin/kotlinx.coroutines"
+    group == "org.jetbrains.kotlinx" && artifact.startsWith("kotlinx-serialization-") ->
+        "https://github.com/Kotlin/kotlinx.serialization"
+    group == "org.jetbrains" && artifact == "annotations" -> "https://github.com/JetBrains/java-annotations"
+    group == "com.google.guava" -> "https://github.com/google/guava"
+    group == "dev.chrisbanes.haze" -> "https://github.com/chrisbanes/haze"
+    group == "org.jspecify" -> "https://github.com/jspecify/jspecify"
+    else -> "https://search.maven.org/artifact/$group/$artifact/$version"
+}
+
 // The releaseRuntimeClasspath block in the bundled notice declares Apache-2.0
 // for every coordinate, including BOMs and inherited POM declarations.
 internal fun licenseInventory(notice: String): List<LicenseEntry> {
@@ -37,15 +65,15 @@ internal fun licenseInventory(notice: String): List<LicenseEntry> {
     val modules = coordinates.map { coordinate ->
         val parts = coordinate.split(':')
         require(parts.size == 3 && parts.none { it.isBlank() })
-        val (group, artifact) = parts
+        val (group, artifact, version) = parts
         val name = if (group.startsWith("org.jetbrains.androidx.") ||
             group.startsWith("org.jetbrains.compose.")) "JetBrains / $artifact" else artifact
-        LicenseEntry(name, "Apache-2.0", false, coordinate)
+        LicenseEntry(name, "Apache-2.0", false, coordinate, projectUrl(group, artifact, version))
     }.sortedBy { it.name.lowercase() }
 
     val native = LicenseEntry(
         "EasyTier 2.7.2 · JNI / FFI", "LGPL-3.0", true,
-        homepage = "https://github.com/EasyTier/EasyTier/tree/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c"
+        homepage = "https://github.com/EasyTier/EasyTier"
     )
     // Review snapshots from glass-NOTICE.txt
     val adaptations = listOf(

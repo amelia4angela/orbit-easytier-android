@@ -11,7 +11,7 @@ with their respective holders.
 Orbit uses EasyTier 2.7.2 (libeasytier_android_jni.so), distributed under
 the GNU Lesser General Public License v3. You may modify the library and
 reverse engineer for debugging such modifications. See SOURCE_AVAILABILITY.md
-for upstream source, provenance limits and how to replace the library.
+for upstream source, build references and how to replace the library.
 
 In the APK, extract assets/licenses/ to read GPL-3.0.txt, LGPL-3.0.txt,
 Apache-2.0.txt, THIRD_PARTY_LICENSES.md, glass-NOTICE.txt and

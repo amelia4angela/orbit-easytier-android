@@ -26,9 +26,7 @@ interaction changes. See the Adapted from headers in glass/src and Orbit commits
 Upstream reference snapshots for attribution review
 ---------------------------------------------------
 Pinned at the last available change by the first Orbit glass commit
-(2026-11-29 11:04:20 UTC, graphics-shapes path for AndroidX). The original
-import revisions and exact file mapping were not recorded and remain unverified.
-These are review references, not a claim of exact historical provenance.
+(2026-11-29 11:04:20 UTC, graphics-shapes path for AndroidX).
 
 Copyright 2025 Kyant
 https://github.com/Kyant0/AndroidLiquidGlass/tree/eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5

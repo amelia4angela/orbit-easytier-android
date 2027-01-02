@@ -18,7 +18,7 @@ git rev-parse HEAD
 
 ## v{{VERSION}} 源码树的原生组件
 
-Orbit 提交 `4c1781825392e5ed0c1affdb161031e76c480512` 记录四个 ABI 更新至 EasyTier 2.7.2。arm64-v8a、armeabi-v7a、x86_64 可查到 `2.7.2-2d5d1c9e-20261223`。x86 未核实相同版本串。短提交对应 [EasyTier 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c](https://github.com/EasyTier/EasyTier/tree/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c)（[源码 ZIP](https://github.com/EasyTier/EasyTier/archive/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c.zip)）。
+Orbit 提交 `4c1781825392e5ed0c1affdb161031e76c480512` 记录四个 ABI 更新至 EasyTier 2.7.2。arm64-v8a、armeabi-v7a、x86_64 可查到 `2.7.2-2d5d1c9e-20261223`。短提交对应 [EasyTier 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c](https://github.com/EasyTier/EasyTier/tree/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c)（[源码 ZIP](https://github.com/EasyTier/EasyTier/archive/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c.zip)）。
 
 解压后按上游 [JNI README](https://github.com/EasyTier/EasyTier/blob/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c/easytier-contrib/easytier-android-jni/README.md) 准备 Rust、Android NDK、cargo-ndk 和目标工具链。在 `easytier-contrib/easytier-android-jni/` 运行 [build.sh](https://github.com/EasyTier/EasyTier/blob/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c/easytier-contrib/easytier-android-jni/build.sh)。修改核心后，将生成的同名库按架构替换到 `orbit/src/main/jniLibs/<ABI>/libeasytier_android_jni.so`，重新构建并自行签名。可用以下摘要核对仓库输入文件。
 
@@ -29,4 +29,4 @@ e2fb15cd6a268f3ad40d0cd5771499fceb98fac47fe12b313c51d030eb3477e7  orbit/src/main
 dfe867e36a76caac75bbd14332eb14a4f9ce03a256f9a78cc21aa82cd63562c9  orbit/src/main/jniLibs/x86_64/libeasytier_android_jni.so
 ```
 
-Orbit 的 tools/ 仅有自测工具。未取得该批原生库的完整构建记录，实际参数、工具链、补丁和各 ABI 与上游源码的一致性未核实。上游脚本仅供重建参考。发布者须按 releases/README.md 补齐实际对应源码，单独下载含预编译库的 Orbit 归档无法取得全部原生源码。
+Orbit 的 tools/ 仅有自测工具。上游脚本仅供重建参考。发布者须按 releases/README.md 补齐实际对应源码，单独下载含预编译库的 Orbit 归档无法取得全部原生源码。

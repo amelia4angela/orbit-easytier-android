@@ -1150,7 +1150,7 @@ fun AboutPage(
 
             // 开源许可证入口（EasyTier Next 阶段 E）
             Text(
-                text = T("GPL-3.0-only · 开源许可证", "GPL-3.0-only · Open Source Licenses", langZh),
+                text = T("GPL-3.0-only · 开源软件声明", "GPL-3.0-only · Open Source Software Notice", langZh),
                 color = colors.accentLight,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,

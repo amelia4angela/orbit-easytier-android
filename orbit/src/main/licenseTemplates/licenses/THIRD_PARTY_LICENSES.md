@@ -1,6 +1,6 @@
 # Orbit {{VERSION}} 第三方组件 / Third-party notices
 
-- EasyTier 2.7.2 (JNI / FFI), LGPL-3.0. [Upstream LICENSE](https://github.com/EasyTier/EasyTier/blob/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c/LICENSE). JNI and FFI manifests do not specify separate licenses. Native build provenance and Rust transitive licenses remain unverified. See SOURCE_AVAILABILITY.md.
+- EasyTier 2.7.2 (JNI / FFI), LGPL-3.0. [Upstream LICENSE](https://github.com/EasyTier/EasyTier/blob/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c/LICENSE). JNI and FFI manifests do not specify separate licenses. See SOURCE_AVAILABILITY.md.
 - Orbit Glass adaptations, Apache-2.0. See glass/NOTICE (APK glass-NOTICE.txt) and liquid-glass-NOTICE.txt for pinned review snapshots, attribution and limitations.
 - [Material Design Icons](https://github.com/google/material-design-icons) via Compose Material Icons Core and Extended. See exact Maven coordinates below.
 

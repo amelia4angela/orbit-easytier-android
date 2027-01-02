@@ -242,8 +242,8 @@ fun PrivacyDocPage(
             if (forced) {
                 Text(
                     T(
-                        "请先阅读以下说明。未连接 VPN 时也可能自动探测出口 IP，部分请求使用明文 HTTP。",
-                        "Please read before continuing. Automatic IP checks may run even when the VPN is disconnected. Some requests use unencrypted HTTP.",
+                        "主界面会自动探测出口 IP，即使尚未连接 VPN。详情查询会向 ip-api.com 发送明文 HTTP 请求。",
+                        "The main screen checks your public IP automatically, even before the VPN connects. Detailed checks contact ip-api.com over unencrypted HTTP.",
                         langZh
                     ),
                     color = colors.textSecondary,

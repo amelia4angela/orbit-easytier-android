@@ -99,7 +99,7 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
                 )
             }
             item {
-                NoticeButton(onClick = { licenseUrl("GPL-3.0-only")?.let(::openLink) }) {
+                NoticeButton(onClick = { licenseUrl("GPL-3.0-only")?.let { url -> openLink(url) } }) {
                     Text("Orbit · GPL-3.0-only", color = linkBlue())
                 }
             }

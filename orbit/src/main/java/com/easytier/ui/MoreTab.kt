@@ -105,12 +105,7 @@ internal fun MoreTab(
     connectionStartTime: Long = 0L
 ) {
     val ctx = LocalContext.current
-    val version: String = remember {
-        try {
-            val pkg = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            pkg.versionName ?: "0.1.5"
-        } catch (_: Exception) { "0.1.5" }
-    }
+    val version = remember { appVersionName(ctx) }
     val colors = currentColors()
     val scrollState = rememberScrollState()
 

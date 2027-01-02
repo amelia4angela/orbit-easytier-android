@@ -16,7 +16,7 @@ git rev-parse HEAD
 
 将尖括号及其内容替换成实际值。产物在 `orbit/build/outputs/apk/debug/`。默认打包仓库中的 JNI 库。自行签名的包通常不能覆盖签名不同的安装，请先妥善备份配置。
 
-## v1.0.28 源码树的原生组件
+## 本源码树的原生组件
 
 Orbit 提交 `4c1781825392e5ed0c1affdb161031e76c480512` 记录四个 ABI 更新至 EasyTier 2.7.2。arm64-v8a、armeabi-v7a、x86_64 可查到 `2.7.2-2d5d1c9e-20261223`。x86 未核实相同版本串。短提交对应 [EasyTier 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c](https://github.com/EasyTier/EasyTier/tree/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c)（[源码 ZIP](https://github.com/EasyTier/EasyTier/archive/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c.zip)）。
 

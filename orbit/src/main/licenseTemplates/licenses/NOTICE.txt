@@ -15,4 +15,4 @@ for upstream source, provenance limits and how to replace the library.
 
 In the APK, extract assets/licenses/ to read GPL-3.0.txt, LGPL-3.0.txt,
 Apache-2.0.txt, THIRD_PARTY_LICENSES.md, glass-NOTICE.txt and
-liquid-glass-NOTICE.txt. In the repository see orbit/src/main/assets/licenses/.
+liquid-glass-NOTICE.txt. In the repository see orbit/src/main/licenseTemplates/licenses/.

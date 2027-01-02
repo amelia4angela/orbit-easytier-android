@@ -1,14 +1,26 @@
 package com.easytier.ui
 
+import com.easytier.BuildConfig
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LicenseInventoryTest {
+    private val assets = File(requireNotNull(System.getProperty("licenseAssets")))
+
+    @Test
+    fun bundledNoticesMatchAppVersion() {
+        val version = BuildConfig.VERSION_NAME
+        assertTrue(assets.resolve(MAVEN_NOTICE).readText().startsWith("# Orbit $version "))
+        assertTrue("## v$version 源码树的原生组件" in assets.resolve("SOURCE_AVAILABILITY.md").readLines())
+        for (file in assets.walkTopDown().filter { it.isFile }) {
+            assertTrue(file.name, "{{VERSION}}" !in file.readText())
+        }
+    }
+
     @Test
     fun bundledInventoryCoversReleaseAndAdaptations() {
-        val assets = File("src/main/assets/licenses")
         val notice = assets.resolve(MAVEN_NOTICE).readText()
         val entries = licenseInventory(notice)
         val coordinates = entries.mapNotNull { it.coordinate }

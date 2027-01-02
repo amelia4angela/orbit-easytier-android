@@ -178,7 +178,6 @@ class MainActivity : ComponentActivity() {
     private var permissionIntroVisible by mutableStateOf(false)
     private var currentConfigName by mutableStateOf("default")
     private var configChanged by mutableStateOf(false)   // tracks unsaved changes
-    private var appVersion by mutableStateOf("0.1.3")    // read from PackageManager
 
     // ── Privacy policy gate (first launch must accept before anything else) ──
     private var privacyAccepted by mutableStateOf(false)
@@ -217,12 +216,6 @@ class MainActivity : ComponentActivity() {
         val statePrefs = getSharedPreferences(PREFS_STATE, MODE_PRIVATE)
         val savedName = statePrefs.getString("last_config_name", "default") ?: "default"
         currentConfigName = savedName
-
-        // ➕ 从 PackageManager 读取真实版本号
-        try {
-            val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            appVersion = pkgInfo.versionName ?: "0.1.3"
-        } catch (_: Exception) { }
 
         // Initialize singleton manager — survives activity destroy (后台保活)
         EasyTierManager.init(this)

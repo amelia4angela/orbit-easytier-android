@@ -1266,11 +1266,11 @@ private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
 /** 更新通道偏好（dev / stable）。 */
 private const val KEY_UPDATE_CHANNEL = "update_channel"
 
-/** 当前安装包的 versionName；读不到时退回 "0.1.5"（与关于页展示保持一致）。 */
-private fun appVersionName(ctx: Context): String = try {
-    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0.1.5"
+/** 当前安装包的 versionName；读不到时使用构建版本。 */
+internal fun appVersionName(ctx: Context): String = try {
+    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: com.easytier.BuildConfig.VERSION_NAME
 } catch (_: Exception) {
-    "0.1.5"
+    com.easytier.BuildConfig.VERSION_NAME
 }
 
 /** 自动检查更新开关，默认开。 */

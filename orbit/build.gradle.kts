@@ -10,7 +10,27 @@ plugins {
 // Single source of truth for the APK file name / release pipeline artifact name.
 val appVersionName = "1.0.30"
 
+val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
+val generateLicenseAssets = tasks.register<Sync>("generateLicenseAssets") {
+    val version = appVersionName
+    inputs.property("appVersionName", version)
+    from("src/main/licenseTemplates")
+    into(licenseAssets)
+    filteringCharset = "UTF-8"
+    filter { line: String -> line.replace("{{VERSION}}", version) }
+}
+
+tasks.named("preBuild") { dependsOn(generateLicenseAssets) }
+
+tasks.withType<Test>().configureEach {
+    dependsOn(generateLicenseAssets)
+    inputs.dir(licenseAssets)
+    systemProperty("licenseAssets", licenseAssets.get().dir("licenses").asFile.absolutePath)
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(licenseAssets.get().asFile)
+
     namespace = "com.easytier"
     compileSdk = 37
     buildToolsVersion = "36.0.0"

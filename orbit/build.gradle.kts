@@ -8,7 +8,7 @@ plugins {
 }
 
 // Single source of truth for the APK file name / release pipeline artifact name.
-val appVersionName = "1.0.31"
+val appVersionName = "1.0.32"
 
 val licenseAssets = layout.buildDirectory.dir("generated/licenseAssets")
 val generateLicenseAssets = tasks.register<Sync>("generateLicenseAssets") {
@@ -39,7 +39,7 @@ android {
         applicationId = "com.easytier.easytiervpn"
         minSdk = 23
         targetSdk = 34
-        versionCode = 101
+        versionCode = 102
         versionName = appVersionName
 
         // 「检查更新」的默认通道 —— 跟随这个包本身的性质：

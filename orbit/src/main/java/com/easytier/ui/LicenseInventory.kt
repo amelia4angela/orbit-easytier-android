@@ -8,8 +8,24 @@ internal data class LicenseEntry(
     val license: String,
     val modified: Boolean,
     val coordinate: String? = null,
-    val homepage: String? = null
+    val homepage: String? = null,
+    val glass: GlassAttribution? = null
 )
+
+internal data class GlassAttribution(val snapshot: String, val useZh: String, val useEn: String)
+
+private fun glassEntry(
+    name: String, snapshot: String, useZh: String, useEn: String
+): LicenseEntry {
+    val url = if (name == "androidx.graphics.shapes") {
+        "https://github.com/androidx/androidx/blob/$snapshot/graphics/graphics-shapes/" +
+            "src/commonMain/kotlin/androidx/graphics/shapes/RoundedPolygon.kt"
+    } else "https://github.com/$name/tree/$snapshot"
+    return LicenseEntry(
+        name, "Apache-2.0", true, homepage = url,
+        glass = GlassAttribution(snapshot, useZh, useEn)
+    )
+}
 
 // The releaseRuntimeClasspath block in the bundled notice declares Apache-2.0
 // for every coordinate, including BOMs and inherited POM declarations.
@@ -31,14 +47,38 @@ internal fun licenseInventory(notice: String): List<LicenseEntry> {
         "EasyTier 2.7.2 · JNI / FFI", "LGPL-3.0", true,
         homepage = "https://github.com/EasyTier/EasyTier/tree/2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c"
     )
+    // Review snapshots from glass-NOTICE.txt
     val adaptations = listOf(
-        "Kyant0/AndroidLiquidGlass", "Kyant0/Capsule", "Kyant0/Shapes",
-        "ntvien/liquid-glass", "NEORUAA/Glasmio", "androidx.graphics.shapes"
-    ).map { name ->
-        val url = if (name == "androidx.graphics.shapes") {
-            "https://github.com/androidx/androidx/tree/b02fe45471656462d4975afbbd6ff4b3814f23b1/graphics/graphics-shapes"
-        } else "https://github.com/$name"
-        LicenseEntry(name, "Apache-2.0", true, homepage = url)
-    }
+        glassEntry(
+            "Kyant0/AndroidLiquidGlass", "eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5",
+            "连续圆角几何与玻璃光学计算。",
+            "Continuous corner geometry and glass optics calculations."
+        ),
+        glassEntry(
+            "Kyant0/Capsule", "917665171fb10183660b50631c24d13df28bd773",
+            "胶囊形状的连续圆角几何。",
+            "Continuous corner geometry for capsule shapes."
+        ),
+        glassEntry(
+            "Kyant0/Shapes", "032af02e0ee88bd050d77997f25dd8adc2c49e1d",
+            "连续圆角矩形的几何构造。",
+            "Geometry of continuous rounded rectangles."
+        ),
+        glassEntry(
+            "ntvien/liquid-glass", "0f7bffe5779305fd15072790463c1d6be1db70d5",
+            "多层高光、边缘描边、内外阴影合成与玻璃质量档位。",
+            "Layered highlights, edge strokes, inner and outer shadows, and glass quality tiers."
+        ),
+        glassEntry(
+            "NEORUAA/Glasmio", "7a2ef85c3f4db7b82a138d480dbe0525af8a98da",
+            "玻璃偏好项、面板和弹窗的组件组合参考。",
+            "Composition reference for glass preferences, sheets and dialogs."
+        ),
+        glassEntry(
+            "androidx.graphics.shapes", "b02fe45471656462d4975afbbd6ff4b3814f23b1",
+            "参考 RoundedPolygon 的过渡曲线构造，平滑连接直边与圆角。",
+            "RoundedPolygon flanking curves for smooth joins between straight edges and corner arcs."
+        )
+    )
     return listOf(native) + adaptations + modules
 }

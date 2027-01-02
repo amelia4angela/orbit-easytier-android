@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -103,6 +104,11 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
                     Text("Orbit · NOTICE", color = linkBlue())
                 }
             }
+            items(listOf("glass-NOTICE.txt", "liquid-glass-NOTICE.txt", MAVEN_NOTICE)) { file ->
+                TextButton(onClick = { document = Document(file, file) }) {
+                    Text(file, color = linkBlue())
+                }
+            }
         }
     }
 
@@ -120,11 +126,15 @@ internal fun LicensesPage(langZh: Boolean, onBack: () -> Unit) {
                 "Yes refers to Orbit’s JNI / FFI integration. The x86 revision, per-ABI patches and Rust dependency licenses of the prebuilt libraries are unverified.",
                 langZh
             ) + "\n\nLGPL-3.0 · Orbit 4c17818\n$SOURCE_NOTICE"
-            else -> T(
-                "Orbit Glass 移植时调整了 Compose 实现。原始引入版本未核实。",
-                "Adapted for Compose in Orbit Glass. Exact import revisions are unverified.",
-                langZh
-            ) + "\n\nApache-2.0 · glass-NOTICE.txt\nOrbit 1ea081a / 17059f3"
+            else -> with(requireNotNull(entry.glass)) {
+                T(useZh, useEn, langZh) + "\n\n" +
+                    T("上游核对快照", "Upstream review snapshot", langZh) + "\n$snapshot\n" +
+                    T(
+                        "Orbit Glass 移植时调整了 Compose 实现。原始引入版本未核实。",
+                        "Adapted for Compose in Orbit Glass. Exact import revisions are unverified.",
+                        langZh
+                    ) + "\n\nApache-2.0 · glass-NOTICE.txt\nOrbit 1ea081a / 17059f3"
+            }
         }
         Reader(entry.name, message, langZh, onClose = { detail = null }) {
             entry.homepage?.let { url ->
